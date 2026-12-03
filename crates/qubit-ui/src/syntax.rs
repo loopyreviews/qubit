@@ -12,32 +12,36 @@ use std::ops::Range;
 /// - Numbers: `#ff8b5d` (`--code-function`)
 /// - Comments: muted obsidian gray
 /// - Punctuation (`:`, `-`): `#c0909c` (`--code-operator`)
-pub fn highlight_yaml_line(line: &str, t: &QubitTheme) -> StyledText {
-    let mut highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+/// Produce syntax highlight ranges for a single line of YAML, shifted by `offset`.
+pub fn yaml_line_highlights_at(
+    line: &str,
+    offset: usize,
+    t: &QubitTheme,
+    out: &mut Vec<(Range<usize>, HighlightStyle)>,
+) {
     let trimmed = line.trim_start();
-
     if trimmed.is_empty() {
-        return StyledText::new(SharedString::from(line.to_string()));
+        return;
     }
 
     let indent = line.len() - trimmed.len();
     if trimmed.starts_with('#') {
-        highlights.push((
-            indent..line.len(),
+        out.push((
+            (offset + indent)..(offset + line.len()),
             HighlightStyle {
                 color: Some(t.obsidian_muted),
                 ..Default::default()
             },
         ));
-        return StyledText::new(SharedString::from(line.to_string())).with_highlights(highlights);
+        return;
     }
 
+    let mut local: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
     let mut pos = indent;
     let rest = &line[pos..];
 
-    // Leading list dash `- `
     if let Some(after_dash) = rest.strip_prefix("- ") {
-        highlights.push((
+        local.push((
             pos..pos + 1,
             HighlightStyle {
                 color: Some(t.code_op()),
@@ -46,17 +50,47 @@ pub fn highlight_yaml_line(line: &str, t: &QubitTheme) -> StyledText {
         ));
         pos += 2;
         if let Some(colon_rel) = find_yaml_colon(after_dash) {
-            push_key_value(&mut highlights, line, pos, pos + colon_rel, t);
+            push_key_value(&mut local, line, pos, pos + colon_rel, t);
         } else {
-            push_value_highlight(&mut highlights, line, pos, line.len(), t);
+            push_value_highlight(&mut local, line, pos, line.len(), t);
         }
     } else if let Some(colon_rel) = find_yaml_colon(rest) {
-        push_key_value(&mut highlights, line, pos, pos + colon_rel, t);
+        push_key_value(&mut local, line, pos, pos + colon_rel, t);
     } else {
-        push_value_highlight(&mut highlights, line, pos, line.len(), t);
+        push_value_highlight(&mut local, line, pos, line.len(), t);
     }
 
-    StyledText::new(SharedString::from(line.to_string())).with_highlights(highlights)
+    for (r, s) in local {
+        out.push(((offset + r.start)..(offset + r.end), s));
+    }
+}
+
+/// Build a full multi-line syntax-highlighted YAML document for drag-selectable display.
+pub fn yaml_document_highlights(
+    lines: &[String],
+    t: &QubitTheme,
+) -> (SharedString, Vec<(Range<usize>, HighlightStyle)>) {
+    let mut doc = String::new();
+    let mut highlights = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            doc.push('\n');
+        }
+        let offset = doc.len();
+        doc.push_str(line);
+        yaml_line_highlights_at(line, offset, t, &mut highlights);
+    }
+    (SharedString::from(doc), highlights)
+}
+
+pub fn highlight_yaml_line(line: &str, t: &QubitTheme) -> StyledText {
+    let mut highlights = Vec::new();
+    yaml_line_highlights_at(line, 0, t, &mut highlights);
+    if highlights.is_empty() {
+        StyledText::new(SharedString::from(line.to_string()))
+    } else {
+        StyledText::new(SharedString::from(line.to_string())).with_highlights(highlights)
+    }
 }
 
 fn find_yaml_colon(s: &str) -> Option<usize> {
@@ -148,10 +182,13 @@ fn push_value_highlight(
     ));
 }
 
-/// Highlight a Kubernetes pod log line with severity detection (ERROR/WARN/INFO/DEBUG)
-/// and muted RFC3339 timestamps.
-pub fn highlight_log_line(line: &str, t: &QubitTheme) -> StyledText {
-    let mut highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+/// Highlight a single Kubernetes pod log line shifted by `offset`.
+pub fn log_line_highlights_at(
+    line: &str,
+    offset: usize,
+    t: &QubitTheme,
+    out: &mut Vec<(Range<usize>, HighlightStyle)>,
+) {
     let mut body_start = 0usize;
 
     // Detect leading ISO8601/RFC3339 timestamp (`2026-12-03T16:20:01.123456Z `)
@@ -161,8 +198,8 @@ pub fn highlight_log_line(line: &str, t: &QubitTheme) -> StyledText {
         && (line.as_bytes()[10] == b'T' || line.as_bytes()[10] == b' ')
     {
         if let Some(sp) = line.find(' ') {
-            highlights.push((
-                0..sp,
+            out.push((
+                offset..(offset + sp),
                 HighlightStyle {
                     color: Some(t.obsidian_muted),
                     ..Default::default()
@@ -193,8 +230,8 @@ pub fn highlight_log_line(line: &str, t: &QubitTheme) -> StyledText {
 
     if let Some(color) = line_color {
         if body_start < line.len() {
-            highlights.push((
-                body_start..line.len(),
+            out.push((
+                (offset + body_start)..(offset + line.len()),
                 HighlightStyle {
                     color: Some(color),
                     ..Default::default()
@@ -202,12 +239,36 @@ pub fn highlight_log_line(line: &str, t: &QubitTheme) -> StyledText {
             ));
         }
     }
+}
 
+/// Build a full multi-line syntax-highlighted pod log document for drag-selectable display.
+pub fn log_document_highlights(
+    lines: &[String],
+    t: &QubitTheme,
+) -> (SharedString, Vec<(Range<usize>, HighlightStyle)>) {
+    let mut doc = String::new();
+    let mut highlights = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            doc.push('\n');
+        }
+        let offset = doc.len();
+        doc.push_str(line);
+        log_line_highlights_at(line, offset, t, &mut highlights);
+    }
+    (SharedString::from(doc), highlights)
+}
+
+/// Highlight a Kubernetes pod log line with severity detection (ERROR/WARN/INFO/DEBUG)
+/// and muted RFC3339 timestamps.
+pub fn highlight_log_line(line: &str, t: &QubitTheme) -> StyledText {
+    let mut highlights = Vec::new();
+    log_line_highlights_at(line, 0, t, &mut highlights);
     StyledText::new(SharedString::from(line.to_string())).with_highlights(highlights)
 }
 
-/// Highlight a `$ kubectl ...` command preview string just like Rex's `.scripting-card` code blocks.
-pub fn highlight_cli_command(cmd: &str, t: &QubitTheme) -> StyledText {
+/// Highlight ranges for a `$ kubectl ...` command preview string.
+pub fn cli_command_highlights(cmd: &str, t: &QubitTheme) -> Vec<(Range<usize>, HighlightStyle)> {
     let mut highlights: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
     let mut idx = 0usize;
     let mut word_i = 0usize;
@@ -241,8 +302,13 @@ pub fn highlight_cli_command(cmd: &str, t: &QubitTheme) -> StyledText {
         }
         idx = end + 1;
     }
+    highlights
+}
 
-    StyledText::new(SharedString::from(cmd.to_string())).with_highlights(highlights)
+/// Highlight a `$ kubectl ...` command preview string just like Qubit's dark code blocks.
+pub fn highlight_cli_command(cmd: &str, t: &QubitTheme) -> StyledText {
+    StyledText::new(SharedString::from(cmd.to_string()))
+        .with_highlights(cli_command_highlights(cmd, t))
 }
 
 #[cfg(test)]

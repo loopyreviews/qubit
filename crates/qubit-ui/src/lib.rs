@@ -4,6 +4,7 @@ pub mod assets;
 pub mod components;
 pub mod input;
 pub mod motion;
+pub mod selectable;
 pub mod syntax;
 pub mod theme;
 
@@ -11,7 +12,15 @@ pub use assets::Assets;
 pub use components::*;
 pub use input::{InputChanged, InputEscaped, InputSubmitted, QubitInput};
 pub use motion::{Ease, Transition, lerp, tween, tween_from};
-pub use syntax::{highlight_cli_command, highlight_log_line, highlight_yaml_line};
+pub use selectable::{
+    GlobalTextSelection, SelectableText, active_selected_text, clear_active_selection,
+    register_selection_focus, select_all_active_text, selectable_highlighted_text,
+    selectable_text,
+};
+pub use syntax::{
+    cli_command_highlights, highlight_cli_command, highlight_log_line, highlight_yaml_line,
+    log_document_highlights, yaml_document_highlights,
+};
 pub use theme::{FONT_MONO, FONT_SANS, Mode, QubitTheme, alpha, hex, hexa, mix};
 
 use gpui::App;
@@ -22,6 +31,7 @@ pub fn init(cx: &mut App, mode: Mode) {
         .add_fonts(assets::fonts())
         .expect("Qubit UI embedded fonts should load");
     input::bind_keys(cx);
+    selectable::init_selection(cx);
     cx.set_global(QubitTheme::new(mode));
 }
 

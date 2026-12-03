@@ -4,13 +4,14 @@
 //! - Deep Obsidian Code/Logs/Exec panels (`#111310`) with Qubit exact `--code-*` syntax colors
 
 use crate::workspace::{ActivePopover, InspectorTab, Workspace};
-use gpui::{ClipboardItem, Context, FontWeight, SharedString, Window, div, prelude::*, px};
+use gpui::{ClipboardItem, Context, Focusable, FontWeight, SharedString, Window, div, prelude::*, px};
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
-    FONT_MONO, FONT_SANS, QubitTheme, Transition, alpha, highlight_cli_command, highlight_log_line,
-    highlight_yaml_line, qubit_card, qubit_code_block, qubit_icon, qubit_icon_button,
+    FONT_MONO, FONT_SANS, QubitTheme, Transition, alpha, cli_command_highlights,
+    log_document_highlights, qubit_card, qubit_code_block, qubit_icon, qubit_icon_button,
     qubit_obsidian_pane, qubit_obsidian_pill, qubit_pane, qubit_pill_secondary, qubit_status_pill,
-    qubit_tag_pill, status_color, tween, tween_from,
+    qubit_tag_pill, selectable_highlighted_text, selectable_text, status_color, tween, tween_from,
+    yaml_document_highlights,
 };
 
 impl Workspace {
@@ -100,7 +101,11 @@ impl Workspace {
                                             .text_size(px(15.5))
                                             .text_color(t.ink)
                                             .truncate()
-                                            .child(SharedString::from(row.name.clone())),
+                                            .child(selectable_text(
+                                                format!("insp-title-{}", row.uid),
+                                                SharedString::from(row.name.clone()),
+                                                alpha(t.violet, 0.28),
+                                            )),
                                     )
                                     .when_some(row.namespace.clone(), |d, ns| {
                                         d.child(qubit_tag_pill(ns, &t))
@@ -564,7 +569,11 @@ impl Workspace {
                                                         .font_weight(FontWeight::MEDIUM)
                                                         .text_size(px(13.0))
                                                         .text_color(t.ink)
-                                                        .child(c.name.clone()),
+                                                        .child(selectable_text(
+                                                            format!("ctr-name-{}-{i}", row.uid),
+                                                            c.name.clone(),
+                                                            alpha(t.violet, 0.28),
+                                                        )),
                                                 ),
                                         )
                                         .child(qubit_status_pill(
@@ -582,8 +591,11 @@ impl Workspace {
                                         .font_family(FONT_MONO)
                                         .text_size(px(11.0))
                                         .text_color(t.muted)
-                                        .truncate()
-                                        .child(c.image.clone()),
+                                        .child(selectable_text(
+                                            format!("ctr-img-{}-{i}", row.uid),
+                                            c.image.clone(),
+                                            alpha(t.violet, 0.28),
+                                        )),
                                 )
                                 .child(
                                     div()
@@ -741,15 +753,22 @@ impl Workspace {
                                         .text_size(px(11.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(t.muted)
-                                        .child(k.clone()),
+                                        .child(selectable_text(
+                                            format!("kv-k-{}-{i}", row.uid),
+                                            k.clone(),
+                                            alpha(t.violet, 0.28),
+                                        )),
                                 )
                                 .child(
                                     div()
                                         .font_family(FONT_MONO)
                                         .text_size(px(11.5))
                                         .text_color(t.ink)
-                                        .truncate()
-                                        .child(display_val),
+                                        .child(selectable_text(
+                                            format!("kv-v-{}-{i}", row.uid),
+                                            display_val,
+                                            alpha(t.violet, 0.28),
+                                        )),
                                 )
                         })),
                 )
@@ -768,8 +787,23 @@ impl Workspace {
                                 .flex()
                                 .flex_wrap()
                                 .gap(px(5.0))
-                                .children(row.labels.iter().map(|(k, v)| {
-                                    qubit_tag_pill(format!("{k}={v}"), &t)
+                                .children(row.labels.iter().enumerate().map(|(li, (k, v))| {
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .px(px(9.0))
+                                        .py(px(3.0))
+                                        .rounded(px(999.0))
+                                        .bg(t.pill_secondary)
+                                        .text_color(t.ink_soft)
+                                        .font_family(FONT_SANS)
+                                        .text_size(px(11.5))
+                                        .line_height(px(14.0))
+                                        .child(selectable_text(
+                                            format!("lbl-{}-{li}", row.uid),
+                                            format!("{k}={v}"),
+                                            alpha(t.violet, 0.28),
+                                        ))
                                 })),
                         ),
                 )
@@ -822,40 +856,54 @@ impl Workspace {
                         ),
                     ),
             )
-            // Scrollable syntax-highlighted YAML lines
-            .child(
+            // Scrollable drag-selectable syntax-highlighted YAML document
+            .child({
+                let capped: Vec<String> = lines.into_iter().take(1200).collect();
+                let line_nums: String = (1..=capped.len())
+                    .map(|n| format!("{n:>4}"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let (yaml_doc, yaml_hl) = yaml_document_highlights(&capped, &t);
+                let obs_sel_bg = alpha(t.violet, 0.38);
                 div()
                     .id("yaml-scroll")
                     .flex_1()
-                    .overflow_y_scroll()
+                    .overflow_scroll()
                     .p(px(12.0))
                     .font_family(FONT_MONO)
                     .text_size(px(11.5))
                     .line_height(px(18.0))
-                    .flex()
-                    .flex_col()
-                    .children(lines.into_iter().take(1200).enumerate().map(|(i, line)| {
+                    .child(
                         div()
                             .flex()
+                            .items_start()
                             .gap(px(12.0))
                             .child(
                                 div()
                                     .w(px(34.0))
                                     .flex_shrink_0()
+                                    .whitespace_nowrap()
                                     .text_color(alpha(t.obsidian_muted, 0.55))
-                                    .child(format!("{:>4}", i + 1)),
+                                    .child(line_nums),
                             )
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(highlight_yaml_line(&line, &t)),
-                            )
-                    })),
-            )
+                                    .whitespace_nowrap()
+                                    .text_color(t.obsidian_ink)
+                                    .child(selectable_highlighted_text(
+                                        format!("yaml-doc-{}", row.uid),
+                                        yaml_doc,
+                                        yaml_hl,
+                                        obs_sel_bg,
+                                    )),
+                            ),
+                    )
+            })
     }
 
-    fn render_container_bar(
+    fn render_container_tabs(
         &self,
         row: &ResourceRow,
         scope: &'static str,
@@ -867,14 +915,14 @@ impl Workspace {
         if row.containers.is_empty() {
             return div().into_any_element();
         }
-        const CTR_GAP: f32 = 4.0;
-        const CTR_H: f32 = 28.0;
+        const CTR_GAP: f32 = 2.0;
+        const CTR_H: f32 = 24.0;
 
         let items: Vec<(String, f32)> = row
             .containers
             .iter()
             .map(|c| {
-                let w = ((c.name.len() as f32) * 7.2 + 24.0).clamp(62.0, 172.0);
+                let w = ((c.name.len() as f32) * 6.4 + 18.0).clamp(38.0, 148.0);
                 (c.name.clone(), w)
             })
             .collect();
@@ -900,64 +948,57 @@ impl Workspace {
         let pill_w = tween((scope, 1usize), target_w, Transition::PANEL, window);
 
         div()
-            .w_full()
-            .p(px(4.0))
-            .rounded(px(999.0))
-            .bg(t.obsidian_code)
-            .overflow_hidden()
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(CTR_GAP))
+            .flex_shrink_0()
+            // Smoothly sliding active container pill
             .child(
                 div()
+                    .absolute()
+                    .left(px(pill_x))
+                    .top_0()
+                    .w(px(pill_w))
+                    .h(px(CTR_H))
+                    .rounded(px(999.0))
+                    .bg(t.obsidian_ink),
+            )
+            .children(items.into_iter().enumerate().map(|(i, (cname, w))| {
+                let selected = i == active_idx;
+                let click_name = cname.clone();
+                let fg = if selected {
+                    t.obsidian
+                } else {
+                    alpha(t.obsidian_ink, 0.72)
+                };
+                let hover_fg = if selected { t.obsidian } else { t.obsidian_ink };
+                div()
+                    .id((scope, i + 10))
                     .relative()
+                    .w(px(w))
+                    .h(px(CTR_H))
+                    .px(px(7.0))
+                    .rounded(px(999.0))
                     .flex()
                     .items_center()
-                    .gap(px(CTR_GAP))
-                    // Smoothly sliding active container pill
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(pill_x))
-                            .top_0()
-                            .w(px(pill_w))
-                            .h(px(CTR_H))
-                            .rounded(px(999.0))
-                            .bg(t.obsidian_ink),
-                    )
-                    .children(items.into_iter().enumerate().map(|(i, (cname, w))| {
-                        let selected = i == active_idx;
-                        let click_name = cname.clone();
-                        let fg = if selected {
-                            t.obsidian
+                    .justify_center()
+                    .font_family(FONT_SANS)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(12.0))
+                    .text_color(fg)
+                    .cursor_pointer()
+                    .hover(move |s| s.text_color(hover_fg))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.active_container = Some(click_name.clone());
+                        if restart_logs {
+                            this.start_log_stream(cx);
                         } else {
-                            alpha(t.obsidian_ink, 0.72)
-                        };
-                        let hover_fg = if selected { t.obsidian } else { t.obsidian_ink };
-                        div()
-                            .id((scope, i + 10))
-                            .relative()
-                            .w(px(w))
-                            .h(px(CTR_H))
-                            .px(px(10.0))
-                            .rounded(px(999.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .font_family(FONT_SANS)
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_size(px(12.0))
-                            .text_color(fg)
-                            .cursor_pointer()
-                            .hover(move |s| s.text_color(hover_fg))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.active_container = Some(click_name.clone());
-                                if restart_logs {
-                                    this.start_log_stream(cx);
-                                } else {
-                                    cx.notify();
-                                }
-                            }))
-                            .child(div().truncate().child(cname))
-                    })),
-            )
+                            cx.notify();
+                        }
+                    }))
+                    .child(div().truncate().child(cname))
+            }))
             .into_any_element()
     }
 
@@ -976,54 +1017,169 @@ impl Workspace {
             .cloned()
             .collect();
         let logs_copy = filtered_logs.join("\n");
+        let search_p = tween(
+            "log-search-exp",
+            if self.log_search_open { 1.0 } else { 0.0 },
+            Transition::PANEL,
+            window,
+        );
+        let obs_sel_bg = alpha(t.violet, 0.38);
 
         qubit_obsidian_pane(&t)
             .size_full()
             .flex()
             .flex_col()
-            // Controls bar
+            // Single consolidated floating top pill bar (snug container tabs + expandable search + icon toggles)
             .child(
                 div()
-                    .px(px(10.0))
-                    .pt(px(10.0))
-                    .pb(px(4.0))
+                    .mx(px(10.0))
+                    .mt(px(10.0))
+                    .p(px(3.0))
+                    .rounded(px(999.0))
+                    .bg(t.obsidian_code)
                     .flex()
-                    .flex_col()
-                    .gap(px(8.0))
-                    // Encapsulated container switcher bar
-                    .when(!row.containers.is_empty(), |d| {
-                        d.child(self.render_container_bar(row, "log-ctr-bar", true, window, cx))
-                    })
-                    // Stream option pills
+                    .items_center()
+                    .justify_between()
+                    .gap(px(6.0))
+                    .overflow_hidden()
+                    // Left: snug sliding container switcher tabs
+                    .child(self.render_container_tabs(row, "log-ctr-bar", true, window, cx))
+                    // Right: expandable search icon + compact stream action icons
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .flex_wrap()
-                            .gap(px(5.0))
+                            .gap(px(3.0))
+                            .flex_shrink_0()
+                            // Expandable inline search bar
                             .child(
-                                qubit_obsidian_pill("log-follow", "Follow", self.log_follow, &t)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.log_follow = !this.log_follow;
-                                        this.start_log_stream(cx);
-                                    })),
+                                div()
+                                    .h(px(24.0))
+                                    .rounded(px(999.0))
+                                    .bg(alpha(t.obsidian_ink, 0.11 * search_p))
+                                    .flex()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .id("log-search-btn")
+                                            .size(px(24.0))
+                                            .rounded(px(999.0))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .cursor_pointer()
+                                            .hover(|s| s.bg(alpha(t.obsidian_ink, 0.12)))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.log_search_open = true;
+                                                window.focus(
+                                                    &this.log_filter_input.read(cx).focus_handle(cx),
+                                                );
+                                                cx.notify();
+                                            }))
+                                            .child(qubit_icon(
+                                                "search",
+                                                12.5,
+                                                if self.log_search_open
+                                                    || !self.log_filter_query.is_empty()
+                                                {
+                                                    t.obsidian_ink
+                                                } else {
+                                                    alpha(t.obsidian_ink, 0.65)
+                                                },
+                                            )),
+                                    )
+                                    .when(search_p > 0.02, |d| {
+                                        d.child(
+                                            div()
+                                                .w(px(154.0 * search_p))
+                                                .h(px(24.0))
+                                                .pr(px(3.0))
+                                                .overflow_hidden()
+                                                .opacity(search_p)
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(2.0))
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .child(self.log_filter_input.clone()),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .id("log-search-close")
+                                                        .size(px(18.0))
+                                                        .rounded(px(999.0))
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .cursor_pointer()
+                                                        .hover(|s| {
+                                                            s.bg(alpha(t.obsidian_ink, 0.14))
+                                                        })
+                                                        .on_click(cx.listener(
+                                                            |this, _, window, cx| {
+                                                                this.log_search_open = false;
+                                                                this.log_filter_query.clear();
+                                                                this.log_filter_input.update(
+                                                                    cx,
+                                                                    |i, cx| i.clear(cx),
+                                                                );
+                                                                window.focus(&this.focus_handle);
+                                                                cx.notify();
+                                                            },
+                                                        ))
+                                                        .child(qubit_icon(
+                                                            "x",
+                                                            10.5,
+                                                            t.obsidian_muted,
+                                                        )),
+                                                ),
+                                        )
+                                    }),
                             )
+                            // Follow toggle icon
                             .child(
-                                qubit_obsidian_pill("log-ts", "Timestamps", self.log_timestamps, &t)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.log_timestamps = !this.log_timestamps;
-                                        this.start_log_stream(cx);
-                                    })),
+                                obsidian_bar_icon_btn(
+                                    "log-follow",
+                                    "arrow-down",
+                                    self.log_follow,
+                                    &t,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.log_follow = !this.log_follow;
+                                    this.start_log_stream(cx);
+                                })),
                             )
+                            // Timestamps toggle icon
                             .child(
-                                qubit_obsidian_pill("log-prev", "Previous", self.log_previous, &t)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.log_previous = !this.log_previous;
-                                        this.start_log_stream(cx);
-                                    })),
+                                obsidian_bar_icon_btn(
+                                    "log-ts",
+                                    "clock",
+                                    self.log_timestamps,
+                                    &t,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.log_timestamps = !this.log_timestamps;
+                                    this.start_log_stream(cx);
+                                })),
                             )
+                            // Previous container toggle icon
                             .child(
-                                qubit_obsidian_pill("log-copy", "Copy", false, &t).on_click(
+                                obsidian_bar_icon_btn(
+                                    "log-prev",
+                                    "history",
+                                    self.log_previous,
+                                    &t,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.log_previous = !this.log_previous;
+                                    this.start_log_stream(cx);
+                                })),
+                            )
+                            // Copy all filtered logs icon
+                            .child(
+                                obsidian_bar_icon_btn("log-copy", "copy", false, &t).on_click(
                                     cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(
                                             logs_copy.clone(),
@@ -1033,22 +1189,9 @@ impl Workspace {
                                     }),
                                 ),
                             ),
-                    )
-                    // Log search input (clean, borderless, no random line count label)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.0))
-                            .h(px(28.0))
-                            .px(px(10.0))
-                            .rounded(px(999.0))
-                            .bg(t.obsidian_code)
-                            .child(qubit_icon("search", 12.0, t.obsidian_muted))
-                            .child(div().flex_1().min_w_0().child(self.log_filter_input.clone())),
                     ),
             )
-            // Log output lines
+            // Drag-selectable syntax-highlighted log stream
             .child(
                 div()
                     .id("logs-scroll")
@@ -1058,9 +1201,7 @@ impl Workspace {
                     .font_family(FONT_MONO)
                     .text_size(px(11.5))
                     .line_height(px(18.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(1.0))
+                    .text_color(t.obsidian_ink)
                     .child(if filtered_logs.is_empty() {
                         div()
                             .py(px(24.0))
@@ -1072,12 +1213,21 @@ impl Workspace {
                             })
                             .into_any_element()
                     } else {
+                        let tail: Vec<String> = filtered_logs
+                            .into_iter()
+                            .rev()
+                            .take(800)
+                            .rev()
+                            .collect();
+                        let (log_doc, log_hl) = log_document_highlights(&tail, &t);
                         div()
-                            .flex()
-                            .flex_col()
-                            .children(filtered_logs.into_iter().rev().take(800).rev().map(|line| {
-                                div().child(highlight_log_line(&line, &t))
-                            }))
+                            .w_full()
+                            .child(selectable_highlighted_text(
+                                format!("logs-doc-{}", row.uid),
+                                log_doc,
+                                log_hl,
+                                obs_sel_bg,
+                            ))
                             .into_any_element()
                     }),
             )
@@ -1090,6 +1240,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
+        let obs_sel_bg = alpha(t.violet, 0.38);
 
         qubit_obsidian_pane(&t)
             .size_full()
@@ -1098,13 +1249,16 @@ impl Workspace {
             .when(!row.containers.is_empty(), |d| {
                 d.child(
                     div()
-                        .px(px(10.0))
-                        .pt(px(10.0))
-                        .pb(px(4.0))
-                        .child(self.render_container_bar(row, "exec-ctr-bar", false, window, cx)),
+                        .mx(px(10.0))
+                        .mt(px(10.0))
+                        .p(px(3.0))
+                        .rounded(px(999.0))
+                        .bg(t.obsidian_code)
+                        .overflow_hidden()
+                        .child(self.render_container_tabs(row, "exec-ctr-bar", false, window, cx)),
                 )
             })
-            // Transcript output
+            // Drag-selectable transcript output
             .child(
                 div()
                     .id("exec-scroll")
@@ -1127,19 +1281,30 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .gap(px(10.0))
-                            .children(self.exec_history.iter().map(|(cmd, out)| {
+                            .children(self.exec_history.iter().enumerate().map(|(ei, (cmd, out))| {
+                                let cmd_line = format!("$ {cmd}");
+                                let cmd_hl = cli_command_highlights(&cmd_line, &t);
                                 div()
                                     .flex()
                                     .flex_col()
                                     .gap(px(4.0))
-                                    .child(highlight_cli_command(&format!("$ {cmd}"), &t))
+                                    .child(selectable_highlighted_text(
+                                        format!("exec-cmd-{ei}"),
+                                        cmd_line,
+                                        cmd_hl,
+                                        obs_sel_bg,
+                                    ))
                                     .child(
                                         div()
                                             .pl(px(10.0))
                                             .border_l_1()
                                             .border_color(t.obsidian_rule)
                                             .text_color(t.obsidian_ink)
-                                            .child(out.clone()),
+                                            .child(selectable_text(
+                                                format!("exec-out-{ei}"),
+                                                out.clone(),
+                                                obs_sel_bg,
+                                            )),
                                     )
                             }))
                             .into_any_element()
@@ -1232,7 +1397,11 @@ impl Workspace {
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_size(px(12.5))
                                             .text_color(t.ink)
-                                            .child(name.clone()),
+                                            .child(selectable_text(
+                                                format!("crd-name-{i}"),
+                                                name.clone(),
+                                                alpha(t.violet, 0.28),
+                                            )),
                                     )
                                     .child(
                                         div()
@@ -1251,10 +1420,15 @@ impl Workspace {
                             )
                             .child(
                                 qubit_code_block(&t)
+                                    .id(("crd-yaml-scroll", i))
                                     .text_size(px(11.0))
                                     .max_h(px(130.0))
-                                    .overflow_hidden()
-                                    .child(yaml),
+                                    .overflow_y_scroll()
+                                    .child(selectable_text(
+                                        format!("crd-yaml-{i}"),
+                                        yaml,
+                                        alpha(t.violet, 0.38),
+                                    )),
                             )
                     }))
                     .into_any_element()
@@ -1300,7 +1474,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap(px(6.0))
-                    .children(matching.into_iter().map(|ev| {
+                    .children(matching.into_iter().enumerate().map(|(ei, ev)| {
                         let dot = status_color(&ev.status, &t);
                         qubit_card(&t)
                             .p(px(12.0))
@@ -1325,12 +1499,50 @@ impl Workspace {
                                 div()
                                     .font_size_12()
                                     .text_color(t.ink)
-                                    .child(ev.event_message.unwrap_or(ev.name)),
+                                    .child(selectable_text(
+                                        format!("insp-ev-{}-{ei}", row.uid),
+                                        ev.event_message.unwrap_or(ev.name),
+                                        alpha(t.violet, 0.28),
+                                    )),
                             )
                     }))
                     .into_any_element()
             })
     }
+}
+
+fn obsidian_bar_icon_btn(
+    id: &'static str,
+    icon: &'static str,
+    active: bool,
+    t: &QubitTheme,
+) -> gpui::Stateful<gpui::Div> {
+    let bg = if active {
+        t.obsidian_ink
+    } else {
+        gpui::transparent_black()
+    };
+    let fg = if active {
+        t.obsidian
+    } else {
+        alpha(t.obsidian_ink, 0.65)
+    };
+    let hover_bg = if active {
+        alpha(t.obsidian_ink, 0.88)
+    } else {
+        alpha(t.obsidian_ink, 0.12)
+    };
+    div()
+        .id(id)
+        .size(px(24.0))
+        .rounded(px(999.0))
+        .bg(bg)
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg))
+        .child(qubit_icon(icon, 12.5, fg))
 }
 
 fn action_menu_row(
@@ -1393,8 +1605,12 @@ fn kv_row(key: &str, val: &str, _mono: bool, t: &QubitTheme) -> impl IntoElement
             div()
                 .text_size(px(12.5))
                 .text_color(t.ink)
-                .truncate()
-                .child(val.to_string()),
+                .min_w_0()
+                .child(selectable_text(
+                    format!("kv-row-{key}"),
+                    val.to_string(),
+                    alpha(t.violet, 0.28),
+                )),
         )
 }
 

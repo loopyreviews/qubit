@@ -4,16 +4,17 @@
 
 use crate::snapshot;
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, KeyBinding, Render, Subscription, Task,
-    UniformListScrollHandle, Window, actions, div, prelude::*, px,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, KeyBinding, Render, Subscription,
+    Task, UniformListScrollHandle, Window, actions, div, prelude::*, px,
 };
 use qubit_kube::{
     ClusterSnapshot, KubeContextInfo, ResourceGroup, ResourceKind, ResourceRow, demo_snapshot,
     list_contexts,
 };
 use qubit_ui::{
-    InputChanged, InputEscaped, InputSubmitted, QubitInput, QubitTheme, Transition, qubit_root,
-    tween, tween_from,
+    InputChanged, InputEscaped, InputSubmitted, QubitInput, QubitTheme, Transition,
+    active_selected_text, clear_active_selection, qubit_root, select_all_active_text, tween,
+    tween_from,
 };
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -39,6 +40,8 @@ actions!(
         JumpNodes,
         JumpServices,
         JumpEvents,
+        CopySelection,
+        SelectAllText,
     ]
 );
 
@@ -51,6 +54,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-r", RefreshCluster, ctx),
         KeyBinding::new("cmd-shift-l", ToggleTheme, ctx),
         KeyBinding::new("cmd-f", FocusFilter, ctx),
+        KeyBinding::new("cmd-c", CopySelection, ctx),
+        KeyBinding::new("cmd-a", SelectAllText, ctx),
         KeyBinding::new("escape", EscapeAll, ctx),
         KeyBinding::new("up", NavUp, ctx),
         KeyBinding::new("down", NavDown, ctx),
@@ -148,6 +153,7 @@ pub struct Workspace {
     pub log_follow: bool,
     pub log_timestamps: bool,
     pub log_previous: bool,
+    pub log_search_open: bool,
     pub log_filter_query: String,
     pub log_filter_input: Entity<QubitInput>,
     log_task: Option<Task<()>>,
@@ -180,6 +186,7 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
+        qubit_ui::register_selection_focus(focus_handle.clone(), cx);
         let contexts = list_contexts();
 
         // Allow `QUBIT_CONTEXT=demo` or a named kubeconfig context for automated test runs!
@@ -231,6 +238,12 @@ impl Workspace {
         }));
         subs.push(cx.subscribe(&log_filter_input, |this, _, ev: &InputChanged, cx| {
             this.log_filter_query = ev.0.clone();
+            cx.notify();
+        }));
+        subs.push(cx.subscribe(&log_filter_input, |this, _, _: &InputEscaped, cx| {
+            this.log_filter_query.clear();
+            this.log_filter_input.update(cx, |i, cx| i.clear(cx));
+            this.log_search_open = false;
             cx.notify();
         }));
         subs.push(cx.subscribe(&palette_input, |this, _, ev: &InputChanged, cx| {
@@ -297,6 +310,7 @@ impl Workspace {
             log_follow: true,
             log_timestamps: true,
             log_previous: false,
+            log_search_open: false,
             log_filter_query: String::new(),
             log_filter_input,
             log_task: None,
@@ -1004,6 +1018,12 @@ impl Workspace {
     }
 
     fn on_focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_uid.is_some() && self.inspector_tab == InspectorTab::Logs {
+            self.log_search_open = true;
+            window.focus(&self.log_filter_input.read(cx).focus_handle(cx));
+            cx.notify();
+            return;
+        }
         if self.active_kind == ResourceKind::Overview {
             self.active_kind = ResourceKind::Pods;
         }
@@ -1011,11 +1031,32 @@ impl Workspace {
         cx.notify();
     }
 
-    fn on_escape(&mut self, _: &EscapeAll, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_copy_selection(&mut self, _: &CopySelection, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(selected) = active_selected_text(cx) {
+            cx.write_to_clipboard(ClipboardItem::new_string(selected));
+            self.toast = Some("Copied selection".into());
+            cx.notify();
+        }
+    }
+
+    fn on_select_all_text(&mut self, _: &SelectAllText, window: &mut Window, cx: &mut Context<Self>) {
+        if select_all_active_text(cx) {
+            window.refresh();
+        }
+    }
+
+    fn on_escape(&mut self, _: &EscapeAll, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette_open {
             self.palette_open = false;
         } else if self.popover != ActivePopover::None {
             self.popover = ActivePopover::None;
+        } else if self.log_search_open {
+            self.log_search_open = false;
+            self.log_filter_query.clear();
+            self.log_filter_input.update(cx, |i, cx| i.clear(cx));
+            window.focus(&self.focus_handle);
+        } else if active_selected_text(cx).is_some() {
+            clear_active_selection(cx);
         } else if self.selected_uid.is_some() {
             self.close_inspector(cx);
         }
@@ -1121,6 +1162,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_refresh))
             .on_action(cx.listener(Self::on_toggle_theme))
             .on_action(cx.listener(Self::on_focus_filter))
+            .on_action(cx.listener(Self::on_copy_selection))
+            .on_action(cx.listener(Self::on_select_all_text))
             .on_action(cx.listener(Self::on_escape))
             .on_action(cx.listener(Self::on_nav_up))
             .on_action(cx.listener(Self::on_nav_down))

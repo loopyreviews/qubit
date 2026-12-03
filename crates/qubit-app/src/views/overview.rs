@@ -9,7 +9,7 @@ use qubit_kube::ResourceKind;
 use qubit_ui::{
     FONT_MONO, FONT_SANS, QubitTheme, alpha, qubit_card, qubit_icon, qubit_meter_bar,
     qubit_obsidian_pane, qubit_orb, qubit_pane, qubit_pill_primary, qubit_pill_secondary,
-    qubit_spinner, qubit_status_pill, qubit_tag_pill, status_color,
+    qubit_spinner, qubit_status_pill, selectable_text, status_color,
 };
 
 impl Workspace {
@@ -89,8 +89,11 @@ impl Workspace {
                                                 .font_family(FONT_MONO)
                                                 .text_size(px(11.5))
                                                 .text_color(t.ink_soft)
-                                                .truncate()
-                                                .child(err),
+                                                .child(selectable_text(
+                                                    "overview-err",
+                                                    err,
+                                                    alpha(t.violet, 0.28),
+                                                )),
                                         ),
                                 ),
                         )
@@ -153,7 +156,11 @@ impl Workspace {
                                                     .text_size(px(28.0))
                                                     .line_height(px(32.0))
                                                     .text_color(t.ink)
-                                                    .child(SharedString::from(ctx_name.clone())),
+                                                    .child(selectable_text(
+                                                        "overview-ctx-name",
+                                                        SharedString::from(ctx_name.clone()),
+                                                        alpha(t.violet, 0.28),
+                                                    )),
                                             )
                                             .child(
                                                 div()
@@ -179,14 +186,28 @@ impl Workspace {
                                             .flex_wrap()
                                             .gap(px(8.0))
                                             .mt(px(4.0))
-                                            .child(qubit_tag_pill(
-                                                if ov.api_server.is_empty() {
-                                                    "~/.kube/config".to_string()
-                                                } else {
-                                                    ov.api_server.clone()
-                                                },
-                                                &t,
-                                            ))
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .px(px(9.0))
+                                                    .py(px(3.0))
+                                                    .rounded(px(999.0))
+                                                    .bg(t.pill_secondary)
+                                                    .text_color(t.ink_soft)
+                                                    .font_family(FONT_SANS)
+                                                    .text_size(px(11.5))
+                                                    .line_height(px(14.0))
+                                                    .child(selectable_text(
+                                                        "overview-api-srv",
+                                                        if ov.api_server.is_empty() {
+                                                            "~/.kube/config".to_string()
+                                                        } else {
+                                                            ov.api_server.clone()
+                                                        },
+                                                        alpha(t.violet, 0.28),
+                                                    )),
+                                            )
                                             .child(qubit_status_pill(
                                                 format!(
                                                     "{}/{} Nodes Ready",

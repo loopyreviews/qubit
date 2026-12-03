@@ -234,6 +234,8 @@ impl QubitInput {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
+        } else if let Some(selected) = crate::selectable::active_selected_text(cx) {
+            cx.write_to_clipboard(ClipboardItem::new_string(selected));
         }
     }
 
