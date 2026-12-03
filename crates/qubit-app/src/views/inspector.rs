@@ -991,6 +991,7 @@ impl Workspace {
                     .hover(move |s| s.text_color(hover_fg))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.active_container = Some(click_name.clone());
+                        this.log_previous = false;
                         if restart_logs {
                             this.start_log_stream(cx);
                         } else {
@@ -1023,6 +1024,13 @@ impl Workspace {
             Transition::PANEL,
             window,
         );
+        let active_ctr_restarts = row
+            .containers
+            .iter()
+            .find(|c| self.active_container.as_deref() == Some(c.name.as_str()))
+            .or_else(|| row.containers.first())
+            .map(|c| c.restarts)
+            .unwrap_or(0);
         let obs_sel_bg = alpha(t.violet, 0.38);
 
         qubit_obsidian_pane(&t)
@@ -1164,19 +1172,21 @@ impl Workspace {
                                     this.start_log_stream(cx);
                                 })),
                             )
-                            // Previous container toggle icon
-                            .child(
-                                obsidian_bar_icon_btn(
-                                    "log-prev",
-                                    "history",
-                                    self.log_previous,
-                                    &t,
+                            // Previous container toggle icon (only shown when container has restarts)
+                            .when(active_ctr_restarts > 0 || self.log_previous, |d| {
+                                d.child(
+                                    obsidian_bar_icon_btn(
+                                        "log-prev",
+                                        "history",
+                                        self.log_previous,
+                                        &t,
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.log_previous = !this.log_previous;
+                                        this.start_log_stream(cx);
+                                    })),
                                 )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.log_previous = !this.log_previous;
-                                    this.start_log_stream(cx);
-                                })),
-                            )
+                            })
                             // Copy all filtered logs icon
                             .child(
                                 obsidian_bar_icon_btn("log-copy", "copy", false, &t).on_click(

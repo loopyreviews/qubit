@@ -579,6 +579,7 @@ impl Workspace {
     pub fn select_resource_by_uid(&mut self, uid: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.selected_uid = Some(uid.to_string());
         self.reveal_secrets = false;
+        self.log_previous = false;
         self.log_lines.clear();
         self.log_task = None;
         self.log_streaming = false;

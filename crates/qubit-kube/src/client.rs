@@ -387,17 +387,38 @@ pub async fn fetch_pod_logs_stream(
 
     let (client, _) = connect_context(context_name).await?;
     let pods: Api<Pod> = Api::namespaced(client, namespace);
+    let effective_follow = follow && !previous;
     let lp = LogParams {
         container,
-        follow,
+        follow: effective_follow,
         previous,
         tail_lines: Some(tail_lines),
         timestamps,
         ..Default::default()
     };
 
-    if follow {
-        let stream = pods.log_stream(pod_name, &lp).await?;
+    let map_log_err = |err: kube::Error| -> Result<()> {
+        if let kube::Error::Api(api_err) = &err {
+            if previous
+                && api_err.code == 400
+                && api_err
+                    .message
+                    .to_ascii_lowercase()
+                    .contains("previous terminated container")
+            {
+                let _ = tx.send("No previous terminated logs available for this container.".into());
+                return Ok(());
+            }
+            bail!("{}", api_err.message);
+        }
+        Err(err.into())
+    };
+
+    if effective_follow {
+        let stream = match pods.log_stream(pod_name, &lp).await {
+            Ok(s) => s,
+            Err(e) => return map_log_err(e),
+        };
         let mut lines = stream.lines();
         while let Some(line) = lines.next().await {
             match line {
@@ -413,7 +434,10 @@ pub async fn fetch_pod_logs_stream(
             }
         }
     } else {
-        let text = pods.logs(pod_name, &lp).await?;
+        let text = match pods.logs(pod_name, &lp).await {
+            Ok(t) => t,
+            Err(e) => return map_log_err(e),
+        };
         for line in text.lines() {
             if tx.send(line.to_string()).is_err() {
                 break;
