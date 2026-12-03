@@ -1,0 +1,402 @@
+//! Qubit flat borderless bento components for GPUI.
+
+use crate::theme::{FONT_MONO, FONT_SANS, QubitTheme, alpha};
+use gpui::{
+    App, Div, ElementId, FontWeight, Hsla, Pixels, SharedString, Styled, Transformation, Window,
+    div, img, prelude::*, px, radians, svg,
+};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+/// Crisp monochrome SVG icon from embedded assets.
+pub fn qubit_icon(name: &str, size: f32, color: Hsla) -> gpui::Svg {
+    svg()
+        .path(SharedString::from(format!("icons/{name}.svg")))
+        .size(px(size))
+        .text_color(color)
+        .flex_shrink_0()
+}
+
+/// 3D luminous iridescent Qubit orb logo, mip-matched to native 2x Retina sizes for zero aliasing.
+pub fn qubit_orb(size: f32) -> impl IntoElement {
+    let path = if size <= 28.0 {
+        "images/qubit-orb-44.png"
+    } else if size <= 80.0 {
+        "images/qubit-orb-128.png"
+    } else {
+        "images/qubit-icon.png"
+    };
+    img(path).size(px(size)).flex_shrink_0()
+}
+
+/// Smooth 30fps animated spinning loader icon for syncing states.
+pub fn qubit_spinner(size: f32, color: Hsla, window: &Window, cx: &mut App) -> gpui::Svg {
+    static START: OnceLock<Instant> = OnceLock::new();
+    let elapsed = START.get_or_init(Instant::now).elapsed().as_secs_f32();
+    let angle = (elapsed * std::f32::consts::TAU * 1.15) % std::f32::consts::TAU;
+
+    let view = window.current_view();
+    cx.spawn(async move |cx| {
+        cx.background_executor()
+            .timer(Duration::from_millis(33))
+            .await;
+        let _ = cx.update(|cx| cx.notify(view));
+    })
+    .detach();
+
+    svg()
+        .path("icons/loader-2.svg")
+        .size(px(size))
+        .text_color(color)
+        .with_transformation(Transformation::rotate(radians(angle)))
+        .flex_shrink_0()
+}
+
+/// Signature 14px-rounded warm-stone Bento Pane card (`--pane`, `--pane-radius: 14px`).
+pub fn qubit_pane(t: &QubitTheme) -> Div {
+    div()
+        .bg(t.pane)
+        .rounded(t.pane_radius)
+        .overflow_hidden()
+}
+
+/// Flat elevated white (light) or charcoal (dark) inner card — zero borders, zero drop shadows.
+pub fn qubit_card(t: &QubitTheme) -> Div {
+    div().bg(t.card).rounded(px(11.0))
+}
+
+/// Deep obsidian showcase container (`.intro-card` / `.scripting-card` from Qubit design system).
+pub fn qubit_obsidian_pane(t: &QubitTheme) -> Div {
+    div()
+        .bg(t.obsidian)
+        .text_color(t.obsidian_ink)
+        .rounded(t.pane_radius)
+        .overflow_hidden()
+}
+
+/// Inner dark code block (`.code-block` from RexPage.css, `--pane-round: 8px`).
+pub fn qubit_code_block(t: &QubitTheme) -> Div {
+    div()
+        .bg(t.obsidian_code)
+        .text_color(t.obsidian_ink)
+        .font_family(FONT_MONO)
+        .text_size(px(12.5))
+        .line_height(px(20.0))
+        .rounded(t.pane_round)
+        .px(px(14.0))
+        .py(px(10.0))
+}
+
+/// Signature solid-ink pill CTA button (`.button` / `.button.download`: `border-radius: 999px`).
+pub fn qubit_pill_primary(id: impl Into<ElementId>, label: impl Into<SharedString>, t: &QubitTheme) -> gpui::Stateful<Div> {
+    let bg = t.ink;
+    let fg = t.page;
+    let hover_bg = alpha(t.ink, 0.84);
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .h(px(30.0))
+        .px(px(14.0))
+        .rounded(px(999.0))
+        .bg(bg)
+        .text_color(fg)
+        .font_family(FONT_SANS)
+        .font_weight(FontWeight::MEDIUM)
+        .text_size(px(13.0))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg))
+        .child(label.into())
+}
+
+/// Signature tinted secondary pill button (`.button.secondary`: `5%` ink fill, `999px` radius).
+pub fn qubit_pill_secondary(id: impl Into<ElementId>, label: impl Into<SharedString>, t: &QubitTheme) -> gpui::Stateful<Div> {
+    let bg = t.pill_secondary;
+    let fg = t.ink_soft;
+    let hover_bg = t.pill_secondary_hover;
+    let hover_fg = t.ink;
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .h(px(30.0))
+        .px(px(13.0))
+        .rounded(px(999.0))
+        .bg(bg)
+        .text_color(fg)
+        .font_family(FONT_SANS)
+        .font_weight(FontWeight::NORMAL)
+        .text_size(px(13.0))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .child(label.into())
+}
+
+/// Destructive coral-red pill button — flat, zero borders.
+pub fn qubit_pill_danger(id: impl Into<ElementId>, label: impl Into<SharedString>, t: &QubitTheme) -> gpui::Stateful<Div> {
+    let bg = alpha(t.err, 0.12);
+    let fg = t.err;
+    let hover_bg = alpha(t.err, 0.22);
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .h(px(30.0))
+        .px(px(13.0))
+        .rounded(px(999.0))
+        .bg(bg)
+        .text_color(fg)
+        .font_family(FONT_SANS)
+        .font_weight(FontWeight::MEDIUM)
+        .text_size(px(13.0))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg))
+        .child(label.into())
+}
+
+/// Compact circular/pill icon button for top bar and pane controls.
+pub fn qubit_icon_button(id: impl Into<ElementId>, icon_name: &str, t: &QubitTheme) -> gpui::Stateful<Div> {
+    let hover_bg = t.pill_secondary;
+    let hover_fg = t.ink;
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(30.0))
+        .rounded(px(999.0))
+        .text_color(t.muted)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .child(qubit_icon(icon_name, 15.0, t.ink_soft))
+}
+
+/// Compact obsidian-surface pill button for inside dark code/log/exec panels.
+pub fn qubit_obsidian_pill(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    active: bool,
+    t: &QubitTheme,
+) -> gpui::Stateful<Div> {
+    let bg = if active {
+        t.obsidian_ink
+    } else {
+        alpha(t.obsidian_ink, 0.08)
+    };
+    let fg = if active {
+        t.obsidian
+    } else {
+        alpha(t.obsidian_ink, 0.72)
+    };
+    let hover_bg = if active {
+        alpha(t.obsidian_ink, 0.9)
+    } else {
+        alpha(t.obsidian_ink, 0.15)
+    };
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(5.0))
+        .h(px(26.0))
+        .px(px(10.0))
+        .rounded(px(999.0))
+        .bg(bg)
+        .text_color(fg)
+        .font_family(FONT_SANS)
+        .font_weight(FontWeight::MEDIUM)
+        .text_size(px(11.5))
+        .cursor_pointer()
+        .hover(move |s| s.bg(hover_bg))
+        .child(label.into())
+}
+
+/// Flat borderless inline status pill with colored status dot.
+pub fn qubit_status_pill(label: impl Into<SharedString>, dot_color: Hsla, t: &QubitTheme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .px(px(9.0))
+        .py(px(3.0))
+        .rounded(px(999.0))
+        .bg(t.pill_secondary)
+        .text_color(t.ink)
+        .font_family(FONT_SANS)
+        .font_weight(FontWeight::MEDIUM)
+        .text_size(px(11.5))
+        .line_height(px(15.0))
+        .flex_shrink_0()
+        .child(
+            div()
+                .size(px(6.0))
+                .rounded(px(999.0))
+                .bg(dot_color)
+                .flex_shrink_0(),
+        )
+        .child(label.into())
+}
+
+/// Flat borderless tag pill.
+pub fn qubit_tag_pill(label: impl Into<SharedString>, t: &QubitTheme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .px(px(9.0))
+        .py(px(3.0))
+        .rounded(px(999.0))
+        .bg(t.pill_secondary)
+        .text_color(t.ink_soft)
+        .font_family(FONT_SANS)
+        .text_size(px(11.5))
+        .line_height(px(14.0))
+        .flex_shrink_0()
+        .child(label.into())
+}
+
+/// Status color mapping for Kubernetes resource phases/states.
+pub fn status_color(status: &str, t: &QubitTheme) -> Hsla {
+    let s = status.to_ascii_lowercase();
+    if s.contains("running")
+        || s.contains("ready")
+        || s.contains("active")
+        || s.contains("bound")
+        || s.contains("succeeded")
+        || s.contains("completed")
+        || s.contains("deployed")
+        || s.contains("normal")
+        || s.contains("available")
+        || s.contains("true")
+    {
+        t.ok
+    } else if s.contains("crash")
+        || s.contains("error")
+        || s.contains("fail")
+        || s.contains("backoff")
+        || s.contains("oom")
+        || s.contains("evict")
+        || s.contains("notready")
+        || s.contains("unhealthy")
+        || s.contains("false")
+    {
+        t.err
+    } else if s.contains("pend")
+        || s.contains("init")
+        || s.contains("creating")
+        || s.contains("terminat")
+        || s.contains("warn")
+        || s.contains("suspend")
+    {
+        t.warn
+    } else {
+        t.violet
+    }
+}
+
+/// Keyboard shortcut keycap badge (`⌘K`, `⌘R`) — flat, borderless.
+pub fn qubit_kbd(keys: impl Into<SharedString>, t: &QubitTheme) -> Div {
+    div()
+        .px(px(6.0))
+        .py(px(2.0))
+        .rounded(px(5.0))
+        .bg(t.pill_secondary)
+        .text_color(t.muted)
+        .font_family(FONT_MONO)
+        .text_size(px(10.5))
+        .line_height(px(13.0))
+        .child(keys.into())
+}
+
+/// Subtle 5-segment Qubit iridescent rainbow-sunset bar (referencing the hero & Qubit icon spectrum).
+pub fn qubit_spectrum_bar(height: f32, t: &QubitTheme) -> Div {
+    div()
+        .flex()
+        .w_full()
+        .h(px(height))
+        .rounded(px(999.0))
+        .overflow_hidden()
+        .children(
+            t.spectrum
+                .iter()
+                .map(|c| div().flex_1().h_full().bg(*c)),
+        )
+}
+
+/// Horizontal hairline divider matching `--color-rule`.
+pub fn qubit_rule(t: &QubitTheme) -> Div {
+    div().w_full().h(px(1.0)).bg(t.rule)
+}
+
+/// Root window wrapper setting the exact Qubit website font family, crisp paper/page background, and ink.
+pub fn qubit_root(cx: &App) -> Div {
+    let t = QubitTheme::of(cx);
+    div()
+        .size_full()
+        .bg(t.page)
+        .text_color(t.ink)
+        .font_family(FONT_SANS)
+        .text_size(px(13.5))
+        .line_height(px(19.0))
+}
+
+/// Format a human-friendly metric bar (CPU/Memory/Pods readiness) with Qubit proportions.
+pub fn qubit_meter_bar(ratio: f32, color: Hsla, t: &QubitTheme) -> Div {
+    let pct = (ratio.clamp(0.0, 1.0) * 100.0).round();
+    div()
+        .w_full()
+        .h(px(5.0))
+        .rounded(px(999.0))
+        .bg(t.pill_secondary)
+        .overflow_hidden()
+        .child(
+            div()
+                .h_full()
+                .w(gpui::relative(pct / 100.0))
+                .rounded(px(999.0))
+                .bg(color),
+        )
+}
+
+/// Accordion chevron header matching `.scripting-card` from Qubit design system.
+pub fn qubit_section_chevron(expanded: bool, t: &QubitTheme) -> gpui::Svg {
+    qubit_icon(
+        if expanded { "chevron-down" } else { "chevron-right" },
+        12.0,
+        t.muted,
+    )
+}
+
+/// Clean borderless segmented pill tabs.
+pub fn qubit_segment_tab(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    active: bool,
+    t: &QubitTheme,
+) -> gpui::Stateful<Div> {
+    let bg = if active { t.card } else { gpui::transparent_black() };
+    let fg = if active { t.ink } else { t.muted };
+    let hover_fg = t.ink;
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(5.0))
+        .h(px(28.0))
+        .px(px(11.0))
+        .rounded(px(999.0))
+        .bg(bg)
+        .text_color(fg)
+        .font_family(FONT_SANS)
+        .font_weight(if active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+        .text_size(px(12.5))
+        .cursor_pointer()
+        .hover(move |s| s.text_color(hover_fg))
+        .child(label.into())
+}
+
+pub fn qubit_spacer(w: Pixels) -> Div {
+    div().w(w).flex_shrink_0()
+}

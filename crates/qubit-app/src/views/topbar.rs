@@ -1,0 +1,447 @@
+//! Qubit top navigation bar:
+//! macOS traffic lights + 3D Qubit orb & wordmark + Cluster Context & Namespace pills
+//! + Command Palette search trigger + Light/Dark toggle + single Refresh/Syncing spinner icon.
+
+use crate::workspace::{ActivePopover, Workspace};
+use gpui::{Context, FontWeight, SharedString, Transformation, Window, div, prelude::*, px, radians};
+use qubit_ui::{
+    FONT_SANS, Mode, QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button,
+    qubit_kbd, qubit_orb, qubit_spinner, tween, tween_from,
+};
+
+impl Workspace {
+    pub(crate) fn render_topbar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = QubitTheme::of(cx);
+        let ctx_name = self.active_context_name();
+        let ns_label = self
+            .selected_namespace
+            .clone()
+            .unwrap_or_else(|| "All Namespaces".into());
+        let is_ctx_open = self.popover == ActivePopover::ContextPicker;
+        let is_ns_open = self.popover == ActivePopover::NamespacePicker;
+        let ctx_chev = tween("ctx-chev", if is_ctx_open { 1.0 } else { 0.0 }, Transition::MICRO, window);
+        let ns_chev = tween("ns-chev", if is_ns_open { 1.0 } else { 0.0 }, Transition::MICRO, window);
+
+        let status_dot = if self.loading {
+            t.violet
+        } else if self.error.is_some() {
+            t.err
+        } else if self.snapshot.overview.is_demo {
+            t.violet
+        } else {
+            t.ok
+        };
+
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .h(px(46.0))
+            .pl(px(78.0)) // macOS transparent titlebar traffic lights clearance
+            .pr(px(12.0))
+            .bg(t.page)
+            .gap(px(10.0))
+            // Left group: Sidebar toggle + 3D Qubit Orb & Wordmark + Context & Namespace pills
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .min_w_0()
+                    .child(
+                        qubit_icon_button("toggle-sidebar-btn", "layout-sidebar", &t).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.sidebar_open = !this.sidebar_open;
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    // Qubit 3D Orb Brand Lockup
+                    .child(
+                        div()
+                            .id("brand-home")
+                            .flex()
+                            .items_center()
+                            .gap(px(7.0))
+                            .px(px(4.0))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.select_kind(qubit_kube::ResourceKind::Overview, cx);
+                            }))
+                            .child(qubit_orb(22.0))
+                            .child(
+                                div()
+                                    .font_family(FONT_SANS)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_size(px(15.5))
+                                    .text_color(t.ink)
+                                    .child("Qubit"),
+                            ),
+                    )
+                    // Cluster Context Switcher Pill
+                    .child(
+                        div()
+                            .id("ctx-picker-btn")
+                            .flex()
+                            .items_center()
+                            .gap(px(7.0))
+                            .h(px(30.0))
+                            .px(px(11.0))
+                            .rounded(px(999.0))
+                            .bg(if is_ctx_open {
+                                t.pill_secondary_hover
+                            } else {
+                                t.pill_secondary
+                            })
+                            .cursor_pointer()
+                            .hover(|s| s.bg(t.pill_secondary_hover))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.popover = if this.popover == ActivePopover::ContextPicker {
+                                    ActivePopover::None
+                                } else {
+                                    ActivePopover::ContextPicker
+                                };
+                                cx.notify();
+                            }))
+                            .child(div().size(px(6.5)).rounded(px(999.0)).bg(status_dot))
+                            .child(
+                                div()
+                                    .max_w(px(170.0))
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_size(px(12.5))
+                                    .text_color(t.ink)
+                                    .child(SharedString::from(ctx_name)),
+                            )
+                            .child(
+                                qubit_icon("chevron-down", 12.0, t.muted)
+                                    .with_transformation(Transformation::rotate(radians(
+                                        ctx_chev * std::f32::consts::PI,
+                                    ))),
+                            ),
+                    )
+                    // Namespace Switcher Pill
+                    .child(
+                        div()
+                            .id("ns-picker-btn")
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .h(px(30.0))
+                            .px(px(11.0))
+                            .rounded(px(999.0))
+                            .bg(if is_ns_open {
+                                t.pill_secondary_hover
+                            } else {
+                                t.pill_secondary
+                            })
+                            .cursor_pointer()
+                            .hover(|s| s.bg(t.pill_secondary_hover))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.popover = if this.popover == ActivePopover::NamespacePicker {
+                                    ActivePopover::None
+                                } else {
+                                    ActivePopover::NamespacePicker
+                                };
+                                cx.notify();
+                            }))
+                            .child(qubit_icon("folder", 12.5, t.muted))
+                            .child(
+                                div()
+                                    .max_w(px(140.0))
+                                    .truncate()
+                                    .text_size(px(12.5))
+                                    .text_color(if self.selected_namespace.is_some() {
+                                        t.ink
+                                    } else {
+                                        t.ink_soft
+                                    })
+                                    .child(SharedString::from(ns_label)),
+                            )
+                            .child(
+                                qubit_icon("chevron-down", 12.0, t.muted)
+                                    .with_transformation(Transformation::rotate(radians(
+                                        ns_chev * std::f32::consts::PI,
+                                    ))),
+                            ),
+                    ),
+            )
+            // Center: Quick Command Palette Pill Trigger
+            .child(
+                div()
+                    .id("cmd-palette-trigger")
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .w(px(280.0))
+                    .h(px(30.0))
+                    .px(px(12.0))
+                    .rounded(px(999.0))
+                    .bg(t.pane)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(t.pill_secondary_hover))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_palette(window, cx);
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.0))
+                            .child(qubit_icon("search", 13.0, t.muted))
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .text_color(t.muted)
+                                    .child("Jump to cluster, pod, or action…"),
+                            ),
+                    )
+                    .child(qubit_kbd("⌘K", &t)),
+            )
+            // Right group: Light/Dark icon + single Refresh / Spinning Sync icon
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .flex_shrink_0()
+                    .child(
+                        qubit_icon_button(
+                            "theme-toggle-btn",
+                            if t.is_dark() { "sun" } else { "moon" },
+                            &t,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let next = match QubitTheme::of(cx).mode {
+                                Mode::Light => Mode::Dark,
+                                Mode::Dark => Mode::Light,
+                            };
+                            qubit_ui::set_mode(cx, next);
+                            this.toast = Some(format!(
+                                "Switched to {} mode",
+                                if next == Mode::Dark { "Dark" } else { "Light" }
+                            ));
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        div()
+                            .id("refresh-sync-btn")
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(30.0))
+                            .rounded(px(999.0))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(t.pill_secondary))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.refresh_cluster(cx);
+                            }))
+                            .child(if self.loading {
+                                qubit_spinner(15.0, t.violet, window, cx)
+                            } else {
+                                qubit_icon("refresh", 15.0, t.ink_soft)
+                            }),
+                    ),
+            )
+    }
+
+    /// Floating dropdown popover for Context Picker or Namespace Picker with pure fade-in at final position.
+    pub(crate) fn render_popovers(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = QubitTheme::of(cx);
+        match self.popover {
+            ActivePopover::None => div().into_any_element(),
+            ActivePopover::InspectorActions => {
+                self.render_inspector_actions_popover(window, cx).into_any_element()
+            }
+            ActivePopover::ContextPicker => {
+                let p = tween_from("ctx-pop-in", 0.0, 1.0, Transition::OVERLAY, window);
+                let active_idx = self.active_context_idx;
+                div()
+                    .id("popover-backdrop")
+                    .absolute()
+                    .inset_0()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.popover = ActivePopover::None;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .id("context-popover")
+                            .absolute()
+                            .top(px(48.0))
+                            .left(px(164.0))
+                            .opacity(p)
+                            .w(px(340.0))
+                            .max_h(px(440.0))
+                            .bg(t.popover)
+                            .border_1()
+                            .border_color(t.rule)
+                            .rounded(t.pane_radius)
+                            .p(px(6.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .overflow_y_scroll()
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .children(self.contexts.iter().enumerate().map(|(idx, ctx)| {
+                                let selected = idx == active_idx;
+                                let name = ctx.name.clone();
+                                let server = if ctx.server.is_empty() {
+                                    ctx.cluster.clone()
+                                } else {
+                                    ctx.server.clone()
+                                };
+                                let dot = if ctx.is_demo {
+                                    t.violet
+                                } else if selected {
+                                    t.ok
+                                } else {
+                                    alpha(t.muted, 0.5)
+                                };
+                                div()
+                                    .id(("ctx-opt", idx))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(px(8.0))
+                                    .px(px(10.0))
+                                    .py(px(7.0))
+                                    .rounded(px(9.0))
+                                    .bg(if selected { t.pane } else { gpui::transparent_black() })
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(t.hover))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.popover = ActivePopover::None;
+                                        this.switch_context(idx, cx);
+                                    }))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.0))
+                                            .min_w_0()
+                                            .child(div().size(px(7.0)).rounded(px(999.0)).bg(dot).flex_shrink_0())
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .min_w_0()
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(12.5))
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .text_color(t.ink)
+                                                            .truncate()
+                                                            .child(name),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(11.0))
+                                                            .text_color(t.muted)
+                                                            .truncate()
+                                                            .child(server),
+                                                    ),
+                                            ),
+                                    )
+                                    .when(selected, |d| d.child(qubit_icon("check", 13.0, t.ink)))
+                            })),
+                    )
+                    .into_any_element()
+            }
+            ActivePopover::NamespacePicker => {
+                let p = tween_from("ns-pop-in", 0.0, 1.0, Transition::OVERLAY, window);
+                let current_ns = self.selected_namespace.clone();
+                let namespaces = self.snapshot.namespaces.clone();
+                div()
+                    .id("ns-popover-backdrop")
+                    .absolute()
+                    .inset_0()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.popover = ActivePopover::None;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .id("ns-popover")
+                            .absolute()
+                            .top(px(48.0))
+                            .left(px(330.0))
+                            .opacity(p)
+                            .w(px(240.0))
+                            .max_h(px(400.0))
+                            .bg(t.popover)
+                            .border_1()
+                            .border_color(t.rule)
+                            .rounded(t.pane_radius)
+                            .p(px(6.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .overflow_y_scroll()
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .child(
+                                div()
+                                    .id("ns-opt-all")
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .px(px(10.0))
+                                    .py(px(6.5))
+                                    .rounded(px(9.0))
+                                    .bg(if current_ns.is_none() {
+                                        t.pane
+                                    } else {
+                                        gpui::transparent_black()
+                                    })
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(t.hover))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.selected_namespace = None;
+                                        this.popover = ActivePopover::None;
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.5))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(t.ink)
+                                            .child("All Namespaces"),
+                                    )
+                                    .when(current_ns.is_none(), |d| d.child(qubit_icon("check", 13.0, t.ink))),
+                            )
+                            .children(namespaces.into_iter().enumerate().map(|(i, ns)| {
+                                let selected = current_ns.as_deref() == Some(ns.as_str());
+                                let ns_click = ns.clone();
+                                div()
+                                    .id(("ns-opt", i))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .px(px(10.0))
+                                    .py(px(6.5))
+                                    .rounded(px(9.0))
+                                    .bg(if selected { t.pane } else { gpui::transparent_black() })
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(t.hover))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.selected_namespace = Some(ns_click.clone());
+                                        this.popover = ActivePopover::None;
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.5))
+                                            .text_color(t.ink)
+                                            .truncate()
+                                            .child(ns),
+                                    )
+                                    .when(selected, |d| d.child(qubit_icon("check", 13.0, t.ink)))
+                            })),
+                    )
+                    .into_any_element()
+            }
+        }
+    }
+}

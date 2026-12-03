@@ -1,0 +1,1231 @@
+//! Root Qubit Kubernetes IDE Workspace entity: manages async Kubernetes snapshots, live watch
+//! refresh loop, pod log streaming, pod exec shell, CRD dynamic browsing, filtering, sorting,
+//! keyboard shortcuts, and automated window snapshots for test runs.
+
+use crate::snapshot;
+use gpui::{
+    App, Context, Entity, FocusHandle, Focusable, KeyBinding, Render, Subscription, Task,
+    UniformListScrollHandle, Window, actions, div, prelude::*, px,
+};
+use qubit_kube::{
+    ClusterSnapshot, KubeContextInfo, ResourceGroup, ResourceKind, ResourceRow, demo_snapshot,
+    list_contexts,
+};
+use qubit_ui::{
+    InputChanged, InputEscaped, InputSubmitted, QubitInput, QubitTheme, Transition, qubit_root,
+    tween, tween_from,
+};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+actions!(
+    qubit_workspace,
+    [
+        Quit,
+        OpenPalette,
+        ToggleSidebar,
+        RefreshCluster,
+        ToggleTheme,
+        FocusFilter,
+        EscapeAll,
+        NavUp,
+        NavDown,
+        NavConfirm,
+        JumpOverview,
+        JumpPods,
+        JumpDeployments,
+        JumpNodes,
+        JumpServices,
+        JumpEvents,
+    ]
+);
+
+pub fn bind_keys(cx: &mut App) {
+    let ctx = Some("QubitWorkspace");
+    cx.bind_keys([
+        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-k", OpenPalette, ctx),
+        KeyBinding::new("cmd-b", ToggleSidebar, ctx),
+        KeyBinding::new("cmd-r", RefreshCluster, ctx),
+        KeyBinding::new("cmd-shift-l", ToggleTheme, ctx),
+        KeyBinding::new("cmd-f", FocusFilter, ctx),
+        KeyBinding::new("escape", EscapeAll, ctx),
+        KeyBinding::new("up", NavUp, ctx),
+        KeyBinding::new("down", NavDown, ctx),
+        KeyBinding::new("enter", NavConfirm, ctx),
+        KeyBinding::new("cmd-1", JumpOverview, ctx),
+        KeyBinding::new("cmd-2", JumpPods, ctx),
+        KeyBinding::new("cmd-3", JumpDeployments, ctx),
+        KeyBinding::new("cmd-4", JumpNodes, ctx),
+        KeyBinding::new("cmd-5", JumpServices, ctx),
+        KeyBinding::new("cmd-6", JumpEvents, ctx),
+    ]);
+}
+
+/// Shared multi-threaded Tokio runtime for all Kubernetes HTTP/2, log stream, and exec tasks.
+pub fn tokio_rt() -> &'static tokio::runtime::Runtime {
+    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    RT.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(4)
+            .enable_all()
+            .build()
+            .expect("tokio runtime")
+    })
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ActivePopover {
+    None,
+    ContextPicker,
+    NamespacePicker,
+    InspectorActions,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum InspectorTab {
+    Overview,
+    Yaml,
+    Logs,
+    Exec,
+    CrdInstances,
+    Events,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum SortColumn {
+    Name,
+    Status,
+    Age,
+}
+
+#[derive(Clone, Debug)]
+pub enum PaletteItem {
+    SwitchContext(usize, String, String),
+    SelectNamespace(Option<String>),
+    OpenKind(ResourceKind),
+    OpenResource(ResourceKind, String, String, Option<String>),
+    ToggleTheme,
+    RefreshCluster,
+    ToggleSidebar,
+    ToggleLiveWatch,
+}
+
+pub struct Workspace {
+    pub focus_handle: FocusHandle,
+    pub contexts: Vec<KubeContextInfo>,
+    pub active_context_idx: usize,
+    pub snapshot: ClusterSnapshot,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub toast: Option<String>,
+    pub live_watch: bool,
+
+    // Navigation & Filtering
+    pub sidebar_open: bool,
+    pub collapsed_groups: HashSet<ResourceGroup>,
+    pub active_kind: ResourceKind,
+    pub selected_namespace: Option<String>,
+    pub filter_query: String,
+    pub filter_input: Entity<QubitInput>,
+    pub sort_col: SortColumn,
+    pub sort_asc: bool,
+    pub sort_spin_step: usize,
+    pub table_scroll: UniformListScrollHandle,
+
+    // Inspector State
+    pub selected_uid: Option<String>,
+    pub inspector_tab: InspectorTab,
+    pub strip_managed_fields: bool,
+    pub reveal_secrets: bool,
+    pub active_container: Option<String>,
+
+    // Streaming Pod Logs
+    pub log_lines: Vec<String>,
+    pub log_streaming: bool,
+    pub log_follow: bool,
+    pub log_timestamps: bool,
+    pub log_previous: bool,
+    pub log_filter_query: String,
+    pub log_filter_input: Entity<QubitInput>,
+    log_task: Option<Task<()>>,
+
+    // Interactive Pod Exec
+    pub exec_input: Entity<QubitInput>,
+    pub exec_history: Vec<(String, String)>,
+    pub exec_running: bool,
+
+    // Dynamic CRD Instances
+    pub crd_instances: Vec<(String, Option<String>, String, serde_json::Value)>,
+    pub crd_loading: bool,
+
+    // Overlays
+    pub popover: ActivePopover,
+    pub palette_open: bool,
+    pub palette_query: String,
+    pub palette_query_gen: usize,
+    pub palette_input: Entity<QubitInput>,
+    pub palette_idx: usize,
+
+    // Background Tasks & Subscriptions
+    fetch_gen: u64,
+    fetch_task: Option<Task<()>>,
+    _watch_task: Option<Task<()>>,
+    _snapshot_task: Option<Task<()>>,
+    _subs: Vec<Subscription>,
+}
+
+impl Workspace {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus_handle = cx.focus_handle();
+        let contexts = list_contexts();
+
+        // Allow `QUBIT_CONTEXT=demo` or a named kubeconfig context for automated test runs!
+        let requested_ctx = std::env::var("QUBIT_CONTEXT").ok();
+        let active_context_idx = match requested_ctx.as_deref() {
+            Some("demo") => contexts
+                .iter()
+                .position(|c| c.is_demo)
+                .unwrap_or(0),
+            Some(name) => contexts
+                .iter()
+                .position(|c| c.name == name)
+                .unwrap_or(0),
+            None => contexts
+                .iter()
+                .position(|c| c.is_current)
+                .unwrap_or(0),
+        };
+
+        let active_kind = match std::env::var("QUBIT_VIEW").ok().as_deref() {
+            Some("pods") => ResourceKind::Pods,
+            Some("deployments") => ResourceKind::Deployments,
+            Some("nodes") => ResourceKind::Nodes,
+            Some("services") => ResourceKind::Services,
+            Some("events") => ResourceKind::Events,
+            Some("helm") => ResourceKind::HelmReleases,
+            Some("crds") => ResourceKind::Crds,
+            Some("secrets") => ResourceKind::Secrets,
+            _ => ResourceKind::Overview,
+        };
+
+        let filter_input = cx.new(|cx| QubitInput::new("Filter resources…", window, cx).bare());
+        let palette_input =
+            cx.new(|cx| QubitInput::new("Type a cluster, view, pod, or command…", window, cx).bare());
+        let log_filter_input =
+            cx.new(|cx| QubitInput::new("Filter log stream…", window, cx).bare().obsidian().mono());
+        let exec_input =
+            cx.new(|cx| QubitInput::new("ls -la /app", window, cx).bare().obsidian().mono());
+
+        let mut subs = Vec::new();
+        subs.push(cx.subscribe(&filter_input, |this, _, ev: &InputChanged, cx| {
+            this.filter_query = ev.0.clone();
+            cx.notify();
+        }));
+        subs.push(cx.subscribe(&filter_input, |this, _, _: &InputEscaped, cx| {
+            this.filter_query.clear();
+            this.filter_input.update(cx, |i, cx| i.clear(cx));
+            cx.notify();
+        }));
+        subs.push(cx.subscribe(&log_filter_input, |this, _, ev: &InputChanged, cx| {
+            this.log_filter_query = ev.0.clone();
+            cx.notify();
+        }));
+        subs.push(cx.subscribe(&palette_input, |this, _, ev: &InputChanged, cx| {
+            this.palette_query = ev.0.clone();
+            this.palette_query_gen = this.palette_query_gen.wrapping_add(1);
+            this.palette_idx = 0;
+            cx.notify();
+        }));
+        subs.push(cx.subscribe_in(&palette_input, window, |this, _, _: &InputSubmitted, window, cx| {
+            let items = this.palette_matches();
+            if let Some(item) = items.get(this.palette_idx).cloned() {
+                this.execute_palette_item(item, window, cx);
+            }
+        }));
+        subs.push(cx.subscribe(&palette_input, |this, _, _: &InputEscaped, cx| {
+            this.palette_open = false;
+            cx.notify();
+        }));
+        subs.push(cx.subscribe(&exec_input, |this, _, ev: &InputSubmitted, cx| {
+            let cmd = ev.0.trim().to_string();
+            if !cmd.is_empty() {
+                this.exec_input.update(cx, |i, cx| i.clear(cx));
+                this.run_exec_command(cmd, cx);
+            }
+        }));
+
+        // Start with demo data already populated if demo is chosen so first frame is instantaneous!
+        let initial_demo = contexts
+            .get(active_context_idx)
+            .map(|c| c.is_demo)
+            .unwrap_or(true);
+        let snapshot = if initial_demo {
+            demo_snapshot()
+        } else {
+            ClusterSnapshot::default()
+        };
+
+        let mut ws = Self {
+            focus_handle,
+            contexts,
+            active_context_idx,
+            snapshot,
+            loading: !initial_demo,
+            error: None,
+            toast: None,
+            live_watch: true,
+            sidebar_open: true,
+            collapsed_groups: HashSet::new(),
+            active_kind,
+            selected_namespace: None,
+            filter_query: String::new(),
+            filter_input,
+            sort_col: SortColumn::Name,
+            sort_asc: true,
+            sort_spin_step: 0,
+            table_scroll: UniformListScrollHandle::new(),
+            selected_uid: None,
+            inspector_tab: InspectorTab::Overview,
+            strip_managed_fields: true,
+            reveal_secrets: false,
+            active_container: None,
+            log_lines: Vec::new(),
+            log_streaming: false,
+            log_follow: true,
+            log_timestamps: true,
+            log_previous: false,
+            log_filter_query: String::new(),
+            log_filter_input,
+            log_task: None,
+            exec_input,
+            exec_history: Vec::new(),
+            exec_running: false,
+            crd_instances: Vec::new(),
+            crd_loading: false,
+            popover: ActivePopover::None,
+            palette_open: false,
+            palette_query: String::new(),
+            palette_query_gen: 0,
+            palette_input,
+            palette_idx: 0,
+            fetch_gen: 0,
+            fetch_task: None,
+            _watch_task: None,
+            _snapshot_task: None,
+            _subs: subs,
+        };
+
+        // Apply optional scripted selection immediately when initial snapshot is ready
+        if let Ok(ix_str) = std::env::var("QUBIT_INSPECT") {
+            if let Ok(ix) = ix_str.parse::<usize>() {
+                let rows = ws.filtered_rows();
+                if let Some(r) = rows.get(ix) {
+                    let uid = r.uid.clone();
+                    let tab = match std::env::var("QUBIT_TAB").ok().as_deref() {
+                        Some("yaml") => InspectorTab::Yaml,
+                        Some("logs") => InspectorTab::Logs,
+                        Some("exec") => InspectorTab::Exec,
+                        Some("events") => InspectorTab::Events,
+                        _ => InspectorTab::Overview,
+                    };
+                    ws.select_resource_by_uid(&uid, window, cx);
+                    ws.set_inspector_tab(tab, window, cx);
+                }
+            }
+        }
+
+        // Optional scripted snapshot mode for automated GUI test runs on SSH MacBook!
+        if let Ok(path) = std::env::var("QUBIT_SNAPSHOT") {
+            let inspect_row: Option<usize> =
+                std::env::var("QUBIT_INSPECT").ok().and_then(|s| s.parse().ok());
+            let inspect_tab = match std::env::var("QUBIT_TAB").ok().as_deref() {
+                Some("yaml") => InspectorTab::Yaml,
+                Some("logs") => InspectorTab::Logs,
+                Some("exec") => InspectorTab::Exec,
+                Some("events") => InspectorTab::Events,
+                _ => InspectorTab::Overview,
+            };
+            let open_pal = std::env::var("QUBIT_PALETTE").ok().as_deref() == Some("1");
+            let wait_ms: u64 = std::env::var("QUBIT_SNAPSHOT_DELAY_MS")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(1400);
+
+            ws._snapshot_task = Some(cx.spawn_in(window, async move |this, cx| {
+                // Wait until live cluster fetch finishes (up to 8s) or at least wait_ms
+                let started = std::time::Instant::now();
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(120))
+                        .await;
+                    let ready = this
+                        .update(cx, |ws, _| !ws.loading)
+                        .unwrap_or(true);
+                    if (ready && started.elapsed().as_millis() as u64 >= wait_ms)
+                        || started.elapsed().as_secs() >= 9
+                    {
+                        break;
+                    }
+                }
+                let _ = this.update_in(cx, |ws, window, cx| {
+                    if let Some(ix) = inspect_row {
+                        let rows = ws.filtered_rows();
+                        if let Some(r) = rows.get(ix) {
+                            let uid = r.uid.clone();
+                            ws.select_resource_by_uid(&uid, window, cx);
+                            ws.set_inspector_tab(inspect_tab, window, cx);
+                        }
+                    }
+                    if open_pal {
+                        ws.open_palette(window, cx);
+                    }
+                    window.refresh();
+                });
+                cx.background_executor()
+                    .timer(Duration::from_millis(550))
+                    .await;
+                let _ = this.update_in(cx, |_ws, window, cx| {
+                    window.refresh();
+                    if let Some(wid) = snapshot::window_id(window) {
+                        match snapshot::capture(wid, &PathBuf::from(&path)) {
+                            Ok(()) => eprintln!("QUBIT_SNAPSHOT saved: {path}"),
+                            Err(e) => eprintln!("QUBIT_SNAPSHOT error: {e:#}"),
+                        }
+                    } else {
+                        eprintln!("QUBIT_SNAPSHOT error: could not resolve NSWindow id");
+                    }
+                    cx.quit();
+                });
+            }));
+        }
+
+        ws
+    }
+
+    /// Start initial cluster load & background live watch after the entity is registered in GPUI.
+    pub fn start(&mut self, cx: &mut Context<Self>) {
+        if !self.is_demo_active() {
+            self.refresh_cluster(cx);
+        }
+        self._watch_task = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_secs(8)).await;
+            let should_refresh = this
+                .update(cx, |ws, _| ws.live_watch && !ws.loading && !ws.is_demo_active())
+                .unwrap_or(false);
+            if should_refresh {
+                let _ = this.update(cx, |ws, cx| ws.refresh_cluster(cx));
+            }
+        }));
+    }
+
+    pub fn active_context_name(&self) -> String {
+        self.contexts
+            .get(self.active_context_idx)
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| "no-context".into())
+    }
+
+    pub fn is_demo_active(&self) -> bool {
+        self.contexts
+            .get(self.active_context_idx)
+            .map(|c| c.is_demo)
+            .unwrap_or(true)
+    }
+
+    pub fn select_kind(&mut self, kind: ResourceKind, cx: &mut Context<Self>) {
+        if self.active_kind != kind {
+            self.active_kind = kind;
+            self.selected_uid = None;
+            self.log_task = None;
+            self.log_streaming = false;
+            self.popover = ActivePopover::None;
+            cx.notify();
+        }
+    }
+
+    pub fn switch_context(&mut self, idx: usize, cx: &mut Context<Self>) {
+        if idx >= self.contexts.len() {
+            return;
+        }
+        self.active_context_idx = idx;
+        self.selected_namespace = None;
+        self.selected_uid = None;
+        self.error = None;
+        self.log_task = None;
+        self.exec_history.clear();
+        self.refresh_cluster(cx);
+    }
+
+    pub fn refresh_cluster(&mut self, cx: &mut Context<Self>) {
+        let Some(ctx_info) = self.contexts.get(self.active_context_idx).cloned() else {
+            return;
+        };
+        if ctx_info.is_demo {
+            self.snapshot = demo_snapshot();
+            self.loading = false;
+            self.error = None;
+            cx.notify();
+            return;
+        }
+        self.fetch_gen = self.fetch_gen.wrapping_add(1);
+        let generation = self.fetch_gen;
+        self.loading = true;
+        cx.notify();
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio_rt().spawn(async move {
+            qubit_kube::fetch_cluster_progressive(&ctx_info.name, ctx_info.is_demo, tx).await;
+        });
+
+        self.fetch_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(40))
+                    .await;
+                let mut latest = None;
+                let mut closed = false;
+                loop {
+                    match rx.try_recv() {
+                        Ok(item) => latest = Some(item),
+                        Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
+                        Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
+                            closed = true;
+                            break;
+                        }
+                    }
+                }
+                if let Some(res) = latest {
+                    let ok = this.update(cx, |ws, cx| {
+                        if ws.fetch_gen != generation {
+                            return;
+                        }
+                        ws.loading = false;
+                        match res {
+                            Ok(snap) => {
+                                ws.snapshot = snap;
+                                ws.error = None;
+                            }
+                            Err(e) => {
+                                ws.error = Some(format!("{e:#}"));
+                            }
+                        }
+                        cx.notify();
+                        cx.refresh_windows();
+                    });
+                    if ok.is_err() {
+                        break;
+                    }
+                }
+                if closed {
+                    let _ = this.update(cx, |ws, cx| {
+                        if ws.fetch_gen == generation && ws.loading {
+                            ws.loading = false;
+                            cx.notify();
+                        }
+                    });
+                    break;
+                }
+            }
+        }));
+    }
+
+    pub fn filtered_rows(&self) -> Vec<ResourceRow> {
+        let ns = self.selected_namespace.as_deref();
+        let q = self.filter_query.trim();
+        let mut rows: Vec<ResourceRow> = self
+            .snapshot
+            .rows(self.active_kind)
+            .iter()
+            .filter(|r| r.matches_filter(q, ns))
+            .cloned()
+            .collect();
+
+        rows.sort_by(|a, b| {
+            let ord = match self.sort_col {
+                SortColumn::Name => a.name.cmp(&b.name),
+                SortColumn::Status => a.status.cmp(&b.status).then_with(|| a.name.cmp(&b.name)),
+                SortColumn::Age => b.created_ts.cmp(&a.created_ts),
+            };
+            if self.sort_asc { ord } else { ord.reverse() }
+        });
+        rows
+    }
+
+    pub fn selected_resource(&self) -> Option<&ResourceRow> {
+        let uid = self.selected_uid.as_deref()?;
+        self.snapshot
+            .rows(self.active_kind)
+            .iter()
+            .find(|r| r.uid == uid)
+    }
+
+    pub fn select_resource_by_uid(&mut self, uid: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected_uid = Some(uid.to_string());
+        self.reveal_secrets = false;
+        self.log_lines.clear();
+        self.log_task = None;
+        self.log_streaming = false;
+        self.exec_history.clear();
+        self.crd_instances.clear();
+        self.active_container = self
+            .selected_resource()
+            .and_then(|r| r.containers.first().map(|c| c.name.clone()));
+
+        // Reset tab if invalid for this resource kind
+        let supports_logs = self.selected_resource().map(|r| r.kind.supports_logs()).unwrap_or(false);
+        let supports_exec = self.selected_resource().map(|r| r.kind.supports_exec()).unwrap_or(false);
+        let is_crd = self.selected_resource().and_then(|r| r.crd_meta.as_ref()).is_some();
+        if (self.inspector_tab == InspectorTab::Logs && !supports_logs)
+            || (self.inspector_tab == InspectorTab::Exec && !supports_exec)
+            || (self.inspector_tab == InspectorTab::CrdInstances && !is_crd)
+        {
+            self.inspector_tab = InspectorTab::Overview;
+        }
+        if self.inspector_tab == InspectorTab::Logs {
+            self.start_log_stream(cx);
+        } else if self.inspector_tab == InspectorTab::CrdInstances {
+            self.load_crd_instances(cx);
+        }
+        let _ = window;
+        cx.notify();
+    }
+
+    pub fn close_inspector(&mut self, cx: &mut Context<Self>) {
+        self.selected_uid = None;
+        self.log_task = None;
+        self.log_streaming = false;
+        cx.notify();
+    }
+
+    pub fn set_inspector_tab(&mut self, tab: InspectorTab, window: &mut Window, cx: &mut Context<Self>) {
+        self.inspector_tab = tab;
+        match tab {
+            InspectorTab::Logs => self.start_log_stream(cx),
+            InspectorTab::Exec => {
+                self.log_task = None;
+                self.log_streaming = false;
+                window.focus(&self.exec_input.read(cx).focus_handle(cx));
+            }
+            InspectorTab::CrdInstances => {
+                self.log_task = None;
+                self.log_streaming = false;
+                self.load_crd_instances(cx);
+            }
+            _ => {
+                self.log_task = None;
+                self.log_streaming = false;
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn start_log_stream(&mut self, cx: &mut Context<Self>) {
+        let Some(row) = self.selected_resource().cloned() else {
+            return;
+        };
+        let ns = row.namespace.unwrap_or_else(|| "default".into());
+        let pod = row.name;
+        let container = self.active_container.clone();
+        let ctx_name = self.active_context_name();
+        let is_demo = self.is_demo_active();
+        let timestamps = self.log_timestamps;
+        let previous = self.log_previous;
+        let follow = self.log_follow;
+
+        self.log_lines.clear();
+        self.log_streaming = true;
+        cx.notify();
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let tx_err = tx.clone();
+        tokio_rt().spawn(async move {
+            if let Err(e) = qubit_kube::fetch_pod_logs_stream(
+                &ctx_name, is_demo, &ns, &pod, container, 300, timestamps, previous, follow, tx,
+            )
+            .await
+            {
+                let _ = tx_err.send(format!("ERROR: {e:#}"));
+            }
+        });
+
+        // Bridge tokio mpsc channel into GPUI entity notifications smoothly in batches!
+        self.log_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(80))
+                    .await;
+                let mut batch = Vec::new();
+                let mut closed = false;
+                loop {
+                    match rx.try_recv() {
+                        Ok(line) => batch.push(line),
+                        Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
+                        Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
+                            closed = true;
+                            break;
+                        }
+                    }
+                }
+                if !batch.is_empty() || closed {
+                    let ok = this.update(cx, |ws, cx| {
+                        ws.log_lines.extend(batch);
+                        if ws.log_lines.len() > 4000 {
+                            let drain = ws.log_lines.len() - 4000;
+                            ws.log_lines.drain(0..drain);
+                        }
+                        if closed {
+                            ws.log_streaming = false;
+                        }
+                        cx.notify();
+                    });
+                    if ok.is_err() || closed {
+                        break;
+                    }
+                }
+            }
+        }));
+    }
+
+    pub fn run_exec_command(&mut self, command: String, cx: &mut Context<Self>) {
+        let Some(row) = self.selected_resource().cloned() else {
+            return;
+        };
+        let ns = row.namespace.unwrap_or_else(|| "default".into());
+        let pod = row.name;
+        let container = self.active_container.clone();
+        let ctx_name = self.active_context_name();
+        let is_demo = self.is_demo_active();
+
+        self.exec_running = true;
+        cx.notify();
+
+        let cmd_for_task = command.clone();
+        let (tx, rx) = futures::channel::oneshot::channel();
+        tokio_rt().spawn(async move {
+            let res = qubit_kube::exec_pod_command(
+                &ctx_name,
+                is_demo,
+                &ns,
+                &pod,
+                container,
+                &cmd_for_task,
+            )
+            .await;
+            let _ = tx.send(res);
+        });
+
+        cx.spawn(async move |this, cx| {
+            if let Ok(res) = rx.await {
+                let _ = this.update(cx, |ws, cx| {
+                    ws.exec_running = false;
+                    let output = match res {
+                        Ok(out) => out,
+                        Err(e) => format!("exec error: {e:#}"),
+                    };
+                    ws.exec_history.push((command, output));
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub fn load_crd_instances(&mut self, cx: &mut Context<Self>) {
+        let Some(meta) = self.selected_resource().and_then(|r| r.crd_meta.clone()) else {
+            return;
+        };
+        let ctx_name = self.active_context_name();
+        let is_demo = self.is_demo_active();
+        self.crd_loading = true;
+        self.crd_instances.clear();
+        cx.notify();
+
+        let (tx, rx) = futures::channel::oneshot::channel();
+        tokio_rt().spawn(async move {
+            let res = qubit_kube::list_crd_instances(&ctx_name, is_demo, &meta).await;
+            let _ = tx.send(res);
+        });
+
+        cx.spawn(async move |this, cx| {
+            if let Ok(res) = rx.await {
+                let _ = this.update(cx, |ws, cx| {
+                    ws.crd_loading = false;
+                    if let Ok(items) = res {
+                        ws.crd_instances = items;
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub fn trigger_scale(
+        &mut self,
+        kind: ResourceKind,
+        namespace: String,
+        name: String,
+        replicas: i32,
+        cx: &mut Context<Self>,
+    ) {
+        let ctx_name = self.active_context_name();
+        let is_demo = self.is_demo_active();
+        let name_toast = name.clone();
+        let (tx, rx) = futures::channel::oneshot::channel();
+        tokio_rt().spawn(async move {
+            let res = qubit_kube::scale_workload(&ctx_name, is_demo, kind, &namespace, &name, replicas).await;
+            let _ = tx.send(res);
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(res) = rx.await {
+                let _ = this.update(cx, |ws, cx| {
+                    match res {
+                        Ok(()) => {
+                            ws.toast = Some(format!("Scaled `{name_toast}` to {replicas} replicas"));
+                            ws.refresh_cluster(cx);
+                        }
+                        Err(e) => ws.toast = Some(format!("Scale failed: {e}")),
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub fn trigger_restart(
+        &mut self,
+        kind: ResourceKind,
+        namespace: String,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
+        let ctx_name = self.active_context_name();
+        let is_demo = self.is_demo_active();
+        let name_toast = name.clone();
+        let (tx, rx) = futures::channel::oneshot::channel();
+        tokio_rt().spawn(async move {
+            let res = qubit_kube::rollout_restart(&ctx_name, is_demo, kind, &namespace, &name).await;
+            let _ = tx.send(res);
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(res) = rx.await {
+                let _ = this.update(cx, |ws, cx| {
+                    match res {
+                        Ok(()) => {
+                            ws.toast = Some(format!("Triggered rolling restart for `{name_toast}`"));
+                            ws.refresh_cluster(cx);
+                        }
+                        Err(e) => ws.toast = Some(format!("Restart failed: {e}")),
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub fn trigger_delete(
+        &mut self,
+        kind: ResourceKind,
+        namespace: Option<String>,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
+        let ctx_name = self.active_context_name();
+        let is_demo = self.is_demo_active();
+        let name_toast = name.clone();
+        let (tx, rx) = futures::channel::oneshot::channel();
+        tokio_rt().spawn(async move {
+            let res =
+                qubit_kube::delete_resource(&ctx_name, is_demo, kind, namespace.as_deref(), &name)
+                    .await;
+            let _ = tx.send(res);
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(res) = rx.await {
+                let _ = this.update(cx, |ws, cx| {
+                    match res {
+                        Ok(()) => {
+                            ws.toast = Some(format!("Deleted `{name_toast}`"));
+                            ws.close_inspector(cx);
+                            ws.refresh_cluster(cx);
+                        }
+                        Err(e) => ws.toast = Some(format!("Delete failed: {e}")),
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    // ---------- Command Palette ----------
+
+    pub fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.popover = ActivePopover::None;
+        self.palette_open = true;
+        self.palette_query.clear();
+        self.palette_query_gen = 0;
+        self.palette_idx = 0;
+        self.palette_input.update(cx, |i, cx| i.clear(cx));
+        window.focus(&self.palette_input.read(cx).focus_handle(cx));
+        cx.notify();
+    }
+
+    pub fn palette_matches(&self) -> Vec<PaletteItem> {
+        let q = self.palette_query.trim().to_ascii_lowercase();
+        let mut all = Vec::new();
+
+        // Core views
+        all.push(PaletteItem::OpenKind(ResourceKind::Overview));
+        for k in ResourceKind::ALL_TABLE_KINDS {
+            all.push(PaletteItem::OpenKind(k));
+        }
+
+        // Actions
+        all.push(PaletteItem::ToggleTheme);
+        all.push(PaletteItem::RefreshCluster);
+        all.push(PaletteItem::ToggleSidebar);
+        all.push(PaletteItem::ToggleLiveWatch);
+
+        // Contexts
+        for (i, c) in self.contexts.iter().enumerate() {
+            all.push(PaletteItem::SwitchContext(i, c.name.clone(), c.server.clone()));
+        }
+
+        // Namespaces
+        all.push(PaletteItem::SelectNamespace(None));
+        for ns in &self.snapshot.namespaces {
+            all.push(PaletteItem::SelectNamespace(Some(ns.clone())));
+        }
+
+        // Loaded resources (when typing a query)
+        if !q.is_empty() {
+            for kind in [
+                ResourceKind::Pods,
+                ResourceKind::Deployments,
+                ResourceKind::Services,
+                ResourceKind::Nodes,
+                ResourceKind::Ingresses,
+                ResourceKind::ConfigMaps,
+                ResourceKind::Secrets,
+                ResourceKind::HelmReleases,
+            ] {
+                for r in self.snapshot.rows(kind) {
+                    if r.name.to_ascii_lowercase().contains(&q)
+                        || r.namespace
+                            .as_deref()
+                            .map(|n| n.to_ascii_lowercase().contains(&q))
+                            .unwrap_or(false)
+                    {
+                        all.push(PaletteItem::OpenResource(
+                            kind,
+                            r.uid.clone(),
+                            r.name.clone(),
+                            r.namespace.clone(),
+                        ));
+                    }
+                }
+            }
+        }
+
+        if q.is_empty() {
+            all
+        } else {
+            all.into_iter()
+                .filter(|item| {
+                    let (_, title, sub, cat) = item.display();
+                    title.to_ascii_lowercase().contains(&q)
+                        || sub.to_ascii_lowercase().contains(&q)
+                        || cat.to_ascii_lowercase().contains(&q)
+                })
+                .collect()
+        }
+    }
+
+    pub fn execute_palette_item(
+        &mut self,
+        item: PaletteItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.palette_open = false;
+        match item {
+            PaletteItem::SwitchContext(idx, _, _) => self.switch_context(idx, cx),
+            PaletteItem::SelectNamespace(ns) => {
+                self.selected_namespace = ns;
+                cx.notify();
+            }
+            PaletteItem::OpenKind(k) => self.select_kind(k, cx),
+            PaletteItem::OpenResource(k, uid, _, _) => {
+                self.active_kind = k;
+                self.select_resource_by_uid(&uid, window, cx);
+            }
+            PaletteItem::ToggleTheme => {
+                let next = QubitTheme::of(cx).mode.toggled();
+                qubit_ui::set_mode(cx, next);
+            }
+            PaletteItem::RefreshCluster => self.refresh_cluster(cx),
+            PaletteItem::ToggleSidebar => {
+                self.sidebar_open = !self.sidebar_open;
+                cx.notify();
+            }
+            PaletteItem::ToggleLiveWatch => {
+                self.live_watch = !self.live_watch;
+                cx.notify();
+            }
+        }
+        window.focus(&self.focus_handle);
+        cx.notify();
+    }
+
+    // ---------- Key Action Handlers ----------
+
+    fn on_open_palette(&mut self, _: &OpenPalette, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_palette(window, cx);
+    }
+
+    fn on_toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar_open = !self.sidebar_open;
+        cx.notify();
+    }
+
+    fn on_refresh(&mut self, _: &RefreshCluster, _: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_cluster(cx);
+    }
+
+    fn on_toggle_theme(&mut self, _: &ToggleTheme, _: &mut Window, cx: &mut Context<Self>) {
+        let next = QubitTheme::of(cx).mode.toggled();
+        qubit_ui::set_mode(cx, next);
+    }
+
+    fn on_focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_kind == ResourceKind::Overview {
+            self.active_kind = ResourceKind::Pods;
+        }
+        window.focus(&self.filter_input.read(cx).focus_handle(cx));
+        cx.notify();
+    }
+
+    fn on_escape(&mut self, _: &EscapeAll, _: &mut Window, cx: &mut Context<Self>) {
+        if self.palette_open {
+            self.palette_open = false;
+        } else if self.popover != ActivePopover::None {
+            self.popover = ActivePopover::None;
+        } else if self.selected_uid.is_some() {
+            self.close_inspector(cx);
+        }
+        cx.notify();
+    }
+
+    fn on_nav_up(&mut self, _: &NavUp, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette_open {
+            self.palette_idx = self.palette_idx.saturating_sub(1);
+            cx.notify();
+            return;
+        }
+        let rows = self.filtered_rows();
+        if rows.is_empty() {
+            return;
+        }
+        let cur = self
+            .selected_uid
+            .as_deref()
+            .and_then(|u| rows.iter().position(|r| r.uid == u))
+            .unwrap_or(0);
+        let next = cur.saturating_sub(1);
+        if let Some(r) = rows.get(next) {
+            self.select_resource_by_uid(&r.uid, window, cx);
+        }
+    }
+
+    fn on_nav_down(&mut self, _: &NavDown, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette_open {
+            let max = self.palette_matches().len().saturating_sub(1);
+            self.palette_idx = (self.palette_idx + 1).min(max);
+            cx.notify();
+            return;
+        }
+        let rows = self.filtered_rows();
+        if rows.is_empty() {
+            return;
+        }
+        let cur = self
+            .selected_uid
+            .as_deref()
+            .and_then(|u| rows.iter().position(|r| r.uid == u))
+            .map(|i| (i + 1).min(rows.len() - 1))
+            .unwrap_or(0);
+        if let Some(r) = rows.get(cur) {
+            self.select_resource_by_uid(&r.uid, window, cx);
+        }
+    }
+
+    fn on_nav_confirm(&mut self, _: &NavConfirm, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette_open {
+            let items = self.palette_matches();
+            if let Some(item) = items.get(self.palette_idx).cloned() {
+                self.execute_palette_item(item, window, cx);
+            }
+        }
+    }
+}
+
+impl Focusable for Workspace {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = QubitTheme::of(cx);
+        let selected_row = self.selected_resource().cloned();
+        let sidebar_p = tween(
+            "sidebar-slide",
+            if self.sidebar_open { 1.0 } else { 0.0 },
+            Transition::PANEL,
+            window,
+        );
+        let inspector_p = tween(
+            "inspector-slide",
+            if selected_row.is_some() { 1.0 } else { 0.0 },
+            Transition::PANEL,
+            window,
+        );
+        let toast_p = if self.toast.is_some() {
+            tween_from("toast-slide", 0.0, 1.0, Transition::OVERLAY, window)
+        } else {
+            0.0
+        };
+        let main_tab_op = tween_from(
+            ("main-tab-op", self.active_kind as usize),
+            0.0,
+            1.0,
+            Transition::MICRO,
+            window,
+        );
+
+        qubit_root(cx)
+            .relative()
+            .flex()
+            .flex_col()
+            .key_context("QubitWorkspace")
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::on_open_palette))
+            .on_action(cx.listener(Self::on_toggle_sidebar))
+            .on_action(cx.listener(Self::on_refresh))
+            .on_action(cx.listener(Self::on_toggle_theme))
+            .on_action(cx.listener(Self::on_focus_filter))
+            .on_action(cx.listener(Self::on_escape))
+            .on_action(cx.listener(Self::on_nav_up))
+            .on_action(cx.listener(Self::on_nav_down))
+            .on_action(cx.listener(Self::on_nav_confirm))
+            .on_action(cx.listener(|this, _: &JumpOverview, _, cx| {
+                this.select_kind(ResourceKind::Overview, cx);
+            }))
+            .on_action(cx.listener(|this, _: &JumpPods, _, cx| {
+                this.select_kind(ResourceKind::Pods, cx);
+            }))
+            .on_action(cx.listener(|this, _: &JumpDeployments, _, cx| {
+                this.select_kind(ResourceKind::Deployments, cx);
+            }))
+            .on_action(cx.listener(|this, _: &JumpNodes, _, cx| {
+                this.select_kind(ResourceKind::Nodes, cx);
+            }))
+            .on_action(cx.listener(|this, _: &JumpServices, _, cx| {
+                this.select_kind(ResourceKind::Services, cx);
+            }))
+            .on_action(cx.listener(|this, _: &JumpEvents, _, cx| {
+                this.select_kind(ResourceKind::Events, cx);
+            }))
+            // Floating Top Header
+            .child(self.render_topbar(window, cx))
+            // Main Bento Grid Body (`6px` gutter framing `14px`-rounded panes)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .px(t.pane_gap)
+                    .pb(t.pane_gap)
+                    .flex()
+                    // Smoothly animated Left Bento Sidebar Rail
+                    .when(sidebar_p > 0.005, |d| {
+                        d.child(
+                            div()
+                                .w(px(236.0 * sidebar_p))
+                                .mr(px(f32::from(t.pane_gap) * sidebar_p))
+                                .h_full()
+                                .flex_shrink_0()
+                                .overflow_hidden()
+                                .opacity(sidebar_p.powf(0.75))
+                                .child(self.render_sidebar(window, cx)),
+                        )
+                    })
+                    // Center Bento Main Canvas (Overview OR Virtualized Resource Table)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .opacity(main_tab_op)
+                            .child(if self.active_kind == ResourceKind::Overview {
+                                self.render_overview(window, cx).into_any_element()
+                            } else {
+                                self.render_resource_table(window, cx).into_any_element()
+                            }),
+                    )
+                    // Smoothly animated Right Bento Inspector Pane
+                    .when_some(selected_row.as_ref(), |d, row| {
+                        d.child(
+                            div()
+                                .w(px(520.0 * inspector_p))
+                                .ml(px(f32::from(t.pane_gap) * inspector_p))
+                                .h_full()
+                                .flex_shrink_0()
+                                .overflow_hidden()
+                                .opacity(inspector_p.powf(0.75))
+                                .child(self.render_inspector(row, window, cx)),
+                        )
+                    }),
+            )
+            // Dropdown Popovers (Context & Namespace pickers)
+            .child(self.render_popovers(window, cx))
+            // Command Palette Modal (`⌘K`)
+            .child(self.render_palette(window, cx))
+            // Crisp Bottom-Right Toast Notification Pill (pure fade-in at final position)
+            .when_some(self.toast.clone(), |d, msg| {
+                d.child(
+                    div()
+                        .id("qubit-toast")
+                        .absolute()
+                        .bottom(px(16.0))
+                        .right(px(16.0))
+                        .opacity(toast_p)
+                        .px(px(14.0))
+                        .py(px(8.0))
+                        .rounded(px(999.0))
+                        .bg(t.ink)
+                        .text_color(t.page)
+                        .text_size(px(12.5))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toast = None;
+                            cx.notify();
+                        }))
+                        .child(msg),
+                )
+            })
+    }
+}
+
+#[allow(dead_code)]
+fn _assert_send<T: Send + Sync>() {}
+#[allow(dead_code)]
+fn _check_arc() {
+    _assert_send::<Arc<ClusterSnapshot>>();
+}

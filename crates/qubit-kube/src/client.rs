@@ -1,0 +1,1884 @@
+//! High-speed async Kubernetes client over HTTP/2 + rustls.
+//! Fetches all core, apps, batch, networking, storage, rbac, events, Helm, and CRD resources
+//! concurrently in a single parallel batch, plus live streaming logs, pod exec, scale, restart, delete, and apply.
+
+use crate::demo;
+use crate::helm::extract_helm_releases;
+use crate::types::*;
+use anyhow::{Context, Result, bail};
+use chrono::Utc;
+use futures::{AsyncBufReadExt, StreamExt};
+use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, ReplicaSet, StatefulSet};
+use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
+use k8s_openapi::api::batch::v1::{CronJob, Job};
+use k8s_openapi::api::core::v1::{
+    ConfigMap, Endpoints, Event, Namespace, Node, PersistentVolume, PersistentVolumeClaim, Pod,
+    Secret, Service, ServiceAccount,
+};
+use k8s_openapi::api::networking::v1::{Ingress, NetworkPolicy};
+use k8s_openapi::api::rbac::v1::{ClusterRole, ClusterRoleBinding, Role, RoleBinding};
+use k8s_openapi::api::storage::v1::StorageClass;
+use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
+use kube::api::{AttachParams, DeleteParams, DynamicObject, ListParams, LogParams, Patch, PatchParams};
+use kube::config::{KubeConfigOptions, Kubeconfig};
+use kube::discovery::ApiResource;
+use kube::{Api, Client, Config};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+use tokio::io::AsyncReadExt;
+
+/// Build a `kube::Client` for a named context with crisp timeouts so unreachable clusters fail fast.
+pub async fn connect_context(context_name: &str) -> Result<(Client, String)> {
+    let kubeconfig = Kubeconfig::read().context("could not read ~/.kube/config")?;
+    let opts = KubeConfigOptions {
+        context: Some(context_name.to_string()),
+        ..Default::default()
+    };
+    let mut cfg = Config::from_custom_kubeconfig(kubeconfig, &opts)
+        .await
+        .with_context(|| format!("failed to load kubeconfig context `{context_name}`"))?;
+    let server = cfg.cluster_url.to_string();
+    cfg.connect_timeout = Some(Duration::from_secs(6));
+    cfg.read_timeout = Some(Duration::from_secs(12));
+    cfg.write_timeout = Some(Duration::from_secs(12));
+    let client = Client::try_from(cfg).context("failed to initialize kube HTTP/2 client")?;
+    Ok((client, server))
+}
+
+/// Stream a cluster snapshot in two progressive stages so the UI paints in ~200–350ms:
+/// - Stage 1 (fast path): apiserver version + Nodes, Namespaces, Pods, Deployments, Services, Events
+/// - Stage 2 (background fill): DaemonSets, StatefulSets, ReplicaSets, Jobs, CronJobs, Ingresses,
+///   Endpoints, NetworkPolicies, ConfigMaps, Secrets/Helm, HPAs, Storage, RBAC, and CRDs.
+pub async fn fetch_cluster_progressive(
+    context_name: &str,
+    is_demo: bool,
+    tx: tokio::sync::mpsc::UnboundedSender<Result<ClusterSnapshot>>,
+) {
+    if is_demo {
+        let _ = tx.send(Ok(demo::demo_snapshot()));
+        return;
+    }
+
+    let t0 = Instant::now();
+    let (client, api_server) = match connect_context(context_name).await {
+        Ok(pair) => pair,
+        Err(e) => {
+            let _ = tx.send(Err(e));
+            return;
+        }
+    };
+
+    let version_info = match client
+        .apiserver_version()
+        .await
+        .with_context(|| format!("cannot reach Kubernetes API at {api_server}"))
+    {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = tx.send(Err(e));
+            return;
+        }
+    };
+    let latency_ms = t0.elapsed().as_millis() as u64;
+    let k8s_version = version_info.git_version;
+
+    async fn list_all<K>(client: Client) -> kube::Result<kube::api::ObjectList<K>>
+    where
+        K: kube::Resource + Clone + std::fmt::Debug + serde::de::DeserializeOwned,
+        <K as kube::Resource>::DynamicType: Default,
+    {
+        Api::<K>::all(client).list(&ListParams::default()).await
+    }
+
+    fn take_list<T: Clone>(
+        warnings: &mut Vec<String>,
+        label: &str,
+        res: kube::Result<kube::api::ObjectList<T>>,
+    ) -> Vec<T> {
+        match res {
+            Ok(list) => list.items,
+            Err(e) => {
+                warnings.push(format!("{label}: {e}"));
+                Vec::new()
+            }
+        }
+    }
+
+    // ---- STAGE 1: Fast core cluster path (~200-350ms) ----
+    let (nodes_r, ns_r, pods_r, deploys_r, svcs_r, evts_r) = tokio::join!(
+        list_all::<Node>(client.clone()),
+        list_all::<Namespace>(client.clone()),
+        list_all::<Pod>(client.clone()),
+        list_all::<Deployment>(client.clone()),
+        list_all::<Service>(client.clone()),
+        list_all::<Event>(client.clone()),
+    );
+
+    let mut warnings = Vec::new();
+    let nodes_items = take_list(&mut warnings, "Nodes", nodes_r);
+    let ns_items = take_list(&mut warnings, "Namespaces", ns_r);
+    let pods_items = take_list(&mut warnings, "Pods", pods_r);
+    let deploys_items = take_list(&mut warnings, "Deployments", deploys_r);
+    let svcs_items = take_list(&mut warnings, "Services", svcs_r);
+    let evts_items = take_list(&mut warnings, "Events", evts_r);
+
+    let mut cpu_cores = 0.0;
+    let mut mem_gib = 0.0;
+    let mut nodes_ready = 0;
+    for n in &nodes_items {
+        if let Some(st) = &n.status {
+            if let Some(cap) = &st.capacity {
+                if let Some(c) = cap.get("cpu") {
+                    cpu_cores += parse_cpu_cores(&c.0);
+                }
+                if let Some(m) = cap.get("memory") {
+                    mem_gib += parse_memory_gib(&m.0);
+                }
+            }
+            if st
+                .conditions
+                .as_ref()
+                .map(|cs| cs.iter().any(|c| c.type_ == "Ready" && c.status == "True"))
+                .unwrap_or(false)
+            {
+                nodes_ready += 1;
+            }
+        }
+    }
+
+    let node_rows: Vec<ResourceRow> = nodes_items.iter().map(row_from_node).collect();
+    let ns_rows: Vec<ResourceRow> = ns_items.iter().map(row_from_namespace).collect();
+    let pod_rows: Vec<ResourceRow> = pods_items.iter().map(row_from_pod).collect();
+    let deploy_rows: Vec<ResourceRow> = deploys_items.iter().map(row_from_deployment).collect();
+    let svc_rows: Vec<ResourceRow> = svcs_items.iter().map(row_from_service).collect();
+    let mut evt_rows: Vec<ResourceRow> = evts_items.iter().map(row_from_event).collect();
+    evt_rows.sort_by(|a, b| b.created_ts.cmp(&a.created_ts));
+
+    let pods_running = pod_rows.iter().filter(|p| p.status == "Running").count();
+    let pods_pending = pod_rows
+        .iter()
+        .filter(|p| p.status == "Pending" || p.status.contains("Init") || p.status.contains("Creating"))
+        .count();
+    let pods_succeeded = pod_rows
+        .iter()
+        .filter(|p| p.status == "Succeeded" || p.status == "Completed")
+        .count();
+    let pods_failed = pod_rows
+        .len()
+        .saturating_sub(pods_running + pods_pending + pods_succeeded);
+    let deployments_ready = deploy_rows
+        .iter()
+        .filter(|d| d.replicas_ready.unwrap_or(0) >= d.replicas_desired.unwrap_or(0))
+        .count();
+    let warning_events = evt_rows.iter().filter(|e| e.status == "Warning").count();
+
+    let mut namespaces: Vec<String> = ns_rows.iter().map(|n| n.name.clone()).collect();
+    namespaces.sort();
+
+    let mut resources = BTreeMap::new();
+    resources.insert(ResourceKind::Nodes, node_rows);
+    resources.insert(ResourceKind::Namespaces, ns_rows);
+    resources.insert(ResourceKind::Pods, pod_rows);
+    resources.insert(ResourceKind::Deployments, deploy_rows);
+    resources.insert(ResourceKind::Services, svc_rows);
+    resources.insert(ResourceKind::Events, evt_rows);
+
+    let mut overview = ClusterOverview {
+        context_name: context_name.to_string(),
+        api_server,
+        k8s_version,
+        latency_ms,
+        nodes_ready,
+        nodes_total: resources[&ResourceKind::Nodes].len(),
+        pods_running,
+        pods_pending,
+        pods_failed,
+        pods_succeeded,
+        pods_total: resources[&ResourceKind::Pods].len(),
+        deployments_ready,
+        deployments_total: resources[&ResourceKind::Deployments].len(),
+        daemonsets_ready: 0,
+        daemonsets_total: 0,
+        statefulsets_ready: 0,
+        statefulsets_total: 0,
+        services_total: resources[&ResourceKind::Services].len(),
+        ingresses_total: 0,
+        helm_total: 0,
+        crds_total: 0,
+        namespaces_total: resources[&ResourceKind::Namespaces].len(),
+        cpu_capacity_cores: cpu_cores,
+        mem_capacity_gib: mem_gib,
+        warning_events,
+        is_demo: false,
+    };
+
+    let stage1 = ClusterSnapshot {
+        overview: overview.clone(),
+        namespaces: namespaces.clone(),
+        resources: resources.clone(),
+        fetched_at: Some(Utc::now()),
+        warnings: warnings.clone(),
+    };
+    if tx.send(Ok(stage1)).is_err() {
+        return;
+    }
+
+    // ---- STAGE 2: Secondary workloads, network, config, storage, RBAC, Helm, CRDs ----
+    let (
+        ds_r,
+        sts_r,
+        rs_r,
+        jobs_r,
+        cjobs_r,
+        ings_r,
+        eps_r,
+        netpol_r,
+        cms_r,
+        secs_r,
+        hpas_r,
+        pvcs_r,
+        pvs_r,
+        scs_r,
+        sas_r,
+        roles_r,
+        croles_r,
+        rbs_r,
+        crbs_r,
+        crds_r,
+    ) = tokio::join!(
+        list_all::<DaemonSet>(client.clone()),
+        list_all::<StatefulSet>(client.clone()),
+        list_all::<ReplicaSet>(client.clone()),
+        list_all::<Job>(client.clone()),
+        list_all::<CronJob>(client.clone()),
+        list_all::<Ingress>(client.clone()),
+        list_all::<Endpoints>(client.clone()),
+        list_all::<NetworkPolicy>(client.clone()),
+        list_all::<ConfigMap>(client.clone()),
+        list_all::<Secret>(client.clone()),
+        list_all::<HorizontalPodAutoscaler>(client.clone()),
+        list_all::<PersistentVolumeClaim>(client.clone()),
+        list_all::<PersistentVolume>(client.clone()),
+        list_all::<StorageClass>(client.clone()),
+        list_all::<ServiceAccount>(client.clone()),
+        list_all::<Role>(client.clone()),
+        list_all::<ClusterRole>(client.clone()),
+        list_all::<RoleBinding>(client.clone()),
+        list_all::<ClusterRoleBinding>(client.clone()),
+        list_all::<CustomResourceDefinition>(client.clone()),
+    );
+
+    let ds_items = take_list(&mut warnings, "DaemonSets", ds_r);
+    let sts_items = take_list(&mut warnings, "StatefulSets", sts_r);
+    let rs_items = take_list(&mut warnings, "ReplicaSets", rs_r);
+    let jobs_items = take_list(&mut warnings, "Jobs", jobs_r);
+    let cjobs_items = take_list(&mut warnings, "CronJobs", cjobs_r);
+    let ings_items = take_list(&mut warnings, "Ingresses", ings_r);
+    let eps_items = take_list(&mut warnings, "Endpoints", eps_r);
+    let netpol_items = take_list(&mut warnings, "NetworkPolicies", netpol_r);
+    let cms_items = take_list(&mut warnings, "ConfigMaps", cms_r);
+    let secs_items = take_list(&mut warnings, "Secrets", secs_r);
+    let hpas_items = take_list(&mut warnings, "HPAs", hpas_r);
+    let pvcs_items = take_list(&mut warnings, "PVCs", pvcs_r);
+    let pvs_items = take_list(&mut warnings, "PVs", pvs_r);
+    let scs_items = take_list(&mut warnings, "StorageClasses", scs_r);
+    let sas_items = take_list(&mut warnings, "ServiceAccounts", sas_r);
+    let roles_items = take_list(&mut warnings, "Roles", roles_r);
+    let croles_items = take_list(&mut warnings, "ClusterRoles", croles_r);
+    let rbs_items = take_list(&mut warnings, "RoleBindings", rbs_r);
+    let crbs_items = take_list(&mut warnings, "ClusterRoleBindings", crbs_r);
+    let crds_items = take_list(&mut warnings, "CRDs", crds_r);
+
+    let helm_rows = extract_helm_releases(&secs_items);
+    let ds_rows: Vec<ResourceRow> = ds_items.iter().map(row_from_daemonset).collect();
+    let sts_rows: Vec<ResourceRow> = sts_items.iter().map(row_from_statefulset).collect();
+    let rs_rows: Vec<ResourceRow> = rs_items.iter().map(row_from_replicaset).collect();
+    let job_rows: Vec<ResourceRow> = jobs_items.iter().map(row_from_job).collect();
+    let cjob_rows: Vec<ResourceRow> = cjobs_items.iter().map(row_from_cronjob).collect();
+    let ing_rows: Vec<ResourceRow> = ings_items.iter().map(row_from_ingress).collect();
+    let ep_rows: Vec<ResourceRow> = eps_items.iter().map(row_from_endpoints).collect();
+    let np_rows: Vec<ResourceRow> = netpol_items.iter().map(row_from_netpol).collect();
+    let cm_rows: Vec<ResourceRow> = cms_items.iter().map(row_from_configmap).collect();
+    let sec_rows: Vec<ResourceRow> = secs_items.iter().map(row_from_secret).collect();
+    let hpa_rows: Vec<ResourceRow> = hpas_items.iter().map(row_from_hpa).collect();
+    let pvc_rows: Vec<ResourceRow> = pvcs_items.iter().map(row_from_pvc).collect();
+    let pv_rows: Vec<ResourceRow> = pvs_items.iter().map(row_from_pv).collect();
+    let sc_rows: Vec<ResourceRow> = scs_items.iter().map(row_from_storageclass).collect();
+    let sa_rows: Vec<ResourceRow> = sas_items.iter().map(row_from_sa).collect();
+    let role_rows: Vec<ResourceRow> = roles_items.iter().map(row_from_role).collect();
+    let crole_rows: Vec<ResourceRow> = croles_items.iter().map(row_from_clusterrole).collect();
+    let rb_rows: Vec<ResourceRow> = rbs_items.iter().map(row_from_rolebinding).collect();
+    let crb_rows: Vec<ResourceRow> = crbs_items.iter().map(row_from_clusterrolebinding).collect();
+    let crd_rows: Vec<ResourceRow> = crds_items.iter().map(row_from_crd).collect();
+
+    overview.daemonsets_ready = ds_rows.iter().filter(|d| d.status == "Ready").count();
+    overview.daemonsets_total = ds_rows.len();
+    overview.statefulsets_ready = sts_rows.iter().filter(|d| d.status == "Ready").count();
+    overview.statefulsets_total = sts_rows.len();
+    overview.ingresses_total = ing_rows.len();
+    overview.helm_total = helm_rows.len();
+    overview.crds_total = crd_rows.len();
+
+    resources.insert(ResourceKind::DaemonSets, ds_rows);
+    resources.insert(ResourceKind::StatefulSets, sts_rows);
+    resources.insert(ResourceKind::ReplicaSets, rs_rows);
+    resources.insert(ResourceKind::Jobs, job_rows);
+    resources.insert(ResourceKind::CronJobs, cjob_rows);
+    resources.insert(ResourceKind::Ingresses, ing_rows);
+    resources.insert(ResourceKind::Endpoints, ep_rows);
+    resources.insert(ResourceKind::NetworkPolicies, np_rows);
+    resources.insert(ResourceKind::ConfigMaps, cm_rows);
+    resources.insert(ResourceKind::Secrets, sec_rows);
+    resources.insert(ResourceKind::Hpas, hpa_rows);
+    resources.insert(ResourceKind::Pvcs, pvc_rows);
+    resources.insert(ResourceKind::Pvs, pv_rows);
+    resources.insert(ResourceKind::StorageClasses, sc_rows);
+    resources.insert(ResourceKind::ServiceAccounts, sa_rows);
+    resources.insert(ResourceKind::Roles, role_rows);
+    resources.insert(ResourceKind::ClusterRoles, crole_rows);
+    resources.insert(ResourceKind::RoleBindings, rb_rows);
+    resources.insert(ResourceKind::ClusterRoleBindings, crb_rows);
+    resources.insert(ResourceKind::HelmReleases, helm_rows);
+    resources.insert(ResourceKind::Crds, crd_rows);
+
+    let _ = tx.send(Ok(ClusterSnapshot {
+        overview,
+        namespaces,
+        resources,
+        fetched_at: Some(Utc::now()),
+        warnings,
+    }));
+}
+
+/// Fetch a complete cluster snapshot (used by CLI `--probe`).
+pub async fn fetch_cluster_snapshot(context_name: &str, is_demo: bool) -> Result<ClusterSnapshot> {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    fetch_cluster_progressive(context_name, is_demo, tx).await;
+    let mut last = None;
+    while let Some(item) = rx.recv().await {
+        match item {
+            Ok(snap) => last = Some(snap),
+            Err(e) => return Err(e),
+        }
+    }
+    last.context("no cluster snapshot produced")
+}
+
+/// Stream live container logs (or fetch tail) from a Pod.
+pub async fn fetch_pod_logs_stream(
+    context_name: &str,
+    is_demo: bool,
+    namespace: &str,
+    pod_name: &str,
+    container: Option<String>,
+    tail_lines: i64,
+    timestamps: bool,
+    previous: bool,
+    follow: bool,
+    tx: tokio::sync::mpsc::UnboundedSender<String>,
+) -> Result<()> {
+    if is_demo {
+        for line in demo::demo_logs_for_pod(pod_name) {
+            let _ = tx.send(line);
+        }
+        return Ok(());
+    }
+
+    let (client, _) = connect_context(context_name).await?;
+    let pods: Api<Pod> = Api::namespaced(client, namespace);
+    let lp = LogParams {
+        container,
+        follow,
+        previous,
+        tail_lines: Some(tail_lines),
+        timestamps,
+        ..Default::default()
+    };
+
+    if follow {
+        let stream = pods.log_stream(pod_name, &lp).await?;
+        let mut lines = stream.lines();
+        while let Some(line) = lines.next().await {
+            match line {
+                Ok(l) => {
+                    if tx.send(l).is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.send(format!("[stream ended: {e}]"));
+                    break;
+                }
+            }
+        }
+    } else {
+        let text = pods.logs(pod_name, &lp).await?;
+        for line in text.lines() {
+            if tx.send(line.to_string()).is_err() {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Execute a command directly inside a Pod container via native Kubernetes WebSocket exec.
+pub async fn exec_pod_command(
+    context_name: &str,
+    is_demo: bool,
+    namespace: &str,
+    pod_name: &str,
+    container: Option<String>,
+    command: &str,
+) -> Result<String> {
+    if is_demo {
+        return Ok(format!(
+            "$ {command}\n[qubit-demo] uid=1000(app) gid=1000(app) pod={pod_name} ns={namespace}\nLinux {pod_name} 6.6.48-eks arm64 GNU/Linux\n"
+        ));
+    }
+
+    let (client, _) = connect_context(context_name).await?;
+    let pods: Api<Pod> = Api::namespaced(client, namespace);
+    let mut ap = AttachParams::default().stdout(true).stderr(true).stdin(false);
+    if let Some(c) = container {
+        ap = ap.container(c);
+    }
+
+    let mut attached = pods
+        .exec(pod_name, vec!["/bin/sh", "-c", command], &ap)
+        .await
+        .with_context(|| format!("exec failed in {namespace}/{pod_name}"))?;
+
+    let mut out = String::new();
+    if let Some(mut stdout) = attached.stdout() {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf).await;
+        out.push_str(&String::from_utf8_lossy(&buf));
+    }
+    if let Some(mut stderr) = attached.stderr() {
+        let mut buf = Vec::new();
+        let _ = stderr.read_to_end(&mut buf).await;
+        let err_str = String::from_utf8_lossy(&buf);
+        if !err_str.is_empty() {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(&err_str);
+        }
+    }
+    let _ = attached.join().await;
+    if out.is_empty() {
+        out = "(no output)".into();
+    }
+    Ok(out)
+}
+
+/// Scale a Deployment or StatefulSet to `replicas`.
+pub async fn scale_workload(
+    context_name: &str,
+    is_demo: bool,
+    kind: ResourceKind,
+    namespace: &str,
+    name: &str,
+    replicas: i32,
+) -> Result<()> {
+    if is_demo {
+        return Ok(());
+    }
+    let (client, _) = connect_context(context_name).await?;
+    let patch = Patch::Merge(json!({ "spec": { "replicas": replicas.max(0) } }));
+    let pp = PatchParams::apply("qubit-ide");
+    match kind {
+        ResourceKind::Deployments => {
+            Api::<Deployment>::namespaced(client, namespace)
+                .patch(name, &pp, &patch)
+                .await?;
+        }
+        ResourceKind::StatefulSets => {
+            Api::<StatefulSet>::namespaced(client, namespace)
+                .patch(name, &pp, &patch)
+                .await?;
+        }
+        _ => bail!("scaling is only supported for Deployments and StatefulSets"),
+    }
+    Ok(())
+}
+
+/// Trigger a Kubernetes rolling restart (`kubectl rollout restart`) by patching `restartedAt`.
+pub async fn rollout_restart(
+    context_name: &str,
+    is_demo: bool,
+    kind: ResourceKind,
+    namespace: &str,
+    name: &str,
+) -> Result<()> {
+    if is_demo {
+        return Ok(());
+    }
+    let (client, _) = connect_context(context_name).await?;
+    let ts = Utc::now().to_rfc3339();
+    let patch = Patch::Merge(json!({
+        "spec": {
+            "template": {
+                "metadata": {
+                    "annotations": {
+                        "kubectl.kubernetes.io/restartedAt": ts
+                    }
+                }
+            }
+        }
+    }));
+    let pp = PatchParams::apply("qubit-ide");
+    match kind {
+        ResourceKind::Deployments => {
+            Api::<Deployment>::namespaced(client, namespace)
+                .patch(name, &pp, &patch)
+                .await?;
+        }
+        ResourceKind::StatefulSets => {
+            Api::<StatefulSet>::namespaced(client, namespace)
+                .patch(name, &pp, &patch)
+                .await?;
+        }
+        ResourceKind::DaemonSets => {
+            Api::<DaemonSet>::namespaced(client, namespace)
+                .patch(name, &pp, &patch)
+                .await?;
+        }
+        _ => bail!("rollout restart is only supported for Deployments, StatefulSets, and DaemonSets"),
+    }
+    Ok(())
+}
+
+/// Delete a Kubernetes resource by kind/namespace/name.
+pub async fn delete_resource(
+    context_name: &str,
+    is_demo: bool,
+    kind: ResourceKind,
+    namespace: Option<&str>,
+    name: &str,
+) -> Result<()> {
+    if is_demo {
+        return Ok(());
+    }
+    let (client, _) = connect_context(context_name).await?;
+    let dp = DeleteParams::default();
+    let ns = namespace.unwrap_or("default");
+    match kind {
+        ResourceKind::Pods => {
+            Api::<Pod>::namespaced(client, ns).delete(name, &dp).await?;
+        }
+        ResourceKind::Deployments => {
+            Api::<Deployment>::namespaced(client, ns).delete(name, &dp).await?;
+        }
+        ResourceKind::DaemonSets => {
+            Api::<DaemonSet>::namespaced(client, ns).delete(name, &dp).await?;
+        }
+        ResourceKind::StatefulSets => {
+            Api::<StatefulSet>::namespaced(client, ns).delete(name, &dp).await?;
+        }
+        ResourceKind::ReplicaSets => {
+            Api::<ReplicaSet>::namespaced(client, ns).delete(name, &dp).await?;
+        }
+        ResourceKind::Jobs => {
+            Api::<Job>::namespaced(client, ns).delete(name, &dp).await?;
+        }
+        ResourceKind::CronJobs => {
+            Api::<CronJob>::namespaced(client, ns).delete(name, &dp).await?;
+        }
+        ResourceKind::Services => {
+            Api::<Service>::namespaced(client, ns).delete(name, &dp).await?;
+        }
+        ResourceKind::Ingresses => {
+            Api::<Ingress>::namespaced(client, ns).delete(name, &dp).await?;
+        }
+        ResourceKind::ConfigMaps => {
+            Api::<ConfigMap>::namespaced(client, ns).delete(name, &dp).await?;
+        }
+        ResourceKind::Secrets => {
+            Api::<Secret>::namespaced(client, ns).delete(name, &dp).await?;
+        }
+        ResourceKind::Pvcs => {
+            Api::<PersistentVolumeClaim>::namespaced(client, ns)
+                .delete(name, &dp)
+                .await?;
+        }
+        _ => bail!("deletion not enabled for {}", kind.label()),
+    }
+    Ok(())
+}
+
+/// List live instances of any CustomResourceDefinition dynamically via `Api<DynamicObject>`.
+pub async fn list_crd_instances(
+    context_name: &str,
+    is_demo: bool,
+    meta: &CrdMeta,
+) -> Result<Vec<(String, Option<String>, String, serde_json::Value)>> {
+    if is_demo {
+        return Ok(vec![
+            (
+                format!("primary-{}", meta.kind.to_ascii_lowercase()),
+                if meta.namespaced { Some("production".into()) } else { None },
+                "14d".into(),
+                json!({ "apiVersion": format!("{}/{}", meta.group, meta.version), "kind": meta.kind, "metadata": { "name": format!("primary-{}", meta.kind.to_ascii_lowercase()) } }),
+            ),
+        ]);
+    }
+
+    let (client, _) = connect_context(context_name).await?;
+    let ar = ApiResource {
+        group: meta.group.clone(),
+        version: meta.version.clone(),
+        api_version: if meta.group.is_empty() {
+            meta.version.clone()
+        } else {
+            format!("{}/{}", meta.group, meta.version)
+        },
+        kind: meta.kind.clone(),
+        plural: meta.plural.clone(),
+    };
+    let api: Api<DynamicObject> = Api::all_with(client, &ar);
+    let list = api.list(&ListParams::default()).await?;
+    let out = list
+        .items
+        .into_iter()
+        .map(|obj| {
+            let name = obj.metadata.name.clone().unwrap_or_else(|| "unnamed".into());
+            let ns = obj.metadata.namespace.clone();
+            let (age, _) = format_age(obj.metadata.creation_timestamp.as_ref().map(|t| t.0));
+            let val = serde_json::to_value(&obj).unwrap_or(serde_json::Value::Null);
+            (name, ns, age, val)
+        })
+        .collect();
+    Ok(out)
+}
+
+// ---------- Resource Row Converters ----------
+
+fn map_to_vec(m: &Option<BTreeMap<String, String>>) -> Vec<(String, String)> {
+    m.as_ref()
+        .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default()
+}
+
+fn meta_uid(m: &kube::api::ObjectMeta, prefix: &str) -> String {
+    m.uid.clone().unwrap_or_else(|| {
+        format!(
+            "{prefix}-{}-{}",
+            m.namespace.as_deref().unwrap_or("_"),
+            m.name.as_deref().unwrap_or("_")
+        )
+    })
+}
+
+fn meta_age(m: &kube::api::ObjectMeta) -> (String, i64) {
+    format_age(m.creation_timestamp.as_ref().map(|t| t.0))
+}
+
+fn row_from_node(n: &Node) -> ResourceRow {
+    let name = n.metadata.name.clone().unwrap_or_default();
+    let (age, ts) = meta_age(&n.metadata);
+    let labels = map_to_vec(&n.metadata.labels);
+    let mut roles: Vec<String> = labels
+        .iter()
+        .filter_map(|(k, _)| k.strip_prefix("node-role.kubernetes.io/").map(String::from))
+        .collect();
+    if roles.is_empty() {
+        roles.push("worker".into());
+    }
+    let st = n.status.as_ref();
+    let ver = st
+        .and_then(|s| s.node_info.as_ref())
+        .map(|i| i.kubelet_version.clone())
+        .unwrap_or_else(|| "—".into());
+    let cpu = st
+        .and_then(|s| s.capacity.as_ref())
+        .and_then(|c| c.get("cpu"))
+        .map(|q| format!("{} vCPU", q.0))
+        .unwrap_or_else(|| "—".into());
+    let mem = st
+        .and_then(|s| s.capacity.as_ref())
+        .and_then(|c| c.get("memory"))
+        .map(|q| format!("{:.0} GiB", parse_memory_gib(&q.0)))
+        .unwrap_or_else(|| "—".into());
+    let ip = st
+        .and_then(|s| s.addresses.as_ref())
+        .and_then(|a| a.iter().find(|x| x.type_ == "InternalIP"))
+        .map(|a| a.address.clone())
+        .unwrap_or_else(|| "—".into());
+    let conditions: Vec<ConditionSummary> = st
+        .and_then(|s| s.conditions.as_ref())
+        .map(|cs| {
+            cs.iter()
+                .map(|c| ConditionSummary {
+                    type_: c.type_.clone(),
+                    status: c.status.clone(),
+                    reason: c.reason.clone().unwrap_or_default(),
+                    message: c.message.clone().unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let ready = conditions
+        .iter()
+        .any(|c| c.type_ == "Ready" && c.status == "True");
+    let status = if ready { "Ready" } else { "NotReady" }.to_string();
+
+    ResourceRow {
+        uid: meta_uid(&n.metadata, "node"),
+        kind: ResourceKind::Nodes,
+        name,
+        namespace: None,
+        status: status.clone(),
+        subtitle: ver.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![roles.join(","), ver, cpu, mem, ip, status, age],
+        labels,
+        annotations: map_to_vec(&n.metadata.annotations),
+        containers: vec![],
+        conditions,
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(n).unwrap_or_default(),
+    }
+}
+
+fn row_from_namespace(n: &Namespace) -> ResourceRow {
+    let name = n.metadata.name.clone().unwrap_or_default();
+    let (age, ts) = meta_age(&n.metadata);
+    let status = n
+        .status
+        .as_ref()
+        .and_then(|s| s.phase.clone())
+        .unwrap_or_else(|| "Active".into());
+    let labels = map_to_vec(&n.metadata.labels);
+    let label_preview = labels
+        .iter()
+        .take(2)
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    ResourceRow {
+        uid: meta_uid(&n.metadata, "ns"),
+        kind: ResourceKind::Namespaces,
+        name,
+        namespace: None,
+        status: status.clone(),
+        subtitle: label_preview.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![status, if label_preview.is_empty() { "—".into() } else { label_preview }, age],
+        labels,
+        annotations: map_to_vec(&n.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(n).unwrap_or_default(),
+    }
+}
+
+fn row_from_pod(p: &Pod) -> ResourceRow {
+    let name = p.metadata.name.clone().unwrap_or_default();
+    let ns = p.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&p.metadata);
+    let spec = p.spec.as_ref();
+    let st = p.status.as_ref();
+
+    let total_c = spec.map(|s| s.containers.len()).unwrap_or(0);
+    let c_statuses = st.and_then(|s| s.container_statuses.as_ref());
+    let ready_c = c_statuses
+        .map(|cs| cs.iter().filter(|c| c.ready).count())
+        .unwrap_or(0);
+    let restarts: i32 = c_statuses
+        .map(|cs| cs.iter().map(|c| c.restart_count).sum())
+        .unwrap_or(0);
+
+    // Determine crisp kubectl-style pod status (e.g. CrashLoopBackOff, ImagePullBackOff, Terminating)
+    let mut status = st
+        .and_then(|s| s.phase.clone())
+        .unwrap_or_else(|| "Unknown".into());
+    if p.metadata.deletion_timestamp.is_some() {
+        status = "Terminating".into();
+    } else if let Some(cs) = c_statuses {
+        for c in cs {
+            if let Some(w) = c.state.as_ref().and_then(|st| st.waiting.as_ref()) {
+                if let Some(r) = &w.reason {
+                    status = r.clone();
+                    break;
+                }
+            }
+            if let Some(term) = c.state.as_ref().and_then(|st| st.terminated.as_ref()) {
+                if let Some(r) = &term.reason {
+                    if status != "Running" {
+                        status = r.clone();
+                    }
+                }
+            }
+        }
+    }
+
+    let node = spec
+        .and_then(|s| s.node_name.clone())
+        .unwrap_or_else(|| "—".into());
+    let ip = st
+        .and_then(|s| s.pod_ip.clone())
+        .unwrap_or_else(|| "—".into());
+
+    let mut containers = Vec::new();
+    if let Some(spec) = spec {
+        for c in &spec.containers {
+            let cs = c_statuses.and_then(|list| list.iter().find(|x| x.name == c.name));
+            let (state_label, reason) = match cs.and_then(|x| x.state.as_ref()) {
+                Some(s) if s.running.is_some() => ("Running".into(), "Started".into()),
+                Some(s) if s.waiting.is_some() => (
+                    "Waiting".into(),
+                    s.waiting.as_ref().and_then(|w| w.reason.clone()).unwrap_or_default(),
+                ),
+                Some(s) if s.terminated.is_some() => (
+                    "Terminated".into(),
+                    s.terminated.as_ref().and_then(|t| t.reason.clone()).unwrap_or_default(),
+                ),
+                _ => (status.clone(), String::new()),
+            };
+            let req = c.resources.as_ref().and_then(|r| r.requests.as_ref());
+            let lim = c.resources.as_ref().and_then(|r| r.limits.as_ref());
+            containers.push(ContainerSummary {
+                name: c.name.clone(),
+                image: c.image.clone().unwrap_or_default(),
+                ready: cs.map(|x| x.ready).unwrap_or(false),
+                restarts: cs.map(|x| x.restart_count).unwrap_or(0),
+                state: state_label,
+                reason,
+                cpu_req: req.and_then(|m| m.get("cpu")).map(|q| q.0.clone()).unwrap_or_else(|| "—".into()),
+                mem_req: req.and_then(|m| m.get("memory")).map(|q| q.0.clone()).unwrap_or_else(|| "—".into()),
+                cpu_lim: lim.and_then(|m| m.get("cpu")).map(|q| q.0.clone()).unwrap_or_else(|| "—".into()),
+                mem_lim: lim.and_then(|m| m.get("memory")).map(|q| q.0.clone()).unwrap_or_else(|| "—".into()),
+                ports: c
+                    .ports
+                    .as_ref()
+                    .map(|ps| {
+                        ps.iter()
+                            .map(|pt| format!("{}/{}", pt.container_port, pt.protocol.as_deref().unwrap_or("TCP")))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            });
+        }
+    }
+
+    let conditions: Vec<ConditionSummary> = st
+        .and_then(|s| s.conditions.as_ref())
+        .map(|cs| {
+            cs.iter()
+                .map(|c| ConditionSummary {
+                    type_: c.type_.clone(),
+                    status: c.status.clone(),
+                    reason: c.reason.clone().unwrap_or_default(),
+                    message: c.message.clone().unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let owner = p
+        .metadata
+        .owner_references
+        .as_ref()
+        .and_then(|o| o.first())
+        .map(|o| format!("{}/{}", o.kind, o.name));
+    let image = containers.first().map(|c| c.image.clone()).unwrap_or_default();
+
+    ResourceRow {
+        uid: meta_uid(&p.metadata, "pod"),
+        kind: ResourceKind::Pods,
+        name,
+        namespace: Some(ns.clone()),
+        status: status.clone(),
+        subtitle: image,
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, format!("{ready_c}/{total_c}"), restarts.to_string(), node, ip, status, age],
+        labels: map_to_vec(&p.metadata.labels),
+        annotations: map_to_vec(&p.metadata.annotations),
+        containers,
+        conditions,
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(p).unwrap_or_default(),
+    }
+}
+
+fn row_from_deployment(d: &Deployment) -> ResourceRow {
+    let name = d.metadata.name.clone().unwrap_or_default();
+    let ns = d.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&d.metadata);
+    let desired = d.spec.as_ref().and_then(|s| s.replicas).unwrap_or(1);
+    let st = d.status.as_ref();
+    let ready = st.and_then(|s| s.ready_replicas).unwrap_or(0);
+    let updated = st.and_then(|s| s.updated_replicas).unwrap_or(0);
+    let avail = st.and_then(|s| s.available_replicas).unwrap_or(0);
+    let strategy = d
+        .spec
+        .as_ref()
+        .and_then(|s| s.strategy.as_ref())
+        .and_then(|st| st.type_.clone())
+        .unwrap_or_else(|| "RollingUpdate".into());
+    let status = if desired == 0 {
+        "Scaled 0"
+    } else if ready >= desired {
+        "Available"
+    } else if ready == 0 {
+        "Degraded"
+    } else {
+        "Progressing"
+    }
+    .to_string();
+
+    let containers: Vec<ContainerSummary> = d
+        .spec
+        .as_ref()
+        .and_then(|s| s.template.spec.as_ref())
+        .map(|ps| {
+            ps.containers
+                .iter()
+                .map(|c| ContainerSummary {
+                    name: c.name.clone(),
+                    image: c.image.clone().unwrap_or_default(),
+                    ready: ready >= desired,
+                    state: status.clone(),
+                    ..Default::default()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let conditions: Vec<ConditionSummary> = st
+        .and_then(|s| s.conditions.as_ref())
+        .map(|cs| {
+            cs.iter()
+                .map(|c| ConditionSummary {
+                    type_: c.type_.clone(),
+                    status: c.status.clone(),
+                    reason: c.reason.clone().unwrap_or_default(),
+                    message: c.message.clone().unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let subtitle = containers.first().map(|c| c.image.clone()).unwrap_or_default();
+    ResourceRow {
+        uid: meta_uid(&d.metadata, "deploy"),
+        kind: ResourceKind::Deployments,
+        name,
+        namespace: Some(ns.clone()),
+        status: status.clone(),
+        subtitle,
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, format!("{ready}/{desired}"), updated.to_string(), avail.to_string(), strategy, status, age],
+        labels: map_to_vec(&d.metadata.labels),
+        annotations: map_to_vec(&d.metadata.annotations),
+        containers,
+        conditions,
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: Some(desired),
+        replicas_ready: Some(ready),
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(d).unwrap_or_default(),
+    }
+}
+
+fn row_from_daemonset(d: &DaemonSet) -> ResourceRow {
+    let name = d.metadata.name.clone().unwrap_or_default();
+    let ns = d.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&d.metadata);
+    let st = d.status.as_ref();
+    let desired = st.map(|s| s.desired_number_scheduled).unwrap_or(0);
+    let current = st.map(|s| s.current_number_scheduled).unwrap_or(0);
+    let ready = st.map(|s| s.number_ready).unwrap_or(0);
+    let status = if ready >= desired { "Ready" } else { "Progressing" }.to_string();
+
+    ResourceRow {
+        uid: meta_uid(&d.metadata, "ds"),
+        kind: ResourceKind::DaemonSets,
+        name,
+        namespace: Some(ns.clone()),
+        status: status.clone(),
+        subtitle: format!("{ready}/{desired} nodes"),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, desired.to_string(), current.to_string(), ready.to_string(), status, age],
+        labels: map_to_vec(&d.metadata.labels),
+        annotations: map_to_vec(&d.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: Some(desired),
+        replicas_ready: Some(ready),
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(d).unwrap_or_default(),
+    }
+}
+
+fn row_from_statefulset(s: &StatefulSet) -> ResourceRow {
+    let name = s.metadata.name.clone().unwrap_or_default();
+    let ns = s.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&s.metadata);
+    let desired = s.spec.as_ref().and_then(|sp| sp.replicas).unwrap_or(1);
+    let ready = s.status.as_ref().and_then(|st| st.ready_replicas).unwrap_or(0);
+    let svc = s
+        .spec
+        .as_ref()
+        .map(|sp| sp.service_name.clone())
+        .unwrap_or_else(|| "—".into());
+    let status = if ready >= desired { "Ready" } else { "Progressing" }.to_string();
+
+    ResourceRow {
+        uid: meta_uid(&s.metadata, "sts"),
+        kind: ResourceKind::StatefulSets,
+        name,
+        namespace: Some(ns.clone()),
+        status: status.clone(),
+        subtitle: svc.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, format!("{ready}/{desired}"), svc, status, age],
+        labels: map_to_vec(&s.metadata.labels),
+        annotations: map_to_vec(&s.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: Some(desired),
+        replicas_ready: Some(ready),
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(s).unwrap_or_default(),
+    }
+}
+
+fn row_from_replicaset(r: &ReplicaSet) -> ResourceRow {
+    let name = r.metadata.name.clone().unwrap_or_default();
+    let ns = r.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&r.metadata);
+    let desired = r.spec.as_ref().and_then(|s| s.replicas).unwrap_or(0);
+    let current = r.status.as_ref().map(|s| s.replicas).unwrap_or(0);
+    let ready = r.status.as_ref().and_then(|s| s.ready_replicas).unwrap_or(0);
+    let status = if desired == 0 {
+        "Inactive"
+    } else if ready >= desired {
+        "Ready"
+    } else {
+        "Scaling"
+    }
+    .to_string();
+
+    ResourceRow {
+        uid: meta_uid(&r.metadata, "rs"),
+        kind: ResourceKind::ReplicaSets,
+        name,
+        namespace: Some(ns.clone()),
+        status: status.clone(),
+        subtitle: format!("{ready}/{desired}"),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, desired.to_string(), current.to_string(), ready.to_string(), status, age],
+        labels: map_to_vec(&r.metadata.labels),
+        annotations: map_to_vec(&r.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: Some(desired),
+        replicas_ready: Some(ready),
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(r).unwrap_or_default(),
+    }
+}
+
+fn row_from_job(j: &Job) -> ResourceRow {
+    let name = j.metadata.name.clone().unwrap_or_default();
+    let ns = j.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&j.metadata);
+    let desired = j.spec.as_ref().and_then(|s| s.completions).unwrap_or(1);
+    let succeeded = j.status.as_ref().and_then(|s| s.succeeded).unwrap_or(0);
+    let failed = j.status.as_ref().and_then(|s| s.failed).unwrap_or(0);
+    let status = if succeeded >= desired {
+        "Completed"
+    } else if failed > 0 {
+        "Failed"
+    } else {
+        "Running"
+    }
+    .to_string();
+    let dur = match (
+        j.status.as_ref().and_then(|s| s.start_time.as_ref()),
+        j.status.as_ref().and_then(|s| s.completion_time.as_ref()),
+    ) {
+        (Some(a), Some(b)) => format!("{}s", (b.0 - a.0).num_seconds().max(0)),
+        _ => "—".into(),
+    };
+
+    ResourceRow {
+        uid: meta_uid(&j.metadata, "job"),
+        kind: ResourceKind::Jobs,
+        name,
+        namespace: Some(ns.clone()),
+        status: status.clone(),
+        subtitle: format!("{succeeded}/{desired}"),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, format!("{succeeded}/{desired}"), dur, status, age],
+        labels: map_to_vec(&j.metadata.labels),
+        annotations: map_to_vec(&j.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(j).unwrap_or_default(),
+    }
+}
+
+fn row_from_cronjob(c: &CronJob) -> ResourceRow {
+    let name = c.metadata.name.clone().unwrap_or_default();
+    let ns = c.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&c.metadata);
+    let sched = c.spec.as_ref().map(|s| s.schedule.clone()).unwrap_or_else(|| "—".into());
+    let suspend = c.spec.as_ref().and_then(|s| s.suspend).unwrap_or(false);
+    let active = c.status.as_ref().and_then(|s| s.active.as_ref()).map(|a| a.len()).unwrap_or(0);
+    let (last_run, _) = format_age(c.status.as_ref().and_then(|s| s.last_schedule_time.as_ref()).map(|t| t.0));
+    let status = if suspend { "Suspended" } else { "Active" }.to_string();
+
+    ResourceRow {
+        uid: meta_uid(&c.metadata, "cj"),
+        kind: ResourceKind::CronJobs,
+        name,
+        namespace: Some(ns.clone()),
+        status: status.clone(),
+        subtitle: sched.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, sched, active.to_string(), last_run, status, age],
+        labels: map_to_vec(&c.metadata.labels),
+        annotations: map_to_vec(&c.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(c).unwrap_or_default(),
+    }
+}
+
+fn row_from_service(s: &Service) -> ResourceRow {
+    let name = s.metadata.name.clone().unwrap_or_default();
+    let ns = s.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&s.metadata);
+    let ty = s.spec.as_ref().and_then(|sp| sp.type_.clone()).unwrap_or_else(|| "ClusterIP".into());
+    let cip = s.spec.as_ref().and_then(|sp| sp.cluster_ip.clone()).unwrap_or_else(|| "—".into());
+    let eip = s
+        .status
+        .as_ref()
+        .and_then(|st| st.load_balancer.as_ref())
+        .and_then(|lb| lb.ingress.as_ref())
+        .and_then(|ing| ing.first())
+        .and_then(|i| i.hostname.clone().or_else(|| i.ip.clone()))
+        .unwrap_or_else(|| "—".into());
+    let ports = s
+        .spec
+        .as_ref()
+        .and_then(|sp| sp.ports.as_ref())
+        .map(|ps| {
+            ps.iter()
+                .map(|p| format!("{}/{}", p.port, p.protocol.as_deref().unwrap_or("TCP")))
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_else(|| "—".into());
+
+    ResourceRow {
+        uid: meta_uid(&s.metadata, "svc"),
+        kind: ResourceKind::Services,
+        name,
+        namespace: Some(ns.clone()),
+        status: ty.clone(),
+        subtitle: ports.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, ty, cip, eip, ports, age],
+        labels: map_to_vec(&s.metadata.labels),
+        annotations: map_to_vec(&s.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(s).unwrap_or_default(),
+    }
+}
+
+fn row_from_ingress(i: &Ingress) -> ResourceRow {
+    let name = i.metadata.name.clone().unwrap_or_default();
+    let ns = i.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&i.metadata);
+    let class = i
+        .spec
+        .as_ref()
+        .and_then(|s| s.ingress_class_name.clone())
+        .unwrap_or_else(|| "—".into());
+    let hosts = i
+        .spec
+        .as_ref()
+        .and_then(|s| s.rules.as_ref())
+        .map(|rs| {
+            rs.iter()
+                .filter_map(|r| r.host.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "*".into());
+    let addr = i
+        .status
+        .as_ref()
+        .and_then(|st| st.load_balancer.as_ref())
+        .and_then(|lb| lb.ingress.as_ref())
+        .and_then(|v| v.first())
+        .and_then(|x| x.hostname.clone().or_else(|| x.ip.clone()))
+        .unwrap_or_else(|| "—".into());
+
+    ResourceRow {
+        uid: meta_uid(&i.metadata, "ing"),
+        kind: ResourceKind::Ingresses,
+        name,
+        namespace: Some(ns.clone()),
+        status: "Active".into(),
+        subtitle: hosts.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, class, hosts, addr, age],
+        labels: map_to_vec(&i.metadata.labels),
+        annotations: map_to_vec(&i.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(i).unwrap_or_default(),
+    }
+}
+
+fn row_from_endpoints(e: &Endpoints) -> ResourceRow {
+    let name = e.metadata.name.clone().unwrap_or_default();
+    let ns = e.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&e.metadata);
+    let addrs: Vec<String> = e
+        .subsets
+        .as_ref()
+        .map(|subs| {
+            subs.iter()
+                .flat_map(|s| s.addresses.iter().flatten().map(|a| a.ip.clone()))
+                .take(4)
+                .collect()
+        })
+        .unwrap_or_default();
+    let status = if addrs.is_empty() { "Empty" } else { "Ready" }.to_string();
+    let addr_str = if addrs.is_empty() { "—".into() } else { addrs.join(", ") };
+
+    ResourceRow {
+        uid: meta_uid(&e.metadata, "ep"),
+        kind: ResourceKind::Endpoints,
+        name,
+        namespace: Some(ns.clone()),
+        status: status.clone(),
+        subtitle: addr_str.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, addr_str, status, age],
+        labels: map_to_vec(&e.metadata.labels),
+        annotations: map_to_vec(&e.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(e).unwrap_or_default(),
+    }
+}
+
+fn row_from_netpol(np: &NetworkPolicy) -> ResourceRow {
+    let name = np.metadata.name.clone().unwrap_or_default();
+    let ns = np.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&np.metadata);
+    let sel = np
+        .spec
+        .as_ref()
+        .and_then(|s| s.pod_selector.match_labels.as_ref())
+        .map(|m| m.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "All Pods".into());
+    let types = np
+        .spec
+        .as_ref()
+        .and_then(|s| s.policy_types.as_ref())
+        .map(|t| t.join(", "))
+        .unwrap_or_else(|| "Ingress".into());
+
+    ResourceRow {
+        uid: meta_uid(&np.metadata, "np"),
+        kind: ResourceKind::NetworkPolicies,
+        name,
+        namespace: Some(ns.clone()),
+        status: "Active".into(),
+        subtitle: sel.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, sel, types, age],
+        labels: map_to_vec(&np.metadata.labels),
+        annotations: map_to_vec(&np.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(np).unwrap_or_default(),
+    }
+}
+
+fn row_from_configmap(c: &ConfigMap) -> ResourceRow {
+    let name = c.metadata.name.clone().unwrap_or_default();
+    let ns = c.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&c.metadata);
+    let kv = map_to_vec(&c.data);
+    let count = kv.len();
+
+    ResourceRow {
+        uid: meta_uid(&c.metadata, "cm"),
+        kind: ResourceKind::ConfigMaps,
+        name,
+        namespace: Some(ns.clone()),
+        status: "Active".into(),
+        subtitle: format!("{count} keys"),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, format!("{count} keys"), age],
+        labels: map_to_vec(&c.metadata.labels),
+        annotations: map_to_vec(&c.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: kv,
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(c).unwrap_or_default(),
+    }
+}
+
+fn row_from_secret(s: &Secret) -> ResourceRow {
+    let name = s.metadata.name.clone().unwrap_or_default();
+    let ns = s.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&s.metadata);
+    let ty = s.type_.clone().unwrap_or_else(|| "Opaque".into());
+    let kv: Vec<(String, String)> = s
+        .data
+        .as_ref()
+        .map(|d| {
+            d.iter()
+                .map(|(k, v)| {
+                    let decoded = String::from_utf8(v.0.clone())
+                        .unwrap_or_else(|_| format!("<binary {} bytes>", v.0.len()));
+                    (k.clone(), decoded)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let count = kv.len();
+
+    ResourceRow {
+        uid: meta_uid(&s.metadata, "sec"),
+        kind: ResourceKind::Secrets,
+        name,
+        namespace: Some(ns.clone()),
+        status: ty.clone(),
+        subtitle: format!("{count} keys"),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, ty, count.to_string(), age],
+        labels: map_to_vec(&s.metadata.labels),
+        annotations: map_to_vec(&s.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: kv,
+        is_secret: true,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(s).unwrap_or_default(),
+    }
+}
+
+fn row_from_hpa(h: &HorizontalPodAutoscaler) -> ResourceRow {
+    let name = h.metadata.name.clone().unwrap_or_default();
+    let ns = h.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&h.metadata);
+    let target = h
+        .spec
+        .as_ref()
+        .map(|s| format!("{}/{}", s.scale_target_ref.kind, s.scale_target_ref.name))
+        .unwrap_or_else(|| "—".into());
+    let min_r = h.spec.as_ref().and_then(|s| s.min_replicas).unwrap_or(1);
+    let max_r = h.spec.as_ref().map(|s| s.max_replicas).unwrap_or(1);
+    let cur = h.status.as_ref().and_then(|s| s.current_replicas).unwrap_or(0);
+    let status = "Active".to_string();
+
+    ResourceRow {
+        uid: meta_uid(&h.metadata, "hpa"),
+        kind: ResourceKind::Hpas,
+        name,
+        namespace: Some(ns.clone()),
+        status: status.clone(),
+        subtitle: target.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, target, format!("{min_r} / {max_r}"), cur.to_string(), status, age],
+        labels: map_to_vec(&h.metadata.labels),
+        annotations: map_to_vec(&h.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(h).unwrap_or_default(),
+    }
+}
+
+fn row_from_pvc(p: &PersistentVolumeClaim) -> ResourceRow {
+    let name = p.metadata.name.clone().unwrap_or_default();
+    let ns = p.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&p.metadata);
+    let vol = p.spec.as_ref().and_then(|s| s.volume_name.clone()).unwrap_or_else(|| "—".into());
+    let cap = p
+        .status
+        .as_ref()
+        .and_then(|s| s.capacity.as_ref())
+        .and_then(|c| c.get("storage"))
+        .map(|q| q.0.clone())
+        .unwrap_or_else(|| "—".into());
+    let sc = p.spec.as_ref().and_then(|s| s.storage_class_name.clone()).unwrap_or_else(|| "—".into());
+    let status = p.status.as_ref().and_then(|s| s.phase.clone()).unwrap_or_else(|| "Pending".into());
+
+    ResourceRow {
+        uid: meta_uid(&p.metadata, "pvc"),
+        kind: ResourceKind::Pvcs,
+        name,
+        namespace: Some(ns.clone()),
+        status: status.clone(),
+        subtitle: cap.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, vol, cap, sc, status, age],
+        labels: map_to_vec(&p.metadata.labels),
+        annotations: map_to_vec(&p.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(p).unwrap_or_default(),
+    }
+}
+
+fn row_from_pv(p: &PersistentVolume) -> ResourceRow {
+    let name = p.metadata.name.clone().unwrap_or_default();
+    let (age, ts) = meta_age(&p.metadata);
+    let cap = p
+        .spec
+        .as_ref()
+        .and_then(|s| s.capacity.as_ref())
+        .and_then(|c| c.get("storage"))
+        .map(|q| q.0.clone())
+        .unwrap_or_else(|| "—".into());
+    let access = p
+        .spec
+        .as_ref()
+        .and_then(|s| s.access_modes.as_ref())
+        .map(|a| a.join(","))
+        .unwrap_or_else(|| "—".into());
+    let reclaim = p
+        .spec
+        .as_ref()
+        .and_then(|s| s.persistent_volume_reclaim_policy.clone())
+        .unwrap_or_else(|| "—".into());
+    let claim = p
+        .spec
+        .as_ref()
+        .and_then(|s| s.claim_ref.as_ref())
+        .map(|c| format!("{}/{}", c.namespace.as_deref().unwrap_or(""), c.name.as_deref().unwrap_or("")))
+        .unwrap_or_else(|| "—".into());
+    let status = p.status.as_ref().and_then(|s| s.phase.clone()).unwrap_or_else(|| "Available".into());
+
+    ResourceRow {
+        uid: meta_uid(&p.metadata, "pv"),
+        kind: ResourceKind::Pvs,
+        name,
+        namespace: None,
+        status: status.clone(),
+        subtitle: cap.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![cap, access, reclaim, claim, status, age],
+        labels: map_to_vec(&p.metadata.labels),
+        annotations: map_to_vec(&p.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(p).unwrap_or_default(),
+    }
+}
+
+fn row_from_storageclass(sc: &StorageClass) -> ResourceRow {
+    let name = sc.metadata.name.clone().unwrap_or_default();
+    let (age, ts) = meta_age(&sc.metadata);
+    let prov = sc.provisioner.clone();
+    let reclaim = sc.reclaim_policy.clone().unwrap_or_else(|| "Delete".into());
+    let binding = sc.volume_binding_mode.clone().unwrap_or_else(|| "Immediate".into());
+
+    ResourceRow {
+        uid: meta_uid(&sc.metadata, "sc"),
+        kind: ResourceKind::StorageClasses,
+        name,
+        namespace: None,
+        status: "Active".into(),
+        subtitle: prov.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![prov, reclaim, binding, age],
+        labels: map_to_vec(&sc.metadata.labels),
+        annotations: map_to_vec(&sc.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(sc).unwrap_or_default(),
+    }
+}
+
+fn row_from_sa(sa: &ServiceAccount) -> ResourceRow {
+    let name = sa.metadata.name.clone().unwrap_or_default();
+    let ns = sa.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&sa.metadata);
+    let secrets = sa.secrets.as_ref().map(|s| s.len()).unwrap_or(0);
+
+    ResourceRow {
+        uid: meta_uid(&sa.metadata, "sa"),
+        kind: ResourceKind::ServiceAccounts,
+        name,
+        namespace: Some(ns.clone()),
+        status: "Active".into(),
+        subtitle: format!("{secrets} secrets"),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, secrets.to_string(), age],
+        labels: map_to_vec(&sa.metadata.labels),
+        annotations: map_to_vec(&sa.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(sa).unwrap_or_default(),
+    }
+}
+
+fn row_from_role(r: &Role) -> ResourceRow {
+    let name = r.metadata.name.clone().unwrap_or_default();
+    let ns = r.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&r.metadata);
+    let rules = r.rules.as_ref().map(|x| x.len()).unwrap_or(0);
+    ResourceRow {
+        uid: meta_uid(&r.metadata, "role"),
+        kind: ResourceKind::Roles,
+        name,
+        namespace: Some(ns.clone()),
+        status: "Active".into(),
+        subtitle: format!("{rules} rules"),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, format!("{rules} rules"), age],
+        labels: map_to_vec(&r.metadata.labels),
+        annotations: map_to_vec(&r.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(r).unwrap_or_default(),
+    }
+}
+
+fn row_from_clusterrole(r: &ClusterRole) -> ResourceRow {
+    let name = r.metadata.name.clone().unwrap_or_default();
+    let (age, ts) = meta_age(&r.metadata);
+    let rules = r.rules.as_ref().map(|x| x.len()).unwrap_or(0);
+    ResourceRow {
+        uid: meta_uid(&r.metadata, "crole"),
+        kind: ResourceKind::ClusterRoles,
+        name,
+        namespace: None,
+        status: "Active".into(),
+        subtitle: format!("{rules} rules"),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec!["cluster".into(), format!("{rules} rules"), age],
+        labels: map_to_vec(&r.metadata.labels),
+        annotations: map_to_vec(&r.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(r).unwrap_or_default(),
+    }
+}
+
+fn row_from_rolebinding(r: &RoleBinding) -> ResourceRow {
+    let name = r.metadata.name.clone().unwrap_or_default();
+    let ns = r.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let (age, ts) = meta_age(&r.metadata);
+    let role_ref = format!("{}/{}", r.role_ref.kind, r.role_ref.name);
+    let subs = r.subjects.as_ref().map(|x| x.len()).unwrap_or(0);
+    ResourceRow {
+        uid: meta_uid(&r.metadata, "rb"),
+        kind: ResourceKind::RoleBindings,
+        name,
+        namespace: Some(ns.clone()),
+        status: "Active".into(),
+        subtitle: role_ref.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, role_ref, subs.to_string(), age],
+        labels: map_to_vec(&r.metadata.labels),
+        annotations: map_to_vec(&r.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(r).unwrap_or_default(),
+    }
+}
+
+fn row_from_clusterrolebinding(r: &ClusterRoleBinding) -> ResourceRow {
+    let name = r.metadata.name.clone().unwrap_or_default();
+    let (age, ts) = meta_age(&r.metadata);
+    let role_ref = format!("{}/{}", r.role_ref.kind, r.role_ref.name);
+    let subs = r.subjects.as_ref().map(|x| x.len()).unwrap_or(0);
+    ResourceRow {
+        uid: meta_uid(&r.metadata, "crb"),
+        kind: ResourceKind::ClusterRoleBindings,
+        name,
+        namespace: None,
+        status: "Active".into(),
+        subtitle: role_ref.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec!["cluster".into(), role_ref, subs.to_string(), age],
+        labels: map_to_vec(&r.metadata.labels),
+        annotations: map_to_vec(&r.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: None,
+        raw_json: serde_json::to_value(r).unwrap_or_default(),
+    }
+}
+
+fn row_from_event(e: &Event) -> ResourceRow {
+    let ns = e.metadata.namespace.clone().unwrap_or_else(|| "default".into());
+    let reason = e.reason.clone().unwrap_or_else(|| "Event".into());
+    let obj = format!(
+        "{}/{}",
+        e.involved_object.kind.as_deref().unwrap_or("Object"),
+        e.involved_object.name.as_deref().unwrap_or("?")
+    );
+    let ty = e.type_.clone().unwrap_or_else(|| "Normal".into());
+    let count = e.count.unwrap_or(1);
+    let msg = e.message.clone().unwrap_or_default();
+    let ts_dt = e
+        .last_timestamp
+        .as_ref()
+        .map(|t| t.0)
+        .or_else(|| e.metadata.creation_timestamp.as_ref().map(|t| t.0));
+    let (age, ts) = format_age(ts_dt);
+
+    ResourceRow {
+        uid: meta_uid(&e.metadata, "evt"),
+        kind: ResourceKind::Events,
+        name: format!("{reason} · {obj}"),
+        namespace: Some(ns.clone()),
+        status: ty.clone(),
+        subtitle: msg.clone(),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![ns, reason, obj, count.to_string(), ty, age],
+        labels: map_to_vec(&e.metadata.labels),
+        annotations: map_to_vec(&e.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: Some(msg),
+        crd_meta: None,
+        raw_json: serde_json::to_value(e).unwrap_or_default(),
+    }
+}
+
+fn row_from_crd(c: &CustomResourceDefinition) -> ResourceRow {
+    let name = c.metadata.name.clone().unwrap_or_default();
+    let (age, ts) = meta_age(&c.metadata);
+    let group = c.spec.group.clone();
+    let kind = c.spec.names.kind.clone();
+    let plural = c.spec.names.plural.clone();
+    let scope = c.spec.scope.clone();
+    let ver = c
+        .spec
+        .versions
+        .iter()
+        .find(|v| v.storage)
+        .or_else(|| c.spec.versions.first())
+        .map(|v| v.name.clone())
+        .unwrap_or_else(|| "v1".into());
+    let namespaced = scope == "Namespaced";
+
+    ResourceRow {
+        uid: meta_uid(&c.metadata, "crd"),
+        kind: ResourceKind::Crds,
+        name,
+        namespace: None,
+        status: "Established".into(),
+        subtitle: format!("{group}/{ver}"),
+        age: age.clone(),
+        created_ts: ts,
+        cells: vec![group.clone(), kind.clone(), scope, ver.clone(), age],
+        labels: map_to_vec(&c.metadata.labels),
+        annotations: map_to_vec(&c.metadata.annotations),
+        containers: vec![],
+        conditions: vec![],
+        kv_data: vec![],
+        is_secret: false,
+        replicas_desired: None,
+        replicas_ready: None,
+        owner: None,
+        event_message: None,
+        crd_meta: Some(CrdMeta {
+            group,
+            version: ver,
+            plural,
+            kind,
+            namespaced,
+        }),
+        raw_json: serde_json::to_value(c).unwrap_or_default(),
+    }
+}

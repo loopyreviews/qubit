@@ -1,0 +1,12 @@
+[package]
+name = "qubit-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "1:1 Qubit design system website design system and component kit for GPUI."
+
+[dependencies]
+anyhow.workspace = true
+gpui.workspace = true
+unicode-segmentation.workspace = true
