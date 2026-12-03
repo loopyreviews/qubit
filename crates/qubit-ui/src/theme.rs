@@ -24,8 +24,8 @@ use gpui::{App, BoxShadow, Global, Hsla, Pixels, Rgba, WindowAppearance, px};
 /// Suisse Intl — exact primary editorial/UI typeface from Qubit design system.
 pub const FONT_SANS: &str = "Suisse Intl";
 
-/// JetBrains Mono — exact code/terminal typeface from Qubit design system.
-pub const FONT_MONO: &str = "JetBrains Mono";
+/// Menlo — native macOS monospace code/terminal typeface.
+pub const FONT_MONO: &str = "Menlo";
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Mode {

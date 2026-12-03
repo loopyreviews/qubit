@@ -1,4 +1,4 @@
-//! Embedded Suisse Intl, JetBrains Mono fonts, Qubit brand mark, and monochrome SVG icons.
+//! Embedded Suisse Intl fonts, Qubit brand orb, and monochrome SVG icons.
 
 use gpui::{AssetSource, SharedString};
 use std::borrow::Cow;
@@ -125,12 +125,10 @@ impl AssetSource for Assets {
     }
 }
 
-/// Embedded Suisse Intl & JetBrains Mono fonts for GPUI's text system.
+/// Embedded Suisse Intl fonts for GPUI's text system (monospace uses macOS system Menlo).
 pub fn fonts() -> Vec<Cow<'static, [u8]>> {
     vec![
         Cow::Borrowed(include_bytes!("../assets/fonts/SuisseIntl-Regular.ttf").as_slice()),
         Cow::Borrowed(include_bytes!("../assets/fonts/SuisseIntl-Medium.ttf").as_slice()),
-        Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf").as_slice()),
-        Cow::Borrowed(include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf").as_slice()),
     ]
 }

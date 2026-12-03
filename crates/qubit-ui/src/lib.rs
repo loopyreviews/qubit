@@ -16,7 +16,7 @@ pub use theme::{FONT_MONO, FONT_SANS, Mode, QubitTheme, alpha, hex, hexa, mix};
 
 use gpui::App;
 
-/// Register Suisse Intl & JetBrains Mono fonts, keybindings, and initial Qubit theme.
+/// Register embedded Suisse Intl fonts, keybindings, and initial Qubit theme.
 pub fn init(cx: &mut App, mode: Mode) {
     cx.text_system()
         .add_fonts(assets::fonts())
