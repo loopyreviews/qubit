@@ -222,7 +222,7 @@ impl Workspace {
         let palette_input =
             cx.new(|cx| QubitInput::new("Type a cluster, view, pod, or command…", window, cx).bare());
         let log_filter_input =
-            cx.new(|cx| QubitInput::new("Filter log stream…", window, cx).bare().obsidian().mono());
+            cx.new(|cx| QubitInput::new("Filter logs…", window, cx).bare().obsidian());
         let exec_input =
             cx.new(|cx| QubitInput::new("ls -la /app", window, cx).bare().obsidian().mono());
 
