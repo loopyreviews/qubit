@@ -5,8 +5,8 @@
 use crate::snapshot;
 use gpui::{
     App, ClipboardItem, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton,
-    MouseDownEvent, MouseMoveEvent, Render, Subscription, Task, UniformListScrollHandle, Window,
-    actions, div, prelude::*,
+    MouseDownEvent, MouseMoveEvent, Render, ScrollHandle, Subscription, Task,
+    UniformListScrollHandle, Window, actions, div, prelude::*,
 };
 use qubit_kube::{
     ClusterSnapshot, KubeContextInfo, ResourceGroup, ResourceKind, ResourceRow, demo_snapshot,
@@ -176,10 +176,12 @@ pub struct Workspace {
     pub log_search_open: bool,
     pub log_filter_query: String,
     pub log_filter_input: Entity<QubitInput>,
+    pub log_scroll: ScrollHandle,
     log_task: Option<Task<()>>,
 
     // Interactive Pod Exec
     pub exec_input: Entity<QubitInput>,
+    pub exec_scroll: ScrollHandle,
     pub exec_history: Vec<(String, String)>,
     pub exec_running: bool,
 
@@ -339,8 +341,10 @@ impl Workspace {
             log_search_open: false,
             log_filter_query: String::new(),
             log_filter_input,
+            log_scroll: ScrollHandle::new(),
             log_task: None,
             exec_input,
+            exec_scroll: ScrollHandle::new(),
             exec_history: Vec::new(),
             exec_running: false,
             crd_instances: Vec::new(),
@@ -674,10 +678,15 @@ impl Workspace {
         let is_demo = self.is_demo_active();
         let timestamps = self.log_timestamps;
         let previous = self.log_previous;
-        let follow = self.log_follow;
+        // Always stream live logs unless viewing historical previous container logs;
+        // `self.log_follow` controls sticky-to-bottom auto-scroll without restarting the stream.
+        let follow = !previous;
 
         self.log_lines.clear();
         self.log_streaming = true;
+        if self.log_follow {
+            self.log_scroll.scroll_to_bottom();
+        }
         cx.notify();
 
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
@@ -712,10 +721,14 @@ impl Workspace {
                 }
                 if !batch.is_empty() || closed {
                     let ok = this.update(cx, |ws, cx| {
+                        let had_new = !batch.is_empty();
                         ws.log_lines.extend(batch);
                         if ws.log_lines.len() > 4000 {
                             let drain = ws.log_lines.len() - 4000;
                             ws.log_lines.drain(0..drain);
+                        }
+                        if had_new && ws.log_follow {
+                            ws.log_scroll.scroll_to_bottom();
                         }
                         if closed {
                             ws.log_streaming = false;
@@ -767,6 +780,7 @@ impl Workspace {
                         Err(e) => format!("exec error: {e:#}"),
                     };
                     ws.exec_history.push((command, output));
+                    ws.exec_scroll.scroll_to_bottom();
                     cx.notify();
                 });
             }

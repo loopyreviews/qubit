@@ -4,7 +4,10 @@
 //! - Deep Obsidian Code/Logs/Exec panels (`#111310`) with Qubit exact `--code-*` syntax colors
 
 use crate::workspace::{ActivePopover, InspectorTab, Workspace};
-use gpui::{ClipboardItem, Context, Focusable, FontWeight, SharedString, Window, div, prelude::*};
+use gpui::{
+    ClipboardItem, Context, Focusable, FontWeight, ScrollWheelEvent, SharedString, Window, div,
+    prelude::*,
+};
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
     FONT_MONO, FONT_SANS, QubitTheme, Transition, alpha, cli_command_highlights,
@@ -1146,7 +1149,7 @@ impl Workspace {
                                         )
                                     }),
                             )
-                            // Follow toggle icon
+                            // Sticky-to-bottom follow toggle icon (does NOT restart the stream!)
                             .child(
                                 obsidian_bar_icon_btn(
                                     "log-follow",
@@ -1156,7 +1159,10 @@ impl Workspace {
                                 )
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.log_follow = !this.log_follow;
-                                    this.start_log_stream(cx);
+                                    if this.log_follow {
+                                        this.log_scroll.scroll_to_bottom();
+                                    }
+                                    cx.notify();
                                 })),
                             )
                             // Timestamps toggle icon
@@ -1201,46 +1207,108 @@ impl Workspace {
                             ),
                     ),
             )
-            // Drag-selectable syntax-highlighted log stream
-            .child(
+            // Drag-selectable syntax-highlighted log stream with sticky-to-bottom tracking
+            .child({
+                if self.log_follow && !filtered_logs.is_empty() {
+                    self.log_scroll.scroll_to_bottom();
+                }
+                let max_h = f32::from(self.log_scroll.max_offset().height);
+                let off_y = f32::from(self.log_scroll.offset().y);
+                let show_jump_bottom =
+                    !self.log_follow && !filtered_logs.is_empty() && max_h > 40.0 && (-off_y) + 32.0 < max_h;
+
                 div()
-                    .id("logs-scroll")
+                    .relative()
                     .flex_1()
-                    .overflow_y_scroll()
-                    .p(px(12.0))
-                    .font_family(FONT_MONO)
-                    .text_size(px(11.5))
-                    .line_height(px(18.0))
-                    .text_color(t.obsidian_ink)
-                    .child(if filtered_logs.is_empty() {
+                    .min_h_0()
+                    .child(
                         div()
-                            .py(px(24.0))
-                            .text_color(t.obsidian_muted)
-                            .child(if self.log_streaming {
-                                "Streaming logs from container…"
+                            .id("logs-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.log_scroll)
+                            .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| {
+                                let dy = f32::from(ev.delta.pixel_delta(gpui::px(18.0)).y);
+                                if dy > 2.0 && this.log_follow {
+                                    // User scrolled up to read earlier logs -> release sticky follow
+                                    this.log_follow = false;
+                                    cx.notify();
+                                } else if dy < -2.0 && !this.log_follow {
+                                    // Re-engage sticky follow when user reaches bottom
+                                    let max_h = f32::from(this.log_scroll.max_offset().height);
+                                    let next_y = f32::from(this.log_scroll.offset().y) + dy;
+                                    if max_h <= 1.0 || (-next_y) + 28.0 >= max_h {
+                                        this.log_follow = true;
+                                        this.log_scroll.scroll_to_bottom();
+                                        cx.notify();
+                                    }
+                                }
+                            }))
+                            .p(px(12.0))
+                            .font_family(FONT_MONO)
+                            .text_size(px(11.5))
+                            .line_height(px(18.0))
+                            .text_color(t.obsidian_ink)
+                            .child(if filtered_logs.is_empty() {
+                                div()
+                                    .py(px(24.0))
+                                    .text_color(t.obsidian_muted)
+                                    .child(if self.log_streaming {
+                                        "Streaming logs from container…"
+                                    } else {
+                                        "No log lines matching filter."
+                                    })
+                                    .into_any_element()
                             } else {
-                                "No log lines matching filter."
-                            })
-                            .into_any_element()
-                    } else {
-                        let tail: Vec<String> = filtered_logs
-                            .into_iter()
-                            .rev()
-                            .take(800)
-                            .rev()
-                            .collect();
-                        let (log_doc, log_hl) = log_document_highlights(&tail, &t);
-                        div()
-                            .w_full()
-                            .child(selectable_highlighted_text(
-                                format!("logs-doc-{}", row.uid),
-                                log_doc,
-                                log_hl,
-                                obs_sel_bg,
-                            ))
-                            .into_any_element()
-                    }),
-            )
+                                let tail: Vec<String> = filtered_logs
+                                    .into_iter()
+                                    .rev()
+                                    .take(800)
+                                    .rev()
+                                    .collect();
+                                let (log_doc, log_hl) = log_document_highlights(&tail, &t);
+                                div()
+                                    .w_full()
+                                    .child(selectable_highlighted_text(
+                                        format!("logs-doc-{}", row.uid),
+                                        log_doc,
+                                        log_hl,
+                                        obs_sel_bg,
+                                    ))
+                                    .into_any_element()
+                            }),
+                    )
+                    // Floating "Follow bottom" pill when scrolled up
+                    .when(show_jump_bottom, |d| {
+                        d.child(
+                            div()
+                                .id("logs-jump-bottom")
+                                .absolute()
+                                .bottom(px(12.0))
+                                .right(px(12.0))
+                                .h(px(28.0))
+                                .px(px(10.0))
+                                .rounded(px(999.0))
+                                .bg(t.obsidian_ink)
+                                .text_color(t.obsidian)
+                                .flex()
+                                .items_center()
+                                .gap(px(5.0))
+                                .font_family(FONT_SANS)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_size(px(11.5))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(alpha(t.obsidian_ink, 0.88)))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.log_follow = true;
+                                    this.log_scroll.scroll_to_bottom();
+                                    cx.notify();
+                                }))
+                                .child(qubit_icon("arrow-down", 12.0, t.obsidian))
+                                .child("Latest"),
+                        )
+                    })
+            })
     }
 
     fn render_inspector_exec(
@@ -1274,6 +1342,7 @@ impl Workspace {
                     .id("exec-scroll")
                     .flex_1()
                     .overflow_y_scroll()
+                    .track_scroll(&self.exec_scroll)
                     .p(px(12.0))
                     .font_family(FONT_MONO)
                     .text_size(px(11.5))
