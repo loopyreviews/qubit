@@ -3,10 +3,10 @@
 //! + Command Palette search trigger + Light/Dark toggle + single Refresh/Syncing spinner icon.
 
 use crate::workspace::{ActivePopover, Workspace};
-use gpui::{Context, FontWeight, SharedString, Transformation, Window, div, prelude::*, px, radians};
+use gpui::{Context, FontWeight, SharedString, Transformation, Window, div, prelude::*, radians};
 use qubit_ui::{
     FONT_SANS, Mode, QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button,
-    qubit_kbd, qubit_orb, qubit_spinner, tween, tween_from,
+    qubit_kbd, qubit_orb, qubit_spinner, spx as px, tween, tween_from,
 };
 
 impl Workspace {
@@ -38,7 +38,7 @@ impl Workspace {
             .justify_between()
             .w_full()
             .h(px(46.0))
-            .pl(px(78.0)) // macOS transparent titlebar traffic lights clearance
+            .pl(gpui::px(78.0)) // macOS transparent titlebar traffic lights clearance (fixed physical px)
             .pr(px(12.0))
             .bg(t.page)
             .gap(px(10.0))

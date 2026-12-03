@@ -19,7 +19,7 @@
 //!   --color-muted:  #8a9186
 //!   --color-rule:   #ececea24
 
-use gpui::{App, BoxShadow, Global, Hsla, Pixels, Rgba, WindowAppearance, px};
+use gpui::{App, BoxShadow, Global, Hsla, Rems, Rgba, WindowAppearance, rems};
 
 /// Suisse Intl — exact primary editorial/UI typeface from Qubit design system.
 pub const FONT_SANS: &str = "Suisse Intl";
@@ -113,10 +113,10 @@ pub struct QubitTheme {
     /// Signature Qubit iridescent gradient stops (periwinkle -> lavender -> pink -> coral -> gold).
     pub spectrum: [Hsla; 5],
 
-    /// Exact website geometry tokens
-    pub pane_radius: Pixels, // 14px
-    pub pane_gap: Pixels,    // 6px
-    pub pane_round: Pixels,  // 8px
+    /// Exact website geometry tokens (zoom-aware Rems)
+    pub pane_radius: Rems, // 14px at 100%
+    pub pane_gap: Rems,    // 6px at 100%
+    pub pane_round: Rems,  // 8px at 100%
 }
 
 impl Global for QubitTheme {}
@@ -195,9 +195,9 @@ impl QubitTheme {
                     operator: hex(0x9a6b77),
                     amber: hex(0xc78816),
                     spectrum,
-                    pane_radius: px(14.0),
-                    pane_gap: px(6.0),
-                    pane_round: px(8.0),
+                    pane_radius: rems(14.0 / 16.0),
+                    pane_gap: rems(6.0 / 16.0),
+                    pane_round: rems(8.0 / 16.0),
                 }
             }
             Mode::Dark => {
@@ -234,9 +234,9 @@ impl QubitTheme {
                     operator: hex(0xc0909c),
                     amber: hex(0xf5b841),
                     spectrum,
-                    pane_radius: px(14.0),
-                    pane_gap: px(6.0),
-                    pane_round: px(8.0),
+                    pane_radius: rems(14.0 / 16.0),
+                    pane_gap: rems(6.0 / 16.0),
+                    pane_round: rems(8.0 / 16.0),
                 }
             }
         }
@@ -312,8 +312,8 @@ mod tests {
         assert_eq!(to_hex(dark.ok), "#3dd68c");
         assert_eq!(to_hex(light.code_fn()), "#ff8b5d");
         assert_eq!(to_hex(light.code_prop()), "#8f9fff");
-        assert_eq!(light.pane_radius, px(14.0));
-        assert_eq!(light.pane_gap, px(6.0));
-        assert_eq!(light.pane_round, px(8.0));
+        assert_eq!(light.pane_radius, rems(14.0 / 16.0));
+        assert_eq!(light.pane_gap, rems(6.0 / 16.0));
+        assert_eq!(light.pane_round, rems(8.0 / 16.0));
     }
 }

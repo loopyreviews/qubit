@@ -3,10 +3,10 @@
 //! - Crisp flat active pill rows + live resource counts
 
 use crate::workspace::Workspace;
-use gpui::{Context, FontWeight, Transformation, Window, div, prelude::*, px, radians};
+use gpui::{Context, FontWeight, Transformation, Window, div, prelude::*, radians};
 use qubit_kube::{ResourceGroup, ResourceKind};
 use qubit_ui::{
-    FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_pane, tween, tween_from,
+    FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_pane, spx as px, tween, tween_from,
 };
 
 impl Workspace {
@@ -69,7 +69,7 @@ impl Workspace {
                 .collect();
 
         qubit_pane(&t)
-            .w(px(236.0))
+            .w_full()
             .h_full()
             .flex_shrink_0()
             .flex()

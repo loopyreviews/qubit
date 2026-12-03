@@ -3,13 +3,13 @@
 
 use crate::workspace::{SortColumn, Workspace};
 use gpui::{
-    Context, FontWeight, SharedString, Transformation, Window, div, prelude::*, px, radians,
+    Context, FontWeight, SharedString, Transformation, Window, div, prelude::*, radians,
     uniform_list,
 };
 use qubit_kube::ResourceRow;
 use qubit_ui::{
     Ease, FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_pane, qubit_status_pill,
-    status_color, tween,
+    spx as px, status_color, tween,
 };
 
 impl Workspace {

@@ -1,9 +1,10 @@
 //! Qubit flat borderless bento components for GPUI.
 
+use crate::spx as px;
 use crate::theme::{FONT_MONO, FONT_SANS, QubitTheme, alpha};
 use gpui::{
-    App, Div, ElementId, FontWeight, Hsla, Pixels, SharedString, Styled, Transformation, Window,
-    div, img, prelude::*, px, radians, svg,
+    App, Div, ElementId, FontWeight, Hsla, Rems, SharedString, Styled, Transformation, Window, div,
+    img, prelude::*, radians, svg,
 };
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -397,6 +398,6 @@ pub fn qubit_segment_tab(
         .child(label.into())
 }
 
-pub fn qubit_spacer(w: Pixels) -> Div {
+pub fn qubit_spacer(w: Rems) -> Div {
     div().w(w).flex_shrink_0()
 }

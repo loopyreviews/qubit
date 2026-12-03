@@ -23,7 +23,14 @@ pub use syntax::{
 };
 pub use theme::{FONT_MONO, FONT_SANS, Mode, QubitTheme, alpha, hex, hexa, mix};
 
-use gpui::App;
+use gpui::{App, Rems, rems};
+
+/// Zoom-aware logical pixel: converts `v` px at 100% zoom into `Rems` so `window.set_rem_size`
+/// scales fonts, icons, pills, spacing, tables, and sliding indicators proportionally.
+#[inline]
+pub fn spx(v: f32) -> Rems {
+    rems(v / 16.0)
+}
 
 /// Register embedded Suisse Intl fonts, keybindings, and initial Qubit theme.
 pub fn init(cx: &mut App, mode: Mode) {

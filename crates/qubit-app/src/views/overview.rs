@@ -4,12 +4,12 @@
 //! - Split bottom bento row: Workload Health Breakdown + Obsidian `.scripting-card` Live Events & CLI
 
 use crate::workspace::Workspace;
-use gpui::{Context, FontWeight, SharedString, Window, div, prelude::*, px};
+use gpui::{Context, FontWeight, SharedString, Window, div, prelude::*};
 use qubit_kube::ResourceKind;
 use qubit_ui::{
     FONT_MONO, FONT_SANS, QubitTheme, alpha, qubit_card, qubit_icon, qubit_meter_bar,
     qubit_obsidian_pane, qubit_orb, qubit_pane, qubit_pill_primary, qubit_pill_secondary,
-    qubit_spinner, qubit_status_pill, selectable_text, status_color,
+    qubit_spinner, qubit_status_pill, selectable_text, spx as px, status_color,
 };
 
 impl Workspace {

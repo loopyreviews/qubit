@@ -4,14 +4,14 @@
 //! - Deep Obsidian Code/Logs/Exec panels (`#111310`) with Qubit exact `--code-*` syntax colors
 
 use crate::workspace::{ActivePopover, InspectorTab, Workspace};
-use gpui::{ClipboardItem, Context, Focusable, FontWeight, SharedString, Window, div, prelude::*, px};
+use gpui::{ClipboardItem, Context, Focusable, FontWeight, SharedString, Window, div, prelude::*};
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
     FONT_MONO, FONT_SANS, QubitTheme, Transition, alpha, cli_command_highlights,
     log_document_highlights, qubit_card, qubit_code_block, qubit_icon, qubit_icon_button,
     qubit_obsidian_pane, qubit_obsidian_pill, qubit_pane, qubit_pill_secondary, qubit_status_pill,
-    qubit_tag_pill, selectable_highlighted_text, selectable_text, status_color, tween, tween_from,
-    yaml_document_highlights,
+    qubit_tag_pill, selectable_highlighted_text, selectable_text, spx as px, status_color, tween,
+    tween_from, yaml_document_highlights,
 };
 
 impl Workspace {
@@ -67,7 +67,7 @@ impl Workspace {
         );
 
         qubit_pane(&t)
-            .w(px(520.0))
+            .w_full()
             .h_full()
             .flex_shrink_0()
             .flex()

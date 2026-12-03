@@ -2,8 +2,8 @@
 //! loaded Kubernetes resources, and IDE actions (Light/Dark theme, Refresh, Live Watch).
 
 use crate::workspace::{PaletteItem, Workspace};
-use gpui::{Context, FontWeight, Window, div, prelude::*, px};
-use qubit_ui::{QubitTheme, Transition, alpha, qubit_icon, qubit_kbd, tween, tween_from};
+use gpui::{Context, FontWeight, Window, div, prelude::*};
+use qubit_ui::{QubitTheme, Transition, alpha, qubit_icon, qubit_kbd, spx as px, tween, tween_from};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 

@@ -4,8 +4,9 @@
 
 use crate::snapshot;
 use gpui::{
-    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, KeyBinding, Render, Subscription,
-    Task, UniformListScrollHandle, Window, actions, div, prelude::*, px,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton,
+    MouseDownEvent, MouseMoveEvent, Render, Subscription, Task, UniformListScrollHandle, Window,
+    actions, div, prelude::*,
 };
 use qubit_kube::{
     ClusterSnapshot, KubeContextInfo, ResourceGroup, ResourceKind, ResourceRow, demo_snapshot,
@@ -13,8 +14,8 @@ use qubit_kube::{
 };
 use qubit_ui::{
     InputChanged, InputEscaped, InputSubmitted, QubitInput, QubitTheme, Transition,
-    active_selected_text, clear_active_selection, qubit_root, select_all_active_text, tween,
-    tween_from,
+    active_selected_text, alpha, clear_active_selection, qubit_root, select_all_active_text,
+    spx as px, tween, tween_from,
 };
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -42,6 +43,9 @@ actions!(
         JumpEvents,
         CopySelection,
         SelectAllText,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset,
     ]
 );
 
@@ -49,6 +53,10 @@ pub fn bind_keys(cx: &mut App) {
     let ctx = Some("QubitWorkspace");
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-=", ZoomIn, None),
+        KeyBinding::new("cmd-+", ZoomIn, None),
+        KeyBinding::new("cmd--", ZoomOut, None),
+        KeyBinding::new("cmd-0", ZoomReset, None),
         KeyBinding::new("cmd-k", OpenPalette, ctx),
         KeyBinding::new("cmd-b", ToggleSidebar, ctx),
         KeyBinding::new("cmd-r", RefreshCluster, ctx),
@@ -79,6 +87,12 @@ pub fn tokio_rt() -> &'static tokio::runtime::Runtime {
             .build()
             .expect("tokio runtime")
     })
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum PaneDivider {
+    Sidebar,
+    Inspector,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -130,6 +144,12 @@ pub struct Workspace {
 
     // Navigation & Filtering
     pub sidebar_open: bool,
+    pub sidebar_width: f32,
+    pub inspector_width: f32,
+    pub dragging_divider: Option<PaneDivider>,
+    pub drag_start_x: f32,
+    pub drag_start_width: f32,
+    pub zoom: f32,
     pub collapsed_groups: HashSet<ResourceGroup>,
     pub active_kind: ResourceKind,
     pub selected_namespace: Option<String>,
@@ -291,6 +311,12 @@ impl Workspace {
             toast: None,
             live_watch: true,
             sidebar_open: true,
+            sidebar_width: 236.0,
+            inspector_width: 520.0,
+            dragging_divider: None,
+            drag_start_x: 0.0,
+            drag_start_width: 0.0,
+            zoom: 1.0,
             collapsed_groups: HashSet::new(),
             active_kind,
             selected_namespace: None,
@@ -1046,6 +1072,26 @@ impl Workspace {
         }
     }
 
+    fn on_zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
+        self.zoom = ((self.zoom + 0.1) * 10.0).round() / 10.0;
+        self.zoom = self.zoom.clamp(0.7, 1.6);
+        self.toast = Some(format!("Zoom {}%", (self.zoom * 100.0).round() as i32));
+        cx.notify();
+    }
+
+    fn on_zoom_out(&mut self, _: &ZoomOut, _: &mut Window, cx: &mut Context<Self>) {
+        self.zoom = ((self.zoom - 0.1) * 10.0).round() / 10.0;
+        self.zoom = self.zoom.clamp(0.7, 1.6);
+        self.toast = Some(format!("Zoom {}%", (self.zoom * 100.0).round() as i32));
+        cx.notify();
+    }
+
+    fn on_zoom_reset(&mut self, _: &ZoomReset, _: &mut Window, cx: &mut Context<Self>) {
+        self.zoom = 1.0;
+        self.toast = Some("Zoom 100%".into());
+        cx.notify();
+    }
+
     fn on_escape(&mut self, _: &EscapeAll, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette_open {
             self.palette_open = false;
@@ -1125,6 +1171,9 @@ impl Focusable for Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let anim_zoom = tween("app-zoom", self.zoom, Transition::MICRO, window);
+        window.set_rem_size(gpui::px(16.0 * anim_zoom));
+
         let t = QubitTheme::of(cx);
         let selected_row = self.selected_resource().cloned();
         let sidebar_p = tween(
@@ -1151,6 +1200,9 @@ impl Render for Workspace {
             Transition::MICRO,
             window,
         );
+        let dragging = self.dragging_divider;
+        let sidebar_w = self.sidebar_width;
+        let inspector_w = self.inspector_width;
 
         qubit_root(cx)
             .relative()
@@ -1158,6 +1210,39 @@ impl Render for Workspace {
             .flex_col()
             .key_context("QubitWorkspace")
             .track_focus(&self.focus_handle)
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                let Some(div) = this.dragging_divider else {
+                    return;
+                };
+                let dx = (f32::from(ev.position.x) - this.drag_start_x) / this.zoom;
+                match div {
+                    PaneDivider::Sidebar => {
+                        this.sidebar_width = (this.drag_start_width + dx).clamp(170.0, 420.0);
+                    }
+                    PaneDivider::Inspector => {
+                        this.inspector_width = (this.drag_start_width - dx).clamp(320.0, 900.0);
+                    }
+                }
+                cx.notify();
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.dragging_divider.is_some() {
+                        this.dragging_divider = None;
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.dragging_divider.is_some() {
+                        this.dragging_divider = None;
+                        cx.notify();
+                    }
+                }),
+            )
             .on_action(cx.listener(Self::on_open_palette))
             .on_action(cx.listener(Self::on_toggle_sidebar))
             .on_action(cx.listener(Self::on_refresh))
@@ -1165,6 +1250,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_focus_filter))
             .on_action(cx.listener(Self::on_copy_selection))
             .on_action(cx.listener(Self::on_select_all_text))
+            .on_action(cx.listener(Self::on_zoom_in))
+            .on_action(cx.listener(Self::on_zoom_out))
+            .on_action(cx.listener(Self::on_zoom_reset))
             .on_action(cx.listener(Self::on_escape))
             .on_action(cx.listener(Self::on_nav_up))
             .on_action(cx.listener(Self::on_nav_down))
@@ -1189,7 +1277,7 @@ impl Render for Workspace {
             }))
             // Floating Top Header
             .child(self.render_topbar(window, cx))
-            // Main Bento Grid Body (`6px` gutter framing `14px`-rounded panes)
+            // Main Bento Grid Body (resizable panes framed by draggable gutter handles)
             .child(
                 div()
                     .flex_1()
@@ -1197,17 +1285,57 @@ impl Render for Workspace {
                     .px(t.pane_gap)
                     .pb(t.pane_gap)
                     .flex()
-                    // Smoothly animated Left Bento Sidebar Rail
+                    // Smoothly animated & drag-resizable Left Bento Sidebar Rail
                     .when(sidebar_p > 0.005, |d| {
+                        let is_active = dragging == Some(PaneDivider::Sidebar);
+                        let handle_col = if is_active { t.violet } else { t.rule_strong };
                         d.child(
                             div()
-                                .w(px(236.0 * sidebar_p))
-                                .mr(px(f32::from(t.pane_gap) * sidebar_p))
+                                .w(px(sidebar_w * sidebar_p))
                                 .h_full()
                                 .flex_shrink_0()
                                 .overflow_hidden()
                                 .opacity(sidebar_p.powf(0.75))
                                 .child(self.render_sidebar(window, cx)),
+                        )
+                        .child(
+                            div()
+                                .id("resize-sidebar-handle")
+                                .w(px(8.0 * sidebar_p))
+                                .h_full()
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_col_resize()
+                                .group("sb-resizer")
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                                        if ev.click_count >= 2 {
+                                            this.sidebar_width = 236.0;
+                                            this.dragging_divider = None;
+                                        } else {
+                                            this.dragging_divider = Some(PaneDivider::Sidebar);
+                                            this.drag_start_x = f32::from(ev.position.x);
+                                            this.drag_start_width = this.sidebar_width;
+                                        }
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    }),
+                                )
+                                .child(
+                                    div()
+                                        .w(px(2.5))
+                                        .h(px(44.0))
+                                        .rounded(px(999.0))
+                                        .bg(if is_active {
+                                            handle_col
+                                        } else {
+                                            alpha(t.ink, 0.0)
+                                        })
+                                        .group_hover("sb-resizer", move |s| s.bg(handle_col)),
+                                ),
                         )
                     })
                     // Center Bento Main Canvas (Overview OR Virtualized Resource Table)
@@ -1223,12 +1351,52 @@ impl Render for Workspace {
                                 self.render_resource_table(window, cx).into_any_element()
                             }),
                     )
-                    // Smoothly animated Right Bento Inspector Pane
+                    // Smoothly animated & drag-resizable Right Bento Inspector Pane
                     .when_some(selected_row.as_ref(), |d, row| {
+                        let is_active = dragging == Some(PaneDivider::Inspector);
+                        let handle_col = if is_active { t.violet } else { t.rule_strong };
                         d.child(
                             div()
-                                .w(px(520.0 * inspector_p))
-                                .ml(px(f32::from(t.pane_gap) * inspector_p))
+                                .id("resize-inspector-handle")
+                                .w(px(8.0 * inspector_p))
+                                .h_full()
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_col_resize()
+                                .group("insp-resizer")
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                                        if ev.click_count >= 2 {
+                                            this.inspector_width = 520.0;
+                                            this.dragging_divider = None;
+                                        } else {
+                                            this.dragging_divider = Some(PaneDivider::Inspector);
+                                            this.drag_start_x = f32::from(ev.position.x);
+                                            this.drag_start_width = this.inspector_width;
+                                        }
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    }),
+                                )
+                                .child(
+                                    div()
+                                        .w(px(2.5))
+                                        .h(px(44.0))
+                                        .rounded(px(999.0))
+                                        .bg(if is_active {
+                                            handle_col
+                                        } else {
+                                            alpha(t.ink, 0.0)
+                                        })
+                                        .group_hover("insp-resizer", move |s| s.bg(handle_col)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .w(px(inspector_w * inspector_p))
                                 .h_full()
                                 .flex_shrink_0()
                                 .overflow_hidden()
