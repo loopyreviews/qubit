@@ -1,6 +1,7 @@
 //! Qubit UI — 1:1 Qubit design system website design system for GPUI.
 
 pub mod assets;
+pub mod charts;
 pub mod components;
 pub mod input;
 pub mod motion;
@@ -9,6 +10,7 @@ pub mod syntax;
 pub mod theme;
 
 pub use assets::Assets;
+pub use charts::{ChartSeries, grafana_area_chart, grafana_radial_gauge, grafana_sparkline};
 pub use components::*;
 pub use input::{InputChanged, InputEscaped, InputSubmitted, QubitInput};
 pub use motion::{Ease, Transition, lerp, tween, tween_from};

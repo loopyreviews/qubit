@@ -8,8 +8,8 @@ use gpui::{
     radians,
 };
 use qubit_ui::{
-    FONT_BRAND, FONT_SANS, Mode, QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button,
-    qubit_kbd, qubit_orb, qubit_spinner, spx as px, tween, tween_from,
+    FONT_BRAND, Mode, QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button, qubit_kbd,
+    qubit_spinner, spx as px, tween, tween_from,
 };
 
 impl Workspace {
@@ -60,19 +60,17 @@ impl Workspace {
                             }),
                         ),
                     )
-                    // Qubit 3D Orb Brand Lockup
+                    // Qubit Script Brand Wordmark
                     .child(
                         div()
                             .id("brand-home")
                             .flex()
                             .items_center()
-                            .gap(px(7.0))
                             .px(px(4.0))
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.select_kind(qubit_kube::ResourceKind::Overview, cx);
                             }))
-                            .child(qubit_orb(22.0))
                             .child(
                                 div()
                                     .font_family(FONT_BRAND)

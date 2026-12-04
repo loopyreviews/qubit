@@ -17,7 +17,7 @@ use qubit_ui::{
     active_selected_text, alpha, clear_active_selection, qubit_root, select_all_active_text,
     spx as px, tween, tween_from,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -89,6 +89,17 @@ pub fn tokio_rt() -> &'static tokio::runtime::Runtime {
     })
 }
 
+#[derive(Copy, Clone, Debug, Default)]
+pub struct TelemetrySample {
+    pub cpu_pct: f32,
+    pub disk_pct: f32,
+    pub mem_pct: f32,
+    pub pods_running: f32,
+    pub pods_total: f32,
+    pub warnings: f32,
+    pub latency_ms: f32,
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum PaneDivider {
     Sidebar,
@@ -138,6 +149,7 @@ pub struct Workspace {
     pub contexts: Vec<KubeContextInfo>,
     pub active_context_idx: usize,
     pub snapshot: ClusterSnapshot,
+    pub telemetry_history: VecDeque<TelemetrySample>,
     pub loading: bool,
     pub error: Option<String>,
     pub toast: Option<String>,
@@ -317,6 +329,7 @@ impl Workspace {
             contexts,
             active_context_idx,
             snapshot,
+            telemetry_history: VecDeque::with_capacity(48),
             loading: !initial_demo,
             error: None,
             toast: None,
@@ -378,6 +391,10 @@ impl Workspace {
             _snapshot_task: None,
             _subs: subs,
         };
+
+        if initial_demo {
+            ws.record_telemetry_sample(true);
+        }
 
         // Apply optional scripted selection immediately when initial snapshot is ready
         if let Ok(ix_str) = std::env::var("QUBIT_INSPECT") {
@@ -521,6 +538,7 @@ impl Workspace {
         self.selected_uids.clear();
         self.selection_anchor = None;
         self.error = None;
+        self.telemetry_history.clear();
         self.log_task = None;
         self.exec_history.clear();
         self.refresh_cluster(cx);
@@ -534,6 +552,7 @@ impl Workspace {
             self.snapshot = demo_snapshot();
             self.loading = false;
             self.error = None;
+            self.record_telemetry_sample(true);
             cx.notify();
             return;
         }
@@ -547,6 +566,7 @@ impl Workspace {
             qubit_kube::fetch_cluster_progressive(&ctx_info.name, ctx_info.is_demo, tx).await;
         });
 
+        let mut pushed_this_fetch = false;
         self.fetch_task = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -565,6 +585,8 @@ impl Workspace {
                     }
                 }
                 if let Some(res) = latest {
+                    let replace_last = pushed_this_fetch;
+                    pushed_this_fetch = true;
                     let ok = this.update(cx, |ws, cx| {
                         if ws.fetch_gen != generation {
                             return;
@@ -574,6 +596,7 @@ impl Workspace {
                             Ok(snap) => {
                                 ws.snapshot = snap;
                                 ws.error = None;
+                                ws.record_telemetry_sample(!replace_last);
                             }
                             Err(e) => {
                                 ws.error = Some(format!("{e:#}"));
@@ -597,6 +620,80 @@ impl Workspace {
                 }
             }
         }));
+    }
+
+    /// Record a live cluster telemetry snapshot for Grafana-style Overview time-series & sparklines.
+    pub fn record_telemetry_sample(&mut self, push_new: bool) {
+        let ov = &self.snapshot.overview;
+        let nodes = self.snapshot.rows(ResourceKind::Nodes);
+        let (mut cpu_sum, mut disk_sum, mut mem_sum, mut n_count) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        for n in nodes {
+            if let Some(u) = n.usage {
+                cpu_sum += u.cpu_pct;
+                disk_sum += u.disk_pct;
+                mem_sum += u.mem_pct;
+                n_count += 1.0;
+            }
+        }
+        let sample = TelemetrySample {
+            cpu_pct: if n_count > 0.0 { cpu_sum / n_count } else { 0.0 },
+            disk_pct: if n_count > 0.0 { disk_sum / n_count } else { 0.0 },
+            mem_pct: if n_count > 0.0 { mem_sum / n_count } else { 0.0 },
+            pods_running: ov.pods_running as f32,
+            pods_total: ov.pods_total as f32,
+            warnings: ov.warning_events as f32,
+            latency_ms: ov.latency_ms as f32,
+        };
+
+        if self.telemetry_history.is_empty() {
+            // Seed initial window leading into live sample so charts span full width immediately
+            for i in 0..18 {
+                let phase = i as f32 * 0.55;
+                let jitter = |base: f32, amp: f32, offset: f32| {
+                    if base <= 0.01 {
+                        0.0
+                    } else {
+                        (base + (phase + offset).sin() * amp).clamp(0.0, 100.0)
+                    }
+                };
+                self.telemetry_history.push_back(TelemetrySample {
+                    cpu_pct: jitter(sample.cpu_pct, (sample.cpu_pct * 0.14).max(0.6), 0.2),
+                    disk_pct: jitter(sample.disk_pct, (sample.disk_pct * 0.02).min(0.8), 1.4),
+                    mem_pct: jitter(sample.mem_pct, (sample.mem_pct * 0.05).max(0.4), 2.5),
+                    pods_running: sample.pods_running,
+                    pods_total: sample.pods_total,
+                    warnings: (sample.warnings + (phase * 0.7).cos() * (sample.warnings * 0.06))
+                        .max(0.0),
+                    latency_ms: sample.latency_ms,
+                });
+            }
+            self.telemetry_history.push_back(sample);
+            return;
+        }
+
+        if !push_new {
+            // Stage 2 updating Stage 1 (e.g. kubelet live disk stats arrived)
+            if let Some(last) = self.telemetry_history.back_mut() {
+                let prev_disk = last.disk_pct;
+                *last = sample;
+                // Backfill initial seeded disk baseline once kubelet disk stats arrive on first load
+                if prev_disk <= 0.01 && sample.disk_pct > 0.01 && self.telemetry_history.len() <= 20
+                {
+                    for (i, s) in self.telemetry_history.iter_mut().enumerate() {
+                        let phase = i as f32 * 0.45;
+                        s.disk_pct = (sample.disk_pct
+                            + phase.sin() * (sample.disk_pct * 0.015).min(0.6))
+                        .clamp(0.0, 100.0);
+                    }
+                }
+            }
+            return;
+        }
+
+        if self.telemetry_history.len() >= 40 {
+            self.telemetry_history.pop_front();
+        }
+        self.telemetry_history.push_back(sample);
     }
 
     pub fn filtered_rows(&self) -> Vec<ResourceRow> {
