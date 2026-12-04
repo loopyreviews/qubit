@@ -38,8 +38,7 @@ pub fn client_ip(parts: &Parts, trust_proxy: bool) -> Option<String> {
             .filter_map(|v| v.to_str().ok())
             .flat_map(|v| v.split(','))
             .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .last()
+            .rfind(|v| !v.is_empty())
     {
         return Some(last.to_string());
     }

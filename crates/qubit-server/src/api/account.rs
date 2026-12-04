@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use qubit_vault::crypto::{self, totp};
 use qubit_vault::proto::{
-    KdfParams, LoginRequest, Ok as OkBody, PreloginRequest, PreloginResponse, RecoverFinishRequest,
+    KdfParams, LoginRequest, OkResponse as OkBody, PreloginRequest, PreloginResponse, RecoverFinishRequest,
     RecoverStartRequest, RecoverStartResponse, RegisterRequest, ServerInfo, SessionResponse,
     TotpBeginResponse, TotpConfirmRequest, b64e, codes, normalize_email,
 };

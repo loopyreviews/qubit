@@ -54,7 +54,7 @@ x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"], option
 ed25519-dalek = { version = "3", features = ["zeroize"], optional = true }
 ml-kem = { version = "0.3", features = ["zeroize"], optional = true }
 ml-dsa = { version = "0.1", features = ["zeroize"], optional = true }
-zeroize = { version = "1.8", features = ["derive"], optional = true }
+zeroize = { version = "1.8", features = ["derive", "serde"], optional = true }
 rand = { version = "0.10", optional = true }
 data-encoding = { version = "2", optional = true }
 subtle = { version = "2.6", optional = true }

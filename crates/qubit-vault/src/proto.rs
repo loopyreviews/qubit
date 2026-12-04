@@ -460,7 +460,7 @@ pub struct CertificateRequest {
 
 /// Generic `{ "ok": true }` response.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Ok {
+pub struct OkResponse {
     pub ok: bool,
 }
 

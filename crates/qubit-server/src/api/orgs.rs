@@ -9,7 +9,7 @@ use axum::response::Html;
 use qubit_model::{AccessPolicy, AuditEvent, Invite, Member, MemberStatus, Org, Role, VaultInfo};
 use qubit_vault::proto::{
     AcceptInviteRequest, AuditPage, ConfirmMemberRequest, CreateOrgRequest, CreateVaultRequest,
-    IdResponse, InviteRequest, InviteResponse, MemberWithKeys, Ok as OkBody, PublicKeys,
+    IdResponse, InviteRequest, InviteResponse, MemberWithKeys, OkResponse as OkBody, PublicKeys,
     RemoveMemberRequest, SavePolicyRequest, SetRoleRequest, codes, normalize_email,
 };
 use serde::Deserialize;
