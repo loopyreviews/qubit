@@ -18,7 +18,7 @@ impl Workspace {
         let t = QubitTheme::of(cx);
         // Pure fade-in from final position (no top-down drop)
         let p = tween_from("palette-in", 0.0, 1.0, Transition::OVERLAY, window);
-        let items = self.palette_matches();
+        let items = self.palette_matches(cx);
         let shown_count = items.len().min(36);
         let selected_idx = self.palette_idx.min(shown_count.saturating_sub(1));
 
@@ -253,6 +253,8 @@ impl PaletteItem {
             PaletteItem::RefreshCluster => 5u8.hash(&mut h),
             PaletteItem::ToggleSidebar => 6u8.hash(&mut h),
             PaletteItem::ToggleLiveWatch => 7u8.hash(&mut h),
+            PaletteItem::SwitchMode(on) => (8u8, *on).hash(&mut h),
+            PaletteItem::Ssh(item) => item.stable_key(&mut h),
         }
         h.finish()
     }
@@ -315,6 +317,13 @@ impl PaletteItem {
                 "Poll cluster every 6 seconds".into(),
                 "ACTION",
             ),
+            PaletteItem::SwitchMode(on) => (
+                if *on { "terminal" } else { "box" },
+                if *on { "Switch to SSH".into() } else { "Switch to Kubernetes".into() },
+                "⌘⇧M".into(),
+                "MODE",
+            ),
+            PaletteItem::Ssh(item) => item.display(),
         }
     }
 }

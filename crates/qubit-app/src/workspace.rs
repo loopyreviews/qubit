@@ -21,6 +21,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+use crate::ssh::palette::SshPaletteItem;
+use crate::ssh::{SshToast, SshWorkspace};
 
 actions!(
     qubit_workspace,
@@ -46,6 +48,22 @@ actions!(
         ZoomIn,
         ZoomOut,
         ZoomReset,
+        ToggleMode,
+        SshNewConnection,
+        SshCloseTab,
+        SshNextTab,
+        SshPrevTab,
+        SshNewHost,
+        SshLock,
+        SshTab1,
+        SshTab2,
+        SshTab3,
+        SshTab4,
+        SshTab5,
+        SshTab6,
+        SshTab7,
+        SshTab8,
+        SshTab9,
     ]
 );
 
@@ -75,6 +93,28 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-4", JumpNodes, ctx),
         KeyBinding::new("cmd-5", JumpServices, ctx),
         KeyBinding::new("cmd-6", JumpEvents, ctx),
+        KeyBinding::new("cmd-shift-m", ToggleMode, ctx),
+    ]);
+    // SSH mode: registered after the Kubernetes keys so they win at the same context depth.
+    let ssh = Some("QubitWorkspace && ssh_mode");
+    cx.bind_keys([
+        KeyBinding::new("cmd-t", SshNewConnection, ssh),
+        KeyBinding::new("cmd-w", SshCloseTab, ssh),
+        KeyBinding::new("cmd-shift-]", SshNextTab, ssh),
+        KeyBinding::new("cmd-}", SshNextTab, ssh),
+        KeyBinding::new("cmd-shift-[", SshPrevTab, ssh),
+        KeyBinding::new("cmd-{", SshPrevTab, ssh),
+        KeyBinding::new("cmd-n", SshNewHost, ssh),
+        KeyBinding::new("cmd-l", SshLock, ssh),
+        KeyBinding::new("cmd-1", SshTab1, ssh),
+        KeyBinding::new("cmd-2", SshTab2, ssh),
+        KeyBinding::new("cmd-3", SshTab3, ssh),
+        KeyBinding::new("cmd-4", SshTab4, ssh),
+        KeyBinding::new("cmd-5", SshTab5, ssh),
+        KeyBinding::new("cmd-6", SshTab6, ssh),
+        KeyBinding::new("cmd-7", SshTab7, ssh),
+        KeyBinding::new("cmd-8", SshTab8, ssh),
+        KeyBinding::new("cmd-9", SshTab9, ssh),
     ]);
 }
 
@@ -366,6 +406,8 @@ pub enum PaletteItem {
     RefreshCluster,
     ToggleSidebar,
     ToggleLiveWatch,
+    SwitchMode(bool),
+    Ssh(SshPaletteItem),
 }
 
 pub struct Workspace {
@@ -454,6 +496,12 @@ pub struct Workspace {
     pub palette_input: Entity<QubitInput>,
     pub palette_idx: usize,
 
+    // SSH mode
+    pub ssh: Entity<SshWorkspace>,
+    pub ssh_mode: bool,
+    pub mode_gen: usize,
+    toast_gen: u64,
+
     // Background Tasks & Subscriptions
     fetch_gen: u64,
     fetch_task: Option<Task<()>>,
@@ -531,7 +579,7 @@ impl Workspace {
             cx.notify();
         }));
         subs.push(cx.subscribe_in(&palette_input, window, |this, _, _: &InputSubmitted, window, cx| {
-            let items = this.palette_matches();
+            let items = this.palette_matches(cx);
             if let Some(item) = items.get(this.palette_idx).cloned() {
                 this.execute_palette_item(item, window, cx);
             }
@@ -558,6 +606,22 @@ impl Workspace {
                 }
             }
         }));
+
+        // SSH workspace: its own entity; toasts land in the shared toast.
+        let ssh = cx.new(|cx| SshWorkspace::new(window, cx));
+        subs.push(cx.subscribe(&ssh, |this, _, ev: &SshToast, cx| {
+            this.show_toast(ev.0.clone(), cx);
+        }));
+        subs.push(cx.observe(&ssh, |_, _, cx| cx.notify()));
+        subs.push(cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.ssh.update(cx, |s, cx| s.sync_now(false, cx));
+            }
+        }));
+        ssh.update(cx, |s, cx| s.start(window, cx));
+        let ssh_mode = std::env::var("QUBIT_SSH_DEMO").ok().as_deref() == Some("1")
+            || std::env::var("QUBIT_SSH_VIEW").is_ok()
+            || std::env::var("QUBIT_APP_MODE").ok().as_deref() == Some("ssh");
 
         // Start with demo data already populated if demo is chosen so first frame is instantaneous!
         let initial_demo = contexts
@@ -658,6 +722,10 @@ impl Workspace {
             palette_query_gen: 0,
             palette_input,
             palette_idx: 0,
+            ssh,
+            ssh_mode,
+            mode_gen: 0,
+            toast_gen: 0,
             fetch_gen: 0,
             fetch_task: None,
             _watch_task: None,
@@ -716,7 +784,13 @@ impl Workspace {
                         .timer(Duration::from_millis(120))
                         .await;
                     let ready = this
-                        .update(cx, |ws, _| !ws.loading)
+                        .update(cx, |ws, cx| {
+                            if ws.ssh_mode {
+                                ws.ssh.read(cx).settled
+                            } else {
+                                !ws.loading
+                            }
+                        })
                         .unwrap_or(true);
                     if (ready && started.elapsed().as_millis() as u64 >= wait_ms)
                         || started.elapsed().as_secs() >= 9
@@ -1928,9 +2002,18 @@ impl Workspace {
         cx.notify();
     }
 
-    pub fn palette_matches(&self) -> Vec<PaletteItem> {
+    pub fn palette_matches(&self, cx: &App) -> Vec<PaletteItem> {
         let q = self.palette_query.trim().to_ascii_lowercase();
         let mut all = Vec::new();
+
+        if self.ssh_mode {
+            all.push(PaletteItem::SwitchMode(false));
+            all.extend(self.ssh.read(cx).palette_items().into_iter().map(PaletteItem::Ssh));
+            all.push(PaletteItem::ToggleTheme);
+            all.push(PaletteItem::ToggleSidebar);
+            return Self::filter_palette(all, &q);
+        }
+        all.push(PaletteItem::SwitchMode(true));
 
         // Core views
         all.push(PaletteItem::OpenKind(ResourceKind::Overview));
@@ -1985,18 +2068,75 @@ impl Workspace {
             }
         }
 
+        // SSH hosts and actions are reachable from Kubernetes mode too (typing only).
+        if !q.is_empty() {
+            all.extend(self.ssh.read(cx).palette_items().into_iter().map(PaletteItem::Ssh));
+        }
+
+        Self::filter_palette(all, &q)
+    }
+
+    fn filter_palette(all: Vec<PaletteItem>, q: &str) -> Vec<PaletteItem> {
         if q.is_empty() {
             all
         } else {
+            let words: Vec<&str> = q.split_whitespace().collect();
             all.into_iter()
                 .filter(|item| {
                     let (_, title, sub, cat) = item.display();
-                    title.to_ascii_lowercase().contains(&q)
-                        || sub.to_ascii_lowercase().contains(&q)
-                        || cat.to_ascii_lowercase().contains(&q)
+                    let hay = format!("{title} {sub} {cat}").to_ascii_lowercase();
+                    words.iter().all(|w| hay.contains(w))
                 })
                 .collect()
         }
+    }
+
+    pub fn set_ssh_mode(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ssh_mode == on {
+            return;
+        }
+        self.ssh_mode = on;
+        self.mode_gen = self.mode_gen.wrapping_add(1);
+        self.popover = ActivePopover::None;
+        if on {
+            self.ssh.update(cx, |s, cx| {
+                if s.view == crate::ssh::SshView::Terminal {
+                    s.focus_active_terminal(window, cx);
+                }
+            });
+        } else {
+            window.focus(&self.focus_handle);
+        }
+        cx.notify();
+    }
+
+    /// Shared toast, dismissed after a few seconds unless replaced.
+    pub fn show_toast(&mut self, msg: String, cx: &mut Context<Self>) {
+        self.toast = Some(msg);
+        self.toast_gen = self.toast_gen.wrapping_add(1);
+        let g = self.toast_gen;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(5)).await;
+            let _ = this.update(cx, |ws, cx| {
+                if ws.toast_gen == g {
+                    ws.toast = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn ssh_do(&mut self, window: &mut Window, cx: &mut Context<Self>, f: impl FnOnce(&mut SshWorkspace, &mut Window, &mut Context<SshWorkspace>)) {
+        if !self.ssh_mode {
+            return;
+        }
+        self.ssh.update(cx, |s, cx| {
+            if s.is_unlocked() {
+                f(s, window, cx)
+            }
+        });
     }
 
     pub fn execute_palette_item(
@@ -2030,6 +2170,18 @@ impl Workspace {
                 self.live_watch = !self.live_watch;
                 cx.notify();
             }
+            PaletteItem::SwitchMode(on) => {
+                window.focus(&self.focus_handle);
+                self.set_ssh_mode(on, window, cx);
+                return;
+            }
+            PaletteItem::Ssh(item) => {
+                window.focus(&self.focus_handle);
+                self.set_ssh_mode(true, window, cx);
+                self.ssh.update(cx, |s, cx| s.run_palette_item(item, window, cx));
+                cx.notify();
+                return;
+            }
         }
         window.focus(&self.focus_handle);
         cx.notify();
@@ -2047,6 +2199,10 @@ impl Workspace {
     }
 
     fn on_refresh(&mut self, _: &RefreshCluster, _: &mut Window, cx: &mut Context<Self>) {
+        if self.ssh_mode {
+            self.ssh.update(cx, |s, cx| s.sync_now(true, cx));
+            return;
+        }
         self.refresh_cluster(cx);
     }
 
@@ -2056,6 +2212,10 @@ impl Workspace {
     }
 
     fn on_focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ssh_mode {
+            self.ssh_do(window, cx, |s, window, cx| s.focus_filter(window, cx));
+            return;
+        }
         if self.selected_uid.is_some() && self.inspector_tab == InspectorTab::Logs {
             self.log_search_open = true;
             window.focus(&self.log_filter_input.read(cx).focus_handle(cx));
@@ -2104,6 +2264,14 @@ impl Workspace {
     }
 
     fn on_escape(&mut self, _: &EscapeAll, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ssh_mode && !self.palette_open {
+            let handled = self.ssh.update(cx, |s, cx| s.escape(window, cx));
+            if !handled && active_selected_text(cx).is_some() {
+                clear_active_selection(cx);
+            }
+            cx.notify();
+            return;
+        }
         if self.palette_open {
             self.palette_open = false;
         } else if self.popover != ActivePopover::None {
@@ -2130,6 +2298,10 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if self.ssh_mode {
+            self.ssh_do(window, cx, |s, _, cx| s.nav(-1, cx));
+            return;
+        }
         self.ensure_table_cache();
         let vis = &self.table_cache.visible_row_indices;
         if vis.is_empty() {
@@ -2150,9 +2322,13 @@ impl Workspace {
 
     fn on_nav_down(&mut self, _: &NavDown, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette_open {
-            let max = self.palette_matches().len().saturating_sub(1);
+            let max = self.palette_matches(cx).len().saturating_sub(1);
             self.palette_idx = (self.palette_idx + 1).min(max);
             cx.notify();
+            return;
+        }
+        if self.ssh_mode {
+            self.ssh_do(window, cx, |s, _, cx| s.nav(1, cx));
             return;
         }
         self.ensure_table_cache();
@@ -2175,10 +2351,14 @@ impl Workspace {
 
     fn on_nav_confirm(&mut self, _: &NavConfirm, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette_open {
-            let items = self.palette_matches();
+            let items = self.palette_matches(cx);
             if let Some(item) = items.get(self.palette_idx).cloned() {
                 self.execute_palette_item(item, window, cx);
             }
+            return;
+        }
+        if self.ssh_mode {
+            self.ssh_do(window, cx, |s, window, cx| s.confirm_selection(window, cx));
         }
     }
 }
@@ -2200,23 +2380,28 @@ impl Render for Workspace {
         if let Some(ref row) = selected_row {
             self.last_inspected_row = Some(row.clone());
         }
+        let ssh_mode = self.ssh_mode;
+        let ssh_unlocked = self.ssh.read(cx).is_unlocked();
+        if ssh_mode {
+            self.ssh.update(cx, |s, cx| s.demo_stage_in_window(window, cx));
+        }
         let sidebar_p = tween(
             "sidebar-slide",
-            if self.sidebar_open { 1.0 } else { 0.0 },
+            if self.sidebar_open && (!ssh_mode || ssh_unlocked) { 1.0 } else { 0.0 },
             Transition::PANEL,
             window,
         );
         let inspector_p = tween(
             "inspector-slide",
-            if selected_row.is_some() { 1.0 } else { 0.0 },
+            if selected_row.is_some() && !ssh_mode { 1.0 } else { 0.0 },
             Transition::PANEL,
             window,
         );
-        if selected_row.is_none() && inspector_p <= 0.005 {
+        if (selected_row.is_none() || ssh_mode) && inspector_p <= 0.005 {
             self.last_inspected_row = None;
         }
         let inspector_row = if inspector_p > 0.005 {
-            selected_row.as_ref().or(self.last_inspected_row.as_ref())
+            selected_row.as_ref().filter(|_| !ssh_mode).or(self.last_inspected_row.as_ref())
         } else {
             None
         };
@@ -2232,6 +2417,16 @@ impl Render for Workspace {
             Transition::MICRO,
             window,
         );
+        // Mode switch: the new mode settles in (fade, small rise, motion blur on its header).
+        let mode_p = tween_from(
+            ("mode-in", self.mode_gen),
+            if self.mode_gen == 0 { 1.0 } else { 0.0 },
+            1.0,
+            Transition::ms(260, qubit_ui::Ease::SWIFT),
+            window,
+        );
+        let activity = self.ssh.read(cx).activity.clone();
+        let activity_m = activity.clone();
         let dragging = self.dragging_divider;
         let sidebar_w = self.sidebar_width;
         let inspector_w = self.inspector_width;
@@ -2240,8 +2435,10 @@ impl Render for Workspace {
             .relative()
             .flex()
             .flex_col()
-            .key_context("QubitWorkspace")
+            .key_context(if ssh_mode { "QubitWorkspace ssh_mode" } else { "QubitWorkspace" })
             .track_focus(&self.focus_handle)
+            .capture_key_down(move |_, _, _| activity.set(std::time::Instant::now()))
+            .capture_any_mouse_down(move |_, _, _| activity_m.set(std::time::Instant::now()))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
                 let Some(div) = this.dragging_divider else {
                     return;
@@ -2327,6 +2524,44 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &JumpEvents, _, cx| {
                 this.select_kind(ResourceKind::Events, cx);
             }))
+            .on_action(cx.listener(|this, _: &ToggleMode, window, cx| {
+                let on = !this.ssh_mode;
+                this.set_ssh_mode(on, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SshNewConnection, window, cx| {
+                this.ssh_do(window, cx, |s, window, cx| s.open_host_picker(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &SshCloseTab, window, cx| {
+                this.ssh_do(window, cx, |s, window, cx| {
+                    if s.view == crate::ssh::SshView::Terminal {
+                        s.close_active_tab(window, cx);
+                    }
+                });
+            }))
+            .on_action(cx.listener(|this, _: &SshNextTab, window, cx| {
+                this.ssh_do(window, cx, |s, window, cx| s.cycle_tab(1, window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &SshPrevTab, window, cx| {
+                this.ssh_do(window, cx, |s, window, cx| s.cycle_tab(-1, window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &SshNewHost, window, cx| {
+                this.ssh_do(window, cx, |s, window, cx| {
+                    s.set_view(crate::ssh::SshView::Hosts, window, cx);
+                    s.new_host(window, cx);
+                });
+            }))
+            .on_action(cx.listener(|this, _: &SshLock, window, cx| {
+                this.ssh_do(window, cx, |s, _, cx| s.lock(cx));
+            }))
+            .on_action(cx.listener(|this, _: &SshTab1, w, cx| this.ssh_do(w, cx, |s, w, cx| s.select_tab_index(0, w, cx))))
+            .on_action(cx.listener(|this, _: &SshTab2, w, cx| this.ssh_do(w, cx, |s, w, cx| s.select_tab_index(1, w, cx))))
+            .on_action(cx.listener(|this, _: &SshTab3, w, cx| this.ssh_do(w, cx, |s, w, cx| s.select_tab_index(2, w, cx))))
+            .on_action(cx.listener(|this, _: &SshTab4, w, cx| this.ssh_do(w, cx, |s, w, cx| s.select_tab_index(3, w, cx))))
+            .on_action(cx.listener(|this, _: &SshTab5, w, cx| this.ssh_do(w, cx, |s, w, cx| s.select_tab_index(4, w, cx))))
+            .on_action(cx.listener(|this, _: &SshTab6, w, cx| this.ssh_do(w, cx, |s, w, cx| s.select_tab_index(5, w, cx))))
+            .on_action(cx.listener(|this, _: &SshTab7, w, cx| this.ssh_do(w, cx, |s, w, cx| s.select_tab_index(6, w, cx))))
+            .on_action(cx.listener(|this, _: &SshTab8, w, cx| this.ssh_do(w, cx, |s, w, cx| s.select_tab_index(7, w, cx))))
+            .on_action(cx.listener(|this, _: &SshTab9, w, cx| this.ssh_do(w, cx, |s, w, cx| s.select_tab_index(8, w, cx))))
             // Floating Top Header
             .child(self.render_topbar(window, cx))
             // Main Bento Grid Body (resizable panes framed by draggable gutter handles)
@@ -2348,7 +2583,12 @@ impl Render for Workspace {
                                 .flex_shrink_0()
                                 .overflow_hidden()
                                 .opacity(sidebar_p.powf(0.75))
-                                .child(self.render_sidebar(window, cx)),
+                                .child(if ssh_mode {
+                                    self.ssh
+                                        .update(cx, |s, cx| s.render_sidebar(window, cx).into_any_element())
+                                } else {
+                                    self.render_sidebar(window, cx).into_any_element()
+                                }),
                         )
                         .child(
                             div()
@@ -2396,8 +2636,11 @@ impl Render for Workspace {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .opacity(main_tab_op)
-                            .child(if self.active_kind == ResourceKind::Overview {
+                            .opacity(if ssh_mode { 1.0 } else { main_tab_op } * (0.3 + 0.7 * mode_p))
+                            .pt(px((1.0 - mode_p) * 6.0))
+                            .child(if ssh_mode {
+                                self.ssh.clone().into_any_element()
+                            } else if self.active_kind == ResourceKind::Overview {
                                 self.render_overview(window, cx).into_any_element()
                             } else {
                                 self.render_resource_table(window, cx).into_any_element()
@@ -2465,6 +2708,10 @@ impl Render for Workspace {
             )
             // Dropdown Popovers (Context & Namespace pickers)
             .child(self.render_popovers(window, cx))
+            // SSH sheets, host-key trust, prompts, context menus
+            .when(ssh_mode, |d| {
+                d.child(self.ssh.update(cx, |s, cx| s.render_overlays(window, cx)))
+            })
             // Command Palette Modal (`⌘K`)
             .child(self.render_palette(window, cx))
             // Bottom-Right Pill Toast Notification (left circular icon badge + message + right × dismiss)

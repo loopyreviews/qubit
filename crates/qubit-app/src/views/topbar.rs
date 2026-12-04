@@ -15,6 +15,51 @@ use qubit_ui::{
 impl Workspace {
     pub(crate) fn render_topbar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
+        let ssh_mode = self.ssh_mode;
+        let (ssh_unlocked, ssh_syncing) = {
+            let s = self.ssh.read(cx);
+            (s.is_unlocked(), s.syncing)
+        };
+        let mode_x = tween("mode-pill-x", if ssh_mode { 1.0 } else { 0.0 }, Transition::PANEL, window);
+        const SEG_W: [f32; 2] = [104.0, 66.0];
+        let mode_switch = div()
+            .relative()
+            .flex()
+            .items_center()
+            .h(px(30.0))
+            .p(px(2.0))
+            .rounded(px(999.0))
+            .bg(t.pill_secondary)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(2.0))
+                    .left(px(2.0 + mode_x * SEG_W[0]))
+                    .w(px(SEG_W[0] + (SEG_W[1] - SEG_W[0]) * mode_x))
+                    .h(px(26.0))
+                    .rounded(px(999.0))
+                    .bg(t.card),
+            )
+            .children([(false, "Kubernetes", "box"), (true, "SSH", "terminal")].into_iter().enumerate().map(|(i, (on, label, icon))| {
+                let active = on == ssh_mode;
+                div()
+                    .id(("mode-seg", i))
+                    .relative()
+                    .w(px(SEG_W[i]))
+                    .h(px(26.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(5.0))
+                    .rounded(px(999.0))
+                    .cursor_pointer()
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if active { t.ink } else { t.muted })
+                    .on_click(cx.listener(move |this, _, window, cx| this.set_ssh_mode(on, window, cx)))
+                    .child(qubit_icon(icon, 12.5, if active { t.ink } else { t.muted }))
+                    .child(label)
+            }));
         let ctx_name = self.active_context_name();
         let ns_label = self
             .selected_namespace
@@ -68,8 +113,16 @@ impl Workspace {
                             .items_center()
                             .px(px(4.0))
                             .cursor_pointer()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.select_kind(qubit_kube::ResourceKind::Overview, cx);
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if this.ssh_mode {
+                                    this.ssh.update(cx, |s, cx| {
+                                        if s.is_unlocked() {
+                                            s.set_view(crate::ssh::SshView::Hosts, window, cx);
+                                        }
+                                    });
+                                } else {
+                                    this.select_kind(qubit_kube::ResourceKind::Overview, cx);
+                                }
                             }))
                             .child(
                                 div()
@@ -82,8 +135,12 @@ impl Workspace {
                                     .child("qubit"),
                             ),
                     )
+                    .child(mode_switch)
+                    .when(ssh_mode, |d| {
+                        d.child(self.ssh.update(cx, |s, cx| s.render_vault_pill(window, cx)))
+                    })
                     // Cluster Context Switcher Pill
-                    .child(
+                    .when(!ssh_mode, |d| d.child(
                         div()
                             .id("ctx-picker-btn")
                             .flex()
@@ -123,9 +180,9 @@ impl Workspace {
                                         ctx_chev * std::f32::consts::PI,
                                     ))),
                             ),
-                    )
+                    ))
                     // Namespace Switcher Pill
-                    .child(
+                    .when(!ssh_mode, |d| d.child(
                         div()
                             .id("ns-picker-btn")
                             .flex()
@@ -168,7 +225,7 @@ impl Workspace {
                                         ns_chev * std::f32::consts::PI,
                                     ))),
                             ),
-                    ),
+                    )),
             )
             // Center: Quick Command Palette Pill Trigger
             .child(
@@ -197,7 +254,7 @@ impl Workspace {
                                 div()
                                     .text_size(px(12.5))
                                     .text_color(t.muted)
-                                    .child("Jump to cluster, pod, or action…"),
+                                    .child(if ssh_mode { "Connect to host or run action…" } else { "Jump to cluster, pod, or action…" }),
                             ),
                     )
                     .child(qubit_kbd("⌘K", &t)),
@@ -228,6 +285,13 @@ impl Workspace {
                             cx.notify();
                         })),
                     )
+                    .when(ssh_mode && ssh_unlocked, |d| {
+                        d.child(
+                            qubit_icon_button("ssh-lock-btn", "lock", &t).on_click(cx.listener(|this, _, _, cx| {
+                                this.ssh.update(cx, |s, cx| s.lock(cx));
+                            })),
+                        )
+                    })
                     .child(
                         div()
                             .id("refresh-sync-btn")
@@ -239,9 +303,13 @@ impl Workspace {
                             .cursor_pointer()
                             .hover(|s| s.bg(t.pill_secondary))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.refresh_cluster(cx);
+                                if this.ssh_mode {
+                                    this.ssh.update(cx, |s, cx| s.sync_now(true, cx));
+                                } else {
+                                    this.refresh_cluster(cx);
+                                }
                             }))
-                            .child(if self.loading {
+                            .child(if (!ssh_mode && self.loading) || (ssh_mode && ssh_syncing) {
                                 qubit_spinner(15.0, t.violet, window, cx)
                             } else {
                                 qubit_icon("refresh", 15.0, t.ink_soft)
