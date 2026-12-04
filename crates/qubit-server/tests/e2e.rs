@@ -17,9 +17,10 @@ struct Server {
     _dir: tempfile::TempDir,
 }
 
-async fn start_server() -> Server {
+async fn start_server(database_url: Option<String>) -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let cfg = Config::for_database(format!("sqlite://{}/qubit.db", dir.path().display()));
+    let url = database_url.unwrap_or_else(|| format!("sqlite://{}/qubit.db", dir.path().display()));
+    let cfg = Config::for_database(url);
     let app = App::new(cfg).await.unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let metrics = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -81,7 +82,22 @@ async fn raw_pull(url: &str, token: &str) -> PullResponse {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_users_org_lifecycle() {
-    let srv = start_server().await;
+    lifecycle(None).await;
+}
+
+/// The same flow on PostgreSQL. Opt-in: set `QUBIT_TEST_POSTGRES_URL` to an EMPTY database, e.g.
+/// `docker run --rm -e POSTGRES_PASSWORD=pw -p 5432:5432 postgres:17` and
+/// `QUBIT_TEST_POSTGRES_URL=postgres://postgres:pw@127.0.0.1:5432/postgres`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_users_org_lifecycle_postgres() {
+    match std::env::var("QUBIT_TEST_POSTGRES_URL") {
+        Ok(url) if !url.is_empty() => lifecycle(Some(url)).await,
+        _ => eprintln!("QUBIT_TEST_POSTGRES_URL not set; skipping the PostgreSQL run"),
+    }
+}
+
+async fn lifecycle(database_url: Option<String>) {
+    let srv = start_server(database_url).await;
     let http = reqwest::Client::new();
 
     // Health endpoints; metrics only on the metrics listener.

@@ -17,13 +17,14 @@ use tracing_subscriber::EnvFilter;
 const USAGE: &str = "qubit-server [serve|migrate|rotate-secret-key|gen-secret|healthcheck [URL]|--version]
 
 Environment: QUBIT_LISTEN, QUBIT_METRICS_LISTEN, DATABASE_URL, QUBIT_PUBLIC_URL, QUBIT_SECRET_KEY,
-QUBIT_SECRET_KEY_PREVIOUS, QUBIT_ALLOW_SIGNUPS, QUBIT_SMTP_URL, QUBIT_SMTP_FROM, QUBIT_TRUST_PROXY,
+QUBIT_SECRET_KEY_PREVIOUS, QUBIT_ALLOW_SIGNUPS, QUBIT_SMTP_URL, QUBIT_SMTP_FROM, QUBIT_SMTP_HELO, QUBIT_TRUST_PROXY,
 QUBIT_DB_MAX_CONNECTIONS, RUST_LOG. See docs/self-hosting.md.";
 
 fn init_logging() {
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn,hyper=warn"));
-    tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
+    let ansi = std::io::IsTerminal::is_terminal(&std::io::stdout());
+    tracing_subscriber::fmt().with_env_filter(filter).with_target(false).with_ansi(ansi).init();
 }
 
 /// Minimal HTTP/1.0 GET for container health checks (distroless images have no curl).
