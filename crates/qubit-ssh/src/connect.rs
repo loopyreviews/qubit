@@ -582,16 +582,23 @@ async fn authenticate(
                 passphrase,
                 certificate,
             } => {
-                let key = match keys::decode_private_key(private_key, passphrase.as_deref()) {
+                if !st.allows(MethodKind::PublicKey) {
+                    continue;
+                }
+                // bcrypt-pbkdf for encrypted keys is deliberately slow: keep it off the runtime.
+                let (pem, pass) = (private_key.clone(), passphrase.clone());
+                let decoded = tokio::task::spawn_blocking(move || {
+                    keys::decode_private_key(&pem, pass.as_deref())
+                })
+                .await
+                .unwrap_or_else(|e| Err(anyhow!("key decoding panicked: {e}")));
+                let key = match decoded {
                     Ok(k) => Arc::new(k),
                     Err(e) => {
                         st.tried.push(format!("publickey (key unusable: {e})"));
                         continue;
                     }
                 };
-                if !st.allows(MethodKind::PublicKey) {
-                    continue;
-                }
                 if let Some(cert_text) = certificate.as_deref().filter(|c| !c.trim().is_empty()) {
                     match keys::parse_certificate(cert_text) {
                         Ok(cert) => {
@@ -770,12 +777,20 @@ async fn keyboard_interactive(
                     if !sink.prompt(name, instructions, shown) {
                         return Ok(false);
                     }
-                    match rx.recv().await {
-                        Some(mut answers) => {
-                            answers.resize(n, String::new());
-                            answers
+                    let closed = async {
+                        while !handle.is_closed() {
+                            tokio::time::sleep(Duration::from_millis(500)).await;
                         }
-                        None => bail!("Authentication cancelled"),
+                    };
+                    tokio::select! {
+                        answers = rx.recv() => match answers {
+                            Some(mut answers) => {
+                                answers.resize(n, String::new());
+                                answers
+                            }
+                            None => bail!("Authentication cancelled"),
+                        },
+                        _ = closed => bail!("The server closed the connection while waiting for an answer to its prompt"),
                     }
                 };
                 resp = handle

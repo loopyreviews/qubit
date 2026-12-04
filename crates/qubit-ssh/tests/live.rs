@@ -887,3 +887,35 @@ async fn throughput_cat_large_file() {
     live.run(&format!("rm -rf {dir}; exit"));
     live.until(10, |l| l.exit.is_some()).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn agent_forwarding_reaches_local_agent() {
+    if std::env::var_os("SSH_AUTH_SOCK").is_none() {
+        println!("no local ssh-agent: skipping");
+        return;
+    }
+    let t = target();
+    let mut config = base_config(&t);
+    config.known_hosts = trusted(&t, &t.host).await;
+    config.agent_forwarding = true;
+    // ssh-add exits 0 (keys) or 1 (no keys) when it reaches an agent, 2 when it cannot.
+    config.startup_command = Some("ssh-add -l >/dev/null 2>&1; echo AGENT_RC=$?; exit".into());
+    let mut live = Live::spawn(config, HostKeyPolicy::Reject);
+    // (The echoed command line also contains "AGENT_RC=$?": wait for a digit.)
+    let rc_of = |out: &str| {
+        out.match_indices("AGENT_RC=")
+            .filter_map(|(i, m)| out[i + m.len()..].chars().next())
+            .find(char::is_ascii_digit)
+    };
+    assert!(
+        live.until(30, |l| rc_of(&l.output()).is_some()).await,
+        "{}",
+        live.output()
+    );
+    let out = live.output();
+    let rc = rc_of(&out).unwrap();
+    println!("remote ssh-add -l exit code through the forwarded agent: {rc}");
+    assert!(rc == '0' || rc == '1', "agent not reachable: {out}");
+    live.until(10, |l| l.exit.is_some()).await;
+}

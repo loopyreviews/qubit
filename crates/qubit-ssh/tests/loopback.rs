@@ -22,6 +22,9 @@ struct Shared {
     pty: Arc<Mutex<Vec<(String, u32, u32)>>>,
     env: Arc<Mutex<Vec<(String, String)>>>,
     authorized: Arc<Mutex<Option<PublicKey>>>,
+    /// Trusted user-certificate authority.
+    user_ca: Arc<Mutex<Option<PublicKey>>>,
+    cert_logins: Arc<Mutex<Vec<String>>>,
     blast_bytes: usize,
 }
 
@@ -40,6 +43,28 @@ impl server::Handler for Server {
         } else {
             Ok(Auth::reject())
         }
+    }
+
+    async fn auth_openssh_certificate(
+        &mut self,
+        user: &str,
+        certificate: &ssh_key::Certificate,
+    ) -> Result<Auth, Self::Error> {
+        let ca = self.shared.user_ca.lock().unwrap().clone();
+        let ok = ca.is_some_and(|ca| {
+            certificate
+                .validate([&ca.fingerprint(ssh_key::HashAlg::Sha256)])
+                .is_ok()
+                && certificate.valid_principals().iter().any(|p| p == user)
+        });
+        if ok {
+            self.shared
+                .cert_logins
+                .lock()
+                .unwrap()
+                .push(certificate.key_id().to_string());
+        }
+        Ok(if ok { Auth::Accept } else { Auth::reject() })
     }
 
     async fn auth_publickey(
@@ -577,5 +602,64 @@ async fn bulk_output_throughput() {
         got as f64 / 1e6 / elapsed.as_secs_f64(),
         d.outputs - outputs_before,
         got / (d.outputs - outputs_before).max(1) / 1024
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn certificate_auth() {
+    let server = start_server(false, 0).await;
+    let mut rng = ssh_key::rand_core::UnwrapErr(ssh_key::getrandom::SysRng);
+    let ca = PrivateKey::random(&mut rng, ssh_key::Algorithm::Ed25519).unwrap();
+    *server.shared.user_ca.lock().unwrap() = Some(ca.public_key().clone());
+    // The user's key is NOT authorized on its own: only the certificate gets it in.
+    let user_key = generate_key(KeyAlgorithm::Ed25519, "user", None).unwrap();
+    let subject = PublicKey::from_openssh(&user_key.public_key).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let mut builder = ssh_key::certificate::Builder::new_with_random_nonce(
+        &mut rng,
+        subject.key_data().clone(),
+        now - 60,
+        now + 3600,
+    )
+    .unwrap();
+    builder.key_id("qubit-test-cert").unwrap();
+    builder
+        .cert_type(ssh_key::certificate::CertType::User)
+        .unwrap();
+    builder.valid_principal(USER).unwrap();
+    let cert = builder.sign(&ca).unwrap().to_openssh().unwrap();
+
+    let auth = SshAuth::Key {
+        private_key: user_key.private_key.clone(),
+        passphrase: None,
+        certificate: Some(cert),
+    };
+    let mut d = Driver::new(config(&server, vec![auth]));
+    assert!(
+        d.until(10, |d| d.text().contains("READY")).await,
+        "{}",
+        d.reason()
+    );
+    assert_eq!(
+        server.shared.cert_logins.lock().unwrap().as_slice(),
+        ["qubit-test-cert"]
+    );
+
+    // Without the certificate the same key is refused.
+    let auth = SshAuth::Key {
+        private_key: user_key.private_key,
+        passphrase: None,
+        certificate: None,
+    };
+    let mut d = Driver::new(config(&server, vec![auth]));
+    d.answer = Some(vec!["wrong".into()]); // the keyboard-interactive fallback asks for a code
+    assert!(!d.until(10, |d| d.text().contains("READY")).await);
+    assert!(
+        d.reason().contains("Authentication failed"),
+        "{}",
+        d.reason()
     );
 }
