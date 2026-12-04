@@ -276,7 +276,6 @@ impl ResourceKind {
     pub fn columns(self) -> &'static [(&'static str, f32)] {
         match self {
             Self::Pods => &[
-                ("Namespace", 130.0),
                 ("Restarts", 74.0),
                 ("Node", 156.0),
                 ("Usage", 162.0),
@@ -284,7 +283,6 @@ impl ResourceKind {
                 ("Age", 64.0),
             ],
             Self::Deployments => &[
-                ("Namespace", 130.0),
                 ("Ready", 84.0),
                 ("Up-to-date", 84.0),
                 ("Available", 84.0),
@@ -293,7 +291,6 @@ impl ResourceKind {
                 ("Age", 64.0),
             ],
             Self::DaemonSets => &[
-                ("Namespace", 130.0),
                 ("Desired", 78.0),
                 ("Current", 78.0),
                 ("Ready", 78.0),
@@ -301,14 +298,12 @@ impl ResourceKind {
                 ("Age", 64.0),
             ],
             Self::StatefulSets => &[
-                ("Namespace", 130.0),
                 ("Ready", 90.0),
                 ("Service", 160.0),
                 ("Status", 112.0),
                 ("Age", 64.0),
             ],
             Self::ReplicaSets => &[
-                ("Namespace", 130.0),
                 ("Desired", 80.0),
                 ("Current", 80.0),
                 ("Ready", 80.0),
@@ -316,14 +311,12 @@ impl ResourceKind {
                 ("Age", 64.0),
             ],
             Self::Jobs => &[
-                ("Namespace", 130.0),
                 ("Completions", 104.0),
                 ("Duration", 96.0),
                 ("Status", 118.0),
                 ("Age", 64.0),
             ],
             Self::CronJobs => &[
-                ("Namespace", 130.0),
                 ("Schedule", 130.0),
                 ("Active", 72.0),
                 ("Last Run", 96.0),
@@ -341,7 +334,6 @@ impl ResourceKind {
             ],
             Self::Namespaces => &[("Status", 112.0), ("Labels", 240.0), ("Age", 64.0)],
             Self::Events => &[
-                ("Namespace", 120.0),
                 ("Reason", 140.0),
                 ("Object", 210.0),
                 ("Count", 60.0),
@@ -349,7 +341,6 @@ impl ResourceKind {
                 ("Age", 64.0),
             ],
             Self::Services => &[
-                ("Namespace", 130.0),
                 ("Type", 112.0),
                 ("Cluster IP", 124.0),
                 ("External IP", 140.0),
@@ -357,33 +348,28 @@ impl ResourceKind {
                 ("Age", 64.0),
             ],
             Self::Ingresses => &[
-                ("Namespace", 130.0),
                 ("Class", 110.0),
                 ("Hosts", 220.0),
                 ("Address", 140.0),
                 ("Age", 64.0),
             ],
             Self::Endpoints => &[
-                ("Namespace", 130.0),
                 ("Addresses", 280.0),
                 ("Status", 108.0),
                 ("Age", 64.0),
             ],
             Self::NetworkPolicies => &[
-                ("Namespace", 130.0),
                 ("Pod Selector", 210.0),
                 ("Policy Types", 140.0),
                 ("Age", 64.0),
             ],
-            Self::ConfigMaps => &[("Namespace", 130.0), ("Keys", 90.0), ("Age", 64.0)],
+            Self::ConfigMaps => &[("Keys", 90.0), ("Age", 64.0)],
             Self::Secrets => &[
-                ("Namespace", 130.0),
                 ("Type", 230.0),
                 ("Keys", 72.0),
                 ("Age", 64.0),
             ],
             Self::Hpas => &[
-                ("Namespace", 130.0),
                 ("Target", 190.0),
                 ("Min / Max", 96.0),
                 ("Replicas", 86.0),
@@ -391,7 +377,6 @@ impl ResourceKind {
                 ("Age", 64.0),
             ],
             Self::Pvcs => &[
-                ("Namespace", 130.0),
                 ("Volume", 170.0),
                 ("Capacity", 90.0),
                 ("StorageClass", 130.0),
@@ -413,23 +398,19 @@ impl ResourceKind {
                 ("Age", 64.0),
             ],
             Self::ServiceAccounts => &[
-                ("Namespace", 130.0),
                 ("Secrets", 86.0),
                 ("Age", 64.0),
             ],
             Self::Roles | Self::ClusterRoles => &[
-                ("Namespace", 130.0),
                 ("Rules", 90.0),
                 ("Age", 64.0),
             ],
             Self::RoleBindings | Self::ClusterRoleBindings => &[
-                ("Namespace", 130.0),
                 ("Role Ref", 200.0),
                 ("Subjects", 100.0),
                 ("Age", 64.0),
             ],
             Self::HelmReleases => &[
-                ("Namespace", 130.0),
                 ("Chart", 190.0),
                 ("App Version", 112.0),
                 ("Rev", 60.0),
@@ -551,6 +532,11 @@ impl ResourceRow {
                 .namespace
                 .as_deref()
                 .map(|n| n.to_ascii_lowercase().contains(&q))
+                .unwrap_or(false)
+            || self
+                .owner
+                .as_deref()
+                .map(|o| o.to_ascii_lowercase().contains(&q))
                 .unwrap_or(false)
         {
             return true;

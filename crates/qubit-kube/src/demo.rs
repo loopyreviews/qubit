@@ -116,7 +116,7 @@ pub fn demo_snapshot() -> ClusterSnapshot {
             subtitle: "api.qubit.dev".into(),
             age: "28d".into(),
             created_ts: now - 28 * 86400,
-            cells: vec!["production".into(), "nginx".into(), "api.qubit.dev, console.qubit.dev".into(), "a8f4c1.elb.amazonaws.com".into(), "28d".into()],
+            cells: vec!["nginx".into(), "api.qubit.dev, console.qubit.dev".into(), "a8f4c1.elb.amazonaws.com".into(), "28d".into()],
             usage: None,
             labels: vec![("app".into(), "api-gateway".into())],
             annotations: vec![("cert-manager.io/cluster-issuer".into(), "letsencrypt-prod".into())],
@@ -149,7 +149,7 @@ pub fn demo_snapshot() -> ClusterSnapshot {
             subtitle: "4 keys".into(),
             age: "18d".into(),
             created_ts: now - 18 * 86400,
-            cells: vec!["production".into(), "4 keys".into(), "18d".into()],
+            cells: vec!["4 keys".into(), "18d".into()],
             usage: None,
             labels: vec![("app".into(), "api-gateway".into())],
             annotations: vec![],
@@ -186,7 +186,7 @@ pub fn demo_snapshot() -> ClusterSnapshot {
             subtitle: "3 keys".into(),
             age: "21d".into(),
             created_ts: now - 21 * 86400,
-            cells: vec!["data-platform".into(), "Opaque".into(), "3".into(), "21d".into()],
+            cells: vec!["Opaque".into(), "3".into(), "21d".into()],
             usage: None,
             labels: vec![("app".into(), "postgres".into())],
             annotations: vec![],
@@ -385,7 +385,6 @@ fn make_pod(name: &str, ns: &str, ready: &str, restarts: i32, node: &str, ip: &s
         age: age.into(),
         created_ts: ts,
         cells: vec![
-            ns.into(),
             restarts.to_string(),
             node.into(),
             usage_text,
@@ -436,7 +435,16 @@ fn make_pod(name: &str, ns: &str, ready: &str, restarts: i32, node: &str, ip: &s
         is_secret: false,
         replicas_desired: None,
         replicas_ready: None,
-        owner: Some(format!("ReplicaSet/{}", name.rsplit_once('-').map(|(a, _)| a).unwrap_or(name))),
+        owner: Some(if name.ends_with("-0") || name.ends_with("-1") {
+            let sts = name.rsplit_once('-').map(|(a, _)| a).unwrap_or(name);
+            format!("StatefulSet/{sts}")
+        } else if name.starts_with("ingress-nginx-controller-") {
+            "DaemonSet/ingress-nginx-controller".into()
+        } else if name.starts_with("billing-reconciler-") {
+            format!("Job/{}", name.rsplit_once('-').map(|(a, _)| a).unwrap_or(name))
+        } else {
+            format!("ReplicaSet/{}", name.rsplit_once('-').map(|(a, _)| a).unwrap_or(name))
+        }),
         event_message: None,
         crd_meta: None,
         raw_json: json!({
@@ -463,7 +471,7 @@ fn make_deploy(name: &str, ns: &str, desired: i32, ready: i32, strategy: &str, a
         subtitle: image.into(),
         age: age.into(),
         created_ts: ts,
-        cells: vec![ns.into(), format!("{ready}/{desired}"), desired.to_string(), ready.to_string(), strategy.into(), status.into(), age.into()],
+        cells: vec![format!("{ready}/{desired}"), desired.to_string(), ready.to_string(), strategy.into(), status.into(), age.into()],
         usage: None,
         labels: vec![("app".into(), name.into())],
         annotations: vec![("deployment.kubernetes.io/revision".into(), "14".into())],
@@ -497,7 +505,7 @@ fn make_sts(name: &str, ns: &str, desired: i32, ready: i32, svc: &str, age: &str
         subtitle: svc.into(),
         age: age.into(),
         created_ts: ts,
-        cells: vec![ns.into(), format!("{ready}/{desired}"), svc.into(), status.into(), age.into()],
+        cells: vec![format!("{ready}/{desired}"), svc.into(), status.into(), age.into()],
         usage: None,
         labels: vec![("app".into(), name.into())],
         annotations: vec![],
@@ -529,7 +537,7 @@ fn make_service(name: &str, ns: &str, ty: &str, cip: &str, eip: &str, ports: &st
         subtitle: ports.into(),
         age: age.into(),
         created_ts: ts,
-        cells: vec![ns.into(), ty.into(), cip.into(), eip.into(), ports.into(), age.into()],
+        cells: vec![ty.into(), cip.into(), eip.into(), ports.into(), age.into()],
         usage: None,
         labels: vec![("app".into(), name.into())],
         annotations: vec![],
@@ -561,7 +569,7 @@ fn make_helm(name: &str, ns: &str, chart: &str, app_ver: &str, rev: &str, status
         subtitle: chart.into(),
         age: age.into(),
         created_ts: ts,
-        cells: vec![ns.into(), chart.into(), app_ver.into(), rev.into(), status.into(), age.into()],
+        cells: vec![chart.into(), app_ver.into(), rev.into(), status.into(), age.into()],
         usage: None,
         labels: vec![("owner".into(), "helm".into())],
         annotations: vec![],
@@ -626,7 +634,7 @@ fn make_event(ns: &str, reason: &str, obj: &str, count: i32, ty: &str, age: &str
         subtitle: msg.into(),
         age: age.into(),
         created_ts: ts,
-        cells: vec![ns.into(), reason.into(), obj.into(), count.to_string(), ty.into(), age.into()],
+        cells: vec![reason.into(), obj.into(), count.to_string(), ty.into(), age.into()],
         usage: None,
         labels: vec![],
         annotations: vec![],
@@ -648,5 +656,32 @@ fn make_event(ns: &str, reason: &str, obj: &str, count: i32, ty: &str, age: &str
             "count": count,
             "involvedObject": { "name": obj, "namespace": ns }
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn demo_rows_match_column_definitions() {
+        let snap = demo_snapshot();
+        for (kind, rows) in &snap.resources {
+            let cols = kind.columns();
+            assert!(
+                !cols.iter().any(|(name, _)| *name == "Namespace"),
+                "{kind:?} still has a Namespace column"
+            );
+            for row in rows {
+                assert_eq!(
+                    row.cells.len(),
+                    cols.len(),
+                    "{kind:?} row `{}` has {} cells but {} columns",
+                    row.name,
+                    row.cells.len(),
+                    cols.len()
+                );
+            }
+        }
     }
 }

@@ -120,6 +120,7 @@ pub enum ActivePopover {
     None,
     ContextPicker,
     NamespacePicker,
+    GroupByPicker,
     InspectorActions,
     RowContextMenu,
 }
@@ -142,13 +143,147 @@ pub enum SortColumn {
     Cell(usize, &'static str),
 }
 
-impl SortColumn {
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum GroupBy {
+    None,
+    Deployment,
+    Namespace,
+    Status,
+    Cell(usize, &'static str),
+}
+
+impl GroupBy {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Name => "Name",
+            Self::None => "None",
+            Self::Deployment => "Deployment",
+            Self::Namespace => "Namespace",
             Self::Status => "Status",
-            Self::Age => "Age",
             Self::Cell(_, label) => label,
+        }
+    }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::None => "layers",
+            Self::Deployment => "box-multiple",
+            Self::Namespace => "folder",
+            Self::Status => "circle-dot",
+            Self::Cell(_, "Node") => "server",
+            Self::Cell(_, "Type") => "circle-dot",
+            Self::Cell(_, _) => "layers",
+        }
+    }
+
+    pub fn available_for(kind: ResourceKind) -> Vec<Self> {
+        let mut opts = vec![Self::None];
+        if matches!(
+            kind,
+            ResourceKind::Pods | ResourceKind::ReplicaSets | ResourceKind::Jobs
+        ) {
+            opts.push(Self::Deployment);
+        }
+        if kind.is_namespaced() {
+            opts.push(Self::Namespace);
+        }
+        let mut added_status = false;
+        for (ci, (col_name, _)) in kind.columns().iter().enumerate() {
+            match *col_name {
+                "Usage" | "Age" | "Updated" => continue,
+                "Status" => {
+                    if !added_status {
+                        opts.push(Self::Status);
+                        added_status = true;
+                    }
+                }
+                other => opts.push(Self::Cell(ci, other)),
+            }
+        }
+        opts
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum TableEntry {
+    GroupHeader {
+        key: String,
+        subtitle: Option<&'static str>,
+        count: usize,
+        collapsed: bool,
+    },
+    Row {
+        row: ResourceRow,
+        flat_ix: usize,
+        grouped: bool,
+        is_last_in_group: bool,
+    },
+}
+
+/// Extract clean workload group key & kind subtitle from a resource's owner reference.
+pub fn deployment_group_for(row: &ResourceRow) -> (String, Option<&'static str>) {
+    let Some(raw) = row.owner.as_deref() else {
+        return ("Standalone".into(), None);
+    };
+    let (owner_kind, owner_name) = match raw.split_once('/') {
+        Some((k, n)) if !n.is_empty() => (k, n),
+        _ => return (raw.to_string(), None),
+    };
+    match owner_kind {
+        "ReplicaSet" => {
+            if let Some((prefix, hash)) = owner_name.rsplit_once('-') {
+                let is_pod_template_hash = (5..=12).contains(&hash.len())
+                    && hash
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                    && hash.bytes().any(|b| b.is_ascii_digit());
+                if is_pod_template_hash && !prefix.is_empty() {
+                    return (prefix.to_string(), Some("Deployment"));
+                }
+            }
+            (owner_name.to_string(), Some("ReplicaSet"))
+        }
+        "Deployment" => (owner_name.to_string(), Some("Deployment")),
+        "StatefulSet" => (owner_name.to_string(), Some("StatefulSet")),
+        "DaemonSet" => (owner_name.to_string(), Some("DaemonSet")),
+        "Job" => (owner_name.to_string(), Some("Job")),
+        "CronJob" => (owner_name.to_string(), Some("CronJob")),
+        "Node" => (owner_name.to_string(), Some("Static Pod")),
+        _ => (owner_name.to_string(), None),
+    }
+}
+
+pub fn group_key_for(row: &ResourceRow, group_by: GroupBy) -> (String, Option<&'static str>) {
+    match group_by {
+        GroupBy::None => (String::new(), None),
+        GroupBy::Deployment => deployment_group_for(row),
+        GroupBy::Namespace => (
+            row.namespace
+                .clone()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "Cluster".into()),
+            None,
+        ),
+        GroupBy::Status => (
+            if row.status.is_empty() {
+                "Unknown".into()
+            } else {
+                row.status.clone()
+            },
+            None,
+        ),
+        GroupBy::Cell(ci, col_name) => {
+            let raw = row.cells.get(ci).map(|s| s.as_str()).unwrap_or("").trim();
+            let cleaned = if col_name == "Status" {
+                raw.split_once(" | ").map(|(s, _)| s).unwrap_or(raw)
+            } else {
+                raw
+            };
+            let key = if cleaned.is_empty() || cleaned == "—" {
+                "Unassigned".to_string()
+            } else {
+                cleaned.to_string()
+            };
+            (key, None)
         }
     }
 }
@@ -191,7 +326,8 @@ pub struct Workspace {
     pub filter_input: Entity<QubitInput>,
     pub sort_col: SortColumn,
     pub sort_asc: bool,
-    pub sort_spin_step: usize,
+    pub group_by: GroupBy,
+    pub collapsed_table_groups: HashSet<String>,
     pub table_scroll: UniformListScrollHandle,
     pub selected_uids: HashSet<String>,
     pub selection_anchor: Option<usize>,
@@ -356,6 +492,17 @@ impl Workspace {
             ClusterSnapshot::default()
         };
 
+        let group_by = match std::env::var("QUBIT_GROUP_BY").ok().as_deref() {
+            Some("deployment") => GroupBy::Deployment,
+            Some("namespace") => GroupBy::Namespace,
+            Some("status") => GroupBy::Status,
+            Some(col) => GroupBy::available_for(active_kind)
+                .into_iter()
+                .find(|g| g.label().eq_ignore_ascii_case(col))
+                .unwrap_or(GroupBy::None),
+            None => GroupBy::None,
+        };
+
         let mut ws = Self {
             focus_handle,
             contexts,
@@ -380,7 +527,8 @@ impl Workspace {
             filter_input,
             sort_col: SortColumn::Name,
             sort_asc: true,
-            sort_spin_step: 0,
+            group_by,
+            collapsed_table_groups: HashSet::new(),
             table_scroll: UniformListScrollHandle::new(),
             selected_uids: HashSet::new(),
             selection_anchor: None,
@@ -580,6 +728,10 @@ impl Workspace {
                 self.sort_col = SortColumn::Name;
                 self.sort_asc = true;
             }
+            if !GroupBy::available_for(kind).contains(&self.group_by) {
+                self.group_by = GroupBy::None;
+            }
+            self.collapsed_table_groups.clear();
             self.popover = ActivePopover::None;
             cx.notify();
         }
@@ -763,19 +915,105 @@ impl Workspace {
                 SortColumn::Cell(_, "Usage" | "Restarts" | "Count" | "Active")
             );
             self.sort_asc = !default_desc;
-            if let Some(target_idx) = match col {
-                SortColumn::Name => Some(0usize),
-                SortColumn::Status => Some(1usize),
-                SortColumn::Age => Some(2usize),
-                SortColumn::Cell(..) => None,
-            } {
-                let cur_idx = self.sort_spin_step % 3;
-                let delta = (target_idx + 3 - cur_idx) % 3;
-                self.sort_spin_step += delta;
-            }
             self.sort_col = col;
         }
         cx.notify();
+    }
+
+    pub fn set_group_by(&mut self, group_by: GroupBy, cx: &mut Context<Self>) {
+        if self.group_by != group_by {
+            self.group_by = group_by;
+            self.collapsed_table_groups.clear();
+            self.selection_anchor = None;
+        }
+        self.popover = ActivePopover::None;
+        cx.notify();
+    }
+
+    pub fn toggle_table_group(&mut self, key: &str, cx: &mut Context<Self>) {
+        if !self.collapsed_table_groups.remove(key) {
+            self.collapsed_table_groups.insert(key.to_string());
+        }
+        cx.notify();
+    }
+
+    /// Build flat or hierarchically grouped table entries (preserving sort order inside each group).
+    pub fn build_table_entries(&self, filtered: &[ResourceRow]) -> Vec<TableEntry> {
+        if self.group_by == GroupBy::None {
+            return filtered
+                .iter()
+                .enumerate()
+                .map(|(ix, row)| TableEntry::Row {
+                    row: row.clone(),
+                    flat_ix: ix,
+                    grouped: false,
+                    is_last_in_group: false,
+                })
+                .collect();
+        }
+
+        let mut groups: std::collections::BTreeMap<String, (Option<&'static str>, Vec<ResourceRow>)> =
+            std::collections::BTreeMap::new();
+        for row in filtered {
+            let (key, subtitle) = group_key_for(row, self.group_by);
+            let entry = groups.entry(key).or_insert_with(|| (subtitle, Vec::new()));
+            if entry.0.is_none() {
+                entry.0 = subtitle;
+            }
+            entry.1.push(row.clone());
+        }
+
+        // Keep "Standalone" / "Unassigned" cleanly at the bottom of the list
+        let mut ordered: Vec<(String, Option<&'static str>, Vec<ResourceRow>)> = groups
+            .into_iter()
+            .map(|(k, (sub, rows))| (k, sub, rows))
+            .collect();
+        ordered.sort_by(|a, b| {
+            let tail = |k: &str| matches!(k, "Standalone" | "Unassigned" | "Unknown");
+            tail(&a.0)
+                .cmp(&tail(&b.0))
+                .then_with(|| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()))
+        });
+
+        let mut out = Vec::with_capacity(filtered.len() + ordered.len());
+        let mut visible_row_ix = 0usize;
+        for (key, subtitle, rows) in ordered {
+            let collapsed = self.collapsed_table_groups.contains(&key);
+            let count = rows.len();
+            out.push(TableEntry::GroupHeader {
+                key,
+                subtitle,
+                count,
+                collapsed,
+            });
+            if !collapsed {
+                for (i, row) in rows.into_iter().enumerate() {
+                    out.push(TableEntry::Row {
+                        row,
+                        flat_ix: visible_row_ix,
+                        grouped: true,
+                        is_last_in_group: i + 1 == count,
+                    });
+                    visible_row_ix += 1;
+                }
+            }
+        }
+        out
+    }
+
+    /// Visible resource rows in exact top-to-bottom table display order (matches Shift/drag selection & arrow keys).
+    pub fn visible_table_rows(&self) -> Vec<ResourceRow> {
+        let filtered = self.filtered_rows();
+        if self.group_by == GroupBy::None {
+            return filtered;
+        }
+        self.build_table_entries(&filtered)
+            .into_iter()
+            .filter_map(|e| match e {
+                TableEntry::Row { row, .. } => Some(row),
+                TableEntry::GroupHeader { .. } => None,
+            })
+            .collect()
     }
 
     pub fn filtered_rows(&self) -> Vec<ResourceRow> {
@@ -1591,7 +1829,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let rows = self.filtered_rows();
+        let rows = self.visible_table_rows();
         if rows.is_empty() {
             return;
         }
@@ -1613,7 +1851,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let rows = self.filtered_rows();
+        let rows = self.visible_table_rows();
         if rows.is_empty() {
             return;
         }
@@ -1991,4 +2229,59 @@ fn _assert_send<T: Send + Sync>() {}
 #[allow(dead_code)]
 fn _check_arc() {
     _assert_send::<Arc<ClusterSnapshot>>();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deployment_group_strips_replicaset_pod_template_hash() {
+        let snap = demo_snapshot();
+        let pods = snap.rows(ResourceKind::Pods);
+
+        let api_pod = pods
+            .iter()
+            .find(|p| p.name.starts_with("api-gateway-"))
+            .expect("api-gateway pod");
+        assert_eq!(
+            deployment_group_for(api_pod),
+            ("api-gateway".to_string(), Some("Deployment"))
+        );
+
+        let sts_pod = pods
+            .iter()
+            .find(|p| p.name == "postgres-primary-0")
+            .expect("postgres pod");
+        assert_eq!(
+            deployment_group_for(sts_pod),
+            ("postgres-primary".to_string(), Some("StatefulSet"))
+        );
+
+        let ds_pod = pods
+            .iter()
+            .find(|p| p.name.starts_with("ingress-nginx-controller-"))
+            .expect("ingress ds pod");
+        assert_eq!(
+            deployment_group_for(ds_pod),
+            ("ingress-nginx-controller".to_string(), Some("DaemonSet"))
+        );
+    }
+
+    #[test]
+    fn group_by_options_cover_pods_and_cluster_scoped() {
+        let pod_opts = GroupBy::available_for(ResourceKind::Pods);
+        assert!(pod_opts.contains(&GroupBy::None));
+        assert!(pod_opts.contains(&GroupBy::Deployment));
+        assert!(pod_opts.contains(&GroupBy::Namespace));
+        assert!(pod_opts.contains(&GroupBy::Status));
+        assert!(pod_opts.iter().any(|g| g.label() == "Node"));
+        assert!(!pod_opts.iter().any(|g| g.label() == "Usage"));
+
+        let node_opts = GroupBy::available_for(ResourceKind::Nodes);
+        assert!(!node_opts.contains(&GroupBy::Namespace));
+        assert!(!node_opts.contains(&GroupBy::Deployment));
+        assert!(node_opts.contains(&GroupBy::Status));
+        assert!(node_opts.iter().any(|g| g.label() == "Roles"));
+    }
 }

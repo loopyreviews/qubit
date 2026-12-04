@@ -132,12 +132,12 @@ pub fn extract_helm_releases(secrets: &[Secret]) -> Vec<ResourceRow> {
                 uid,
                 kind: ResourceKind::HelmReleases,
                 name,
-                namespace: Some(ns.clone()),
+                namespace: Some(ns),
                 status: status.clone(),
                 subtitle: desc,
                 age: age.clone(),
                 created_ts: ts,
-                cells: vec![ns, chart_label, app_ver, rev.to_string(), status, age],
+                cells: vec![chart_label, app_ver, rev.to_string(), status, age],
                 usage: None,
                 labels: sec
                     .metadata

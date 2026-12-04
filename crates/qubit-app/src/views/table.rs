@@ -1,14 +1,14 @@
 //! Blazing-fast virtualized Kubernetes resource table using GPUI `uniform_list`.
 //! Handles thousands of Pods/Events/CRDs at 120fps with Qubit pill filters, sorting, and status pills.
 
-use crate::workspace::{ActivePopover, InspectorTab, SortColumn, Workspace};
+use crate::workspace::{ActivePopover, GroupBy, InspectorTab, SortColumn, TableEntry, Workspace};
 use gpui::{
     ClipboardItem, Context, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString,
     Transformation, Window, div, prelude::*, radians, uniform_list,
 };
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
-    Ease, FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_pane, qubit_status_pill,
+    FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_pane, qubit_status_pill,
     spx as px, status_color, tween, tween_from,
 };
 
@@ -25,16 +25,16 @@ impl Workspace {
             Transition::MICRO,
             window,
         );
-        // Casino slot-reel spin: each click spins 4 stops (one full cycle + next column) over 380ms
-        let reel_target = (self.sort_spin_step * 4) as f32;
-        let reel_pos = tween(
-            "sort-casino-reel",
-            reel_target,
-            Transition::ms(380, Ease::SWIFT),
+        let group_chev_rot = tween(
+            "group-by-chev",
+            if self.popover == ActivePopover::GroupByPicker {
+                1.0
+            } else {
+                0.0
+            },
+            Transition::MICRO,
             window,
         );
-        let reel_dist = (reel_target - reel_pos).abs();
-        let blur_strength = (reel_dist / 1.1).clamp(0.0, 1.0).powf(0.55);
         let kind = self.active_kind;
         let all_columns = kind.columns();
         let inspector_open = self.selected_uid.is_some();
@@ -45,15 +45,14 @@ impl Workspace {
         let visible_cols: Vec<(usize, &'static str, f32)> = all_columns
             .iter()
             .enumerate()
-            .filter(|(ci, (name, _))| {
+            .filter(|(_ci, (name, _))| {
                 if hidden_for_kind.map(|s| s.contains(name)).unwrap_or(false) {
                     return false;
                 }
                 if !inspector_open {
                     true
                 } else {
-                    *ci == 0
-                        || *name == "Status"
+                    *name == "Status"
                         || *name == "Type"
                         || *name == "Ready"
                         || *name == "Age"
@@ -66,6 +65,8 @@ impl Workspace {
             })
             .collect();
         let filtered: Vec<ResourceRow> = self.filtered_rows();
+        let table_entries: Vec<TableEntry> = self.build_table_entries(&filtered);
+        let active_group_by = self.group_by;
         let total_all = self.snapshot.rows(kind).len();
         let shown_count = filtered.len();
         let selected_uid = self.selected_uid.clone();
@@ -183,179 +184,6 @@ impl Workspace {
                                         )
                                     }),
                             )
-                            // Rounded pill well with fully-rounded inner pills (zero square hover bleed!)
-                            // + 120Hz motion-blurred casino slot-reel spin for Name / Status / Age
-                            .child({
-                                let row_h = 18.0f32;
-                                let base_idx = reel_pos.floor() as isize;
-                                let frac = reel_pos - reel_pos.floor();
-                                let slot_label = |idx: isize| -> &'static str {
-                                    match idx.rem_euclid(3) {
-                                        0 => "Name",
-                                        1 => "Status",
-                                        _ => "Age",
-                                    }
-                                };
-                                // Render 3 visible reel items around current fractional scroll position
-                                let cur_lbl = slot_label(base_idx);
-                                let next_lbl = slot_label(base_idx + 1);
-                                let prev_lbl = slot_label(base_idx - 1);
-                                // Dissolve crisp center glyph into a true 2D Gaussian + vertical motion-blur kernel while spinning
-                                let sharp_alpha = (1.0 - blur_strength * 0.94).clamp(0.0, 1.0);
-
-                                let render_reel_item = |lbl: &'static str, y_px: f32| {
-                                    let mut slot = div()
-                                        .absolute()
-                                        .left_0()
-                                        .right_0()
-                                        .top(px(y_px))
-                                        .h(px(row_h))
-                                        .flex()
-                                        .items_center();
-
-                                    if blur_strength > 0.02 {
-                                        // 14-tap 2D Gaussian + vertical directional smear kernel
-                                        let taps: &[(f32, f32, f32)] = &[
-                                            (0.0, -7.0, 0.055),
-                                            (-1.1, -5.0, 0.075),
-                                            (1.1, -5.0, 0.075),
-                                            (-0.8, -3.2, 0.095),
-                                            (0.8, -3.2, 0.095),
-                                            (-1.4, -1.4, 0.105),
-                                            (1.4, -1.4, 0.105),
-                                            (-1.4, 1.4, 0.105),
-                                            (1.4, 1.4, 0.105),
-                                            (-0.8, 3.2, 0.095),
-                                            (0.8, 3.2, 0.095),
-                                            (-1.1, 5.0, 0.075),
-                                            (1.1, 5.0, 0.075),
-                                            (0.0, 7.0, 0.055),
-                                        ];
-                                        for &(dx, dy, weight) in taps {
-                                            slot = slot.child(
-                                                div()
-                                                    .absolute()
-                                                    .left(px(dx * blur_strength))
-                                                    .top(px(dy * blur_strength))
-                                                    .h(px(row_h))
-                                                    .flex()
-                                                    .items_center()
-                                                    .text_size(px(12.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(alpha(t.ink, weight * blur_strength))
-                                                    .child(lbl),
-                                            );
-                                        }
-                                    }
-
-                                    if sharp_alpha > 0.02 {
-                                        slot = slot.child(
-                                            div()
-                                                .text_size(px(12.5))
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(alpha(t.ink, sharp_alpha))
-                                                .child(lbl),
-                                        );
-                                    }
-                                    slot
-                                };
-
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(2.0))
-                                    .p(px(2.0))
-                                    .h(px(32.0))
-                                    .rounded(px(999.0))
-                                    .bg(t.pill_secondary)
-                                    .child(
-                                        div()
-                                            .id("sort-field-btn")
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(5.0))
-                                            .h_full()
-                                            .px(px(10.0))
-                                            .rounded(px(999.0))
-                                            .cursor_pointer()
-                                            .hover(|s| s.bg(t.pill_secondary_hover))
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.sort_col = match this.sort_col {
-                                                    SortColumn::Name => {
-                                                        this.sort_spin_step += 1;
-                                                        SortColumn::Status
-                                                    }
-                                                    SortColumn::Status => {
-                                                        this.sort_spin_step += 1;
-                                                        SortColumn::Age
-                                                    }
-                                                    SortColumn::Age | SortColumn::Cell(..) => {
-                                                        this.sort_spin_step =
-                                                            ((this.sort_spin_step / 3) + 1) * 3;
-                                                        SortColumn::Name
-                                                    }
-                                                };
-                                                cx.notify();
-                                            }))
-                                            .child(
-                                                div()
-                                                    .text_size(px(12.5))
-                                                    .text_color(t.muted)
-                                                    .child("Sort:"),
-                                            )
-                                            // Clipped casino reel viewport (or active custom column label)
-                                            .child(match self.sort_col {
-                                                SortColumn::Cell(_, custom_lbl) => div()
-                                                    .h(px(row_h))
-                                                    .flex()
-                                                    .items_center()
-                                                    .text_size(px(12.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(t.ink)
-                                                    .child(custom_lbl)
-                                                    .into_any_element(),
-                                                _ => div()
-                                                    .relative()
-                                                    .w(px(42.0))
-                                                    .h(px(row_h))
-                                                    .overflow_hidden()
-                                                    .child(render_reel_item(
-                                                        prev_lbl,
-                                                        (-1.0 - frac) * row_h,
-                                                    ))
-                                                    .child(render_reel_item(
-                                                        cur_lbl,
-                                                        -frac * row_h,
-                                                    ))
-                                                    .child(render_reel_item(
-                                                        next_lbl,
-                                                        (1.0 - frac) * row_h,
-                                                    ))
-                                                    .into_any_element(),
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .id("sort-dir-btn")
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .size(px(28.0))
-                                            .rounded(px(999.0))
-                                            .cursor_pointer()
-                                            .hover(|s| s.bg(t.pill_secondary_hover))
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.sort_asc = !this.sort_asc;
-                                                cx.notify();
-                                            }))
-                                            .child(
-                                                qubit_icon("arrow-up", 12.5, t.ink_soft)
-                                                    .with_transformation(Transformation::rotate(
-                                                        radians(sort_dir_rot * std::f32::consts::PI),
-                                                    )),
-                                            ),
-                                    )
-                            })
                             // Subtle restore pill when any columns are hidden
                             .when(hidden_count > 0, |d| {
                                 d.child(
@@ -364,7 +192,7 @@ impl Workspace {
                                         .flex()
                                         .items_center()
                                         .gap(px(4.0))
-                                        .h(px(30.0))
+                                        .h(px(32.0))
                                         .px(px(10.0))
                                         .rounded(px(999.0))
                                         .bg(t.pill_secondary)
@@ -379,6 +207,88 @@ impl Workspace {
                                         .child(qubit_icon("plus", 11.0, t.muted))
                                         .child(format!("{hidden_count} hidden")),
                                 )
+                            })
+                            // Group By dropdown pill (arranges table into collapsible sidebar-style groups)
+                            .child({
+                                let is_grouped = active_group_by != GroupBy::None;
+                                let picker_open = self.popover == ActivePopover::GroupByPicker;
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(2.0))
+                                    .p(px(2.0))
+                                    .h(px(32.0))
+                                    .rounded(px(999.0))
+                                    .bg(if is_grouped || picker_open {
+                                        t.card
+                                    } else {
+                                        t.pill_secondary
+                                    })
+                                    .child(
+                                        div()
+                                            .id("group-by-btn")
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(6.0))
+                                            .h_full()
+                                            .px(px(10.0))
+                                            .rounded(px(999.0))
+                                            .cursor_pointer()
+                                            .hover(|s| s.bg(t.pill_secondary_hover))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.popover = if this.popover
+                                                    == ActivePopover::GroupByPicker
+                                                {
+                                                    ActivePopover::None
+                                                } else {
+                                                    ActivePopover::GroupByPicker
+                                                };
+                                                cx.notify();
+                                            }))
+                                            .child(qubit_icon(
+                                                "layers",
+                                                12.5,
+                                                if is_grouped { t.ink } else { t.muted },
+                                            ))
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.5))
+                                                    .text_color(t.muted)
+                                                    .child("Group by:"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.5))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(t.ink)
+                                                    .child(active_group_by.label()),
+                                            )
+                                            .child(
+                                                qubit_icon("chevron-down", 12.0, t.muted)
+                                                    .with_transformation(Transformation::rotate(
+                                                        radians(
+                                                            group_chev_rot * std::f32::consts::PI,
+                                                        ),
+                                                    )),
+                                            ),
+                                    )
+                                    .when(is_grouped, |d| {
+                                        d.child(
+                                            div()
+                                                .id("group-by-clear-btn")
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .size(px(26.0))
+                                                .rounded(px(999.0))
+                                                .cursor_pointer()
+                                                .hover(|s| s.bg(t.pill_secondary_hover))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.set_group_by(GroupBy::None, cx);
+                                                }))
+                                                .child(qubit_icon("x", 11.5, t.muted)),
+                                        )
+                                    })
                             }),
                     ),
             )
@@ -530,339 +440,565 @@ impl Workspace {
                             )
                             .into_any_element()
                     } else {
-                        let rows = filtered;
+                        let entries = table_entries;
                         let sel_uid = selected_uid;
                         let multi_set = selected_uids;
                         let view_entity = cx.entity().clone();
                         let cols_for_list = visible_cols.clone();
-                        uniform_list("resource-table-rows", rows.len(), move |range, _window, cx| {
+                        uniform_list("resource-table-rows", entries.len(), move |range, _window, cx| {
                             let t = QubitTheme::of(cx);
                             range
-                                .map(|ix| {
-                                    let row = &rows[ix];
-                                    let is_inspected =
-                                        sel_uid.as_deref() == Some(row.uid.as_str());
-                                    let is_multi = multi_set.contains(&row.uid);
-                                    let is_selected = is_inspected || is_multi;
-                                    let uid_down = row.uid.clone();
-                                    let uid_up = row.uid.clone();
-                                    let uid_rclick = row.uid.clone();
-                                    let ent_down = view_entity.clone();
-                                    let ent_move = view_entity.clone();
-                                    let ent_up = view_entity.clone();
-                                    let ent_rclick = view_entity.clone();
-
-                                    let row_usage = row.usage;
-
-                                    div()
-                                        .w_full()
-                                        .h(px(40.0))
-                                        .px(px(8.0))
-                                        .py(px(1.5))
-                                        .child(
-                                            div()
-                                                .id(("tbl-row", ix))
-                                                .w_full()
-                                                .h_full()
-                                                .flex()
-                                                .items_center()
-                                                .px(px(14.0))
-                                                .gap(px(10.0))
-                                                .rounded(px(9.0))
-                                                .bg(if is_multi {
-                                                    alpha(
-                                                        t.violet,
-                                                        if t.is_dark() { 0.20 } else { 0.12 },
-                                                    )
-                                                } else if is_inspected {
-                                                    alpha(
-                                                        t.violet,
-                                                        if t.is_dark() { 0.14 } else { 0.08 },
-                                                    )
-                                                } else {
-                                                    gpui::transparent_black()
-                                                })
-                                                .cursor_pointer()
-                                                .hover(|s| {
-                                                    s.bg(if is_multi {
-                                                        alpha(
-                                                            t.violet,
-                                                            if t.is_dark() { 0.24 } else { 0.16 },
-                                                        )
-                                                    } else if is_inspected {
-                                                        alpha(t.violet, 0.16)
-                                                    } else {
-                                                        t.hover
+                                .map(|ix| match &entries[ix] {
+                                    TableEntry::GroupHeader {
+                                        key,
+                                        subtitle,
+                                        count,
+                                        collapsed,
+                                    } => {
+                                        let key_click = key.clone();
+                                        let ent_toggle = view_entity.clone();
+                                        let is_status_grp = active_group_by == GroupBy::Status
+                                            || matches!(active_group_by, GroupBy::Cell(_, "Type"));
+                                        let expanded = !*collapsed;
+                                        div()
+                                            .w_full()
+                                            .h(px(40.0))
+                                            .px(px(8.0))
+                                            .pt(px(5.0))
+                                            .pb(px(1.5))
+                                            .child(
+                                                div()
+                                                    .id(("tbl-grp", ix))
+                                                    .w_full()
+                                                    .h_full()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_between()
+                                                    .px(px(12.0))
+                                                    .rounded(px(9.0))
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.bg(t.hover))
+                                                    .on_click(move |_, _, cx| {
+                                                        ent_toggle.update(cx, |this, cx| {
+                                                            this.toggle_table_group(
+                                                                &key_click, cx,
+                                                            );
+                                                        });
                                                     })
-                                                })
-                                                // Left mouse down: Cmd-toggle, Shift-range, or start drag-select
-                                                .on_mouse_down(
-                                                    MouseButton::Left,
-                                                    move |ev: &MouseDownEvent, _window, cx| {
-                                                        ent_down.update(cx, |this, cx| {
-                                                            this.popover = ActivePopover::None;
-                                                            if ev.modifiers.platform {
-                                                                if !this
-                                                                    .selected_uids
-                                                                    .remove(&uid_down)
-                                                                {
-                                                                    this.selected_uids
-                                                                        .insert(uid_down.clone());
-                                                                }
-                                                                this.selection_anchor = Some(ix);
-                                                                this.row_drag_active = false;
-                                                            } else if ev.modifiers.shift {
-                                                                let anchor = this
-                                                                    .selection_anchor
-                                                                    .unwrap_or(ix);
-                                                                let lo = anchor.min(ix);
-                                                                let hi = anchor.max(ix);
-                                                                let cur = this.filtered_rows();
-                                                                this.selected_uids.clear();
-                                                                for r in cur
-                                                                    .iter()
-                                                                    .skip(lo)
-                                                                    .take(hi - lo + 1)
-                                                                {
-                                                                    this.selected_uids
-                                                                        .insert(r.uid.clone());
-                                                                }
-                                                                this.row_drag_active = false;
-                                                            } else {
-                                                                this.row_drag_active = true;
-                                                                this.row_drag_moved = false;
-                                                                this.row_drag_anchor = Some(ix);
-                                                            }
-                                                            cx.notify();
-                                                        });
-                                                    },
-                                                )
-                                                // Drag across rows to select a contiguous range
-                                                .on_mouse_move(
-                                                    move |_ev: &MouseMoveEvent, _window, cx| {
-                                                        ent_move.update(cx, |this, cx| {
-                                                            if !this.row_drag_active {
-                                                                return;
-                                                            }
-                                                            let Some(anchor) = this.row_drag_anchor
-                                                            else {
-                                                                return;
-                                                            };
-                                                            if anchor != ix || this.row_drag_moved {
-                                                                this.row_drag_moved = true;
-                                                                let lo = anchor.min(ix);
-                                                                let hi = anchor.max(ix);
-                                                                let cur = this.filtered_rows();
-                                                                this.selected_uids.clear();
-                                                                for r in cur
-                                                                    .iter()
-                                                                    .skip(lo)
-                                                                    .take(hi - lo + 1)
-                                                                {
-                                                                    this.selected_uids
-                                                                        .insert(r.uid.clone());
-                                                                }
-                                                                this.selection_anchor = Some(anchor);
-                                                                cx.notify();
-                                                            }
-                                                        });
-                                                    },
-                                                )
-                                                // Left mouse up: plain click opens Inspector; drag keeps multi-selection
-                                                .on_mouse_up(
-                                                    MouseButton::Left,
-                                                    move |ev, window, cx| {
-                                                        if ev.modifiers.platform
-                                                            || ev.modifiers.shift
-                                                        {
-                                                            return;
-                                                        }
-                                                        ent_up.update(cx, |this, cx| {
-                                                            let was_drag = this.row_drag_active
-                                                                && this.row_drag_moved;
-                                                            this.row_drag_active = false;
-                                                            this.row_drag_moved = false;
-                                                            this.row_drag_anchor = None;
-                                                            if !was_drag {
-                                                                this.selected_uids.clear();
-                                                                this.selection_anchor = Some(ix);
-                                                                this.select_resource_by_uid(
-                                                                    &uid_up, window, cx,
-                                                                );
-                                                            } else {
-                                                                cx.notify();
-                                                            }
-                                                        });
-                                                    },
-                                                )
-                                                // Right-click context menu on row (preserves multi-select if right-clicking inside it)
-                                                .on_mouse_down(
-                                                    MouseButton::Right,
-                                                    move |ev: &MouseDownEvent, _window, cx| {
-                                                        ent_rclick.update(cx, |this, cx| {
-                                                            if !this
-                                                                .selected_uids
-                                                                .contains(&uid_rclick)
-                                                            {
-                                                                this.selected_uids.clear();
-                                                                this.selected_uids
-                                                                    .insert(uid_rclick.clone());
-                                                                this.selection_anchor = Some(ix);
-                                                            }
-                                                            this.context_menu_uid =
-                                                                Some(uid_rclick.clone());
-                                                            this.context_menu_pos = Some((
-                                                                f32::from(ev.position.x),
-                                                                f32::from(ev.position.y),
-                                                            ));
-                                                            this.popover =
-                                                                ActivePopover::RowContextMenu;
-                                                            cx.notify();
-                                                        });
-                                                        cx.stop_propagation();
-                                                    },
-                                                )
-                                                // Name cell (strict min_w_0 + flex_1 so columns align to the exact pixel!)
-                                                .child(
-                                                    div()
-                                                        .flex_1()
-                                                        .min_w_0()
-                                                        .flex()
-                                                        .items_center()
-                                                        .gap(px(8.0))
-                                                        .overflow_hidden()
-                                                        .child(
-                                                            div()
-                                                                .size(px(6.5))
-                                                                .rounded(px(999.0))
-                                                                .bg(status_color(&row.status, &t))
-                                                                .flex_shrink_0(),
-                                                        )
-                                                        .child(
-                                                            div()
-                                                                .flex_1()
-                                                                .min_w_0()
-                                                                .font_family(FONT_SANS)
-                                                                .font_weight(if is_selected {
-                                                                    FontWeight::MEDIUM
-                                                                } else {
-                                                                    FontWeight::NORMAL
-                                                                })
-                                                                .text_size(px(13.0))
-                                                                .text_color(t.ink)
-                                                                .truncate()
-                                                                .child(SharedString::from(
-                                                                    row.name.clone(),
-                                                                )),
-                                                        ),
-                                                )
-                                                // Dynamic columns for this ResourceKind
-                                                .children(cols_for_list.iter().map(
-                                                    |(ci, col_name, width)| {
-                                                        let val = row
-                                                            .cells
-                                                            .get(*ci)
-                                                            .cloned()
-                                                            .unwrap_or_else(|| "—".into());
-                                                        let is_status_col = *col_name == "Status"
-                                                            || *col_name == "Type";
-                                                        let is_usage_col = *col_name == "Usage";
+                                                    .child(
                                                         div()
-                                                            .w(px(*width))
-                                                            .flex_shrink_0()
-                                                            .overflow_hidden()
                                                             .flex()
                                                             .items_center()
-                                                            .child(if is_usage_col {
-                                                                let u =
-                                                                    row_usage.unwrap_or_default();
-                                                                render_usage_bars(u, &t)
-                                                                    .into_any_element()
-                                                            } else if is_status_col
-                                                                && !val.is_empty()
-                                                                && val != "—"
-                                                            {
-                                                                if let Some((st_part, cnt_part)) =
-                                                                    val.split_once(" | ")
-                                                                {
-                                                                    let dot_col =
-                                                                        status_color(st_part, &t);
-                                                                    div()
-                                                                        .flex()
-                                                                        .items_center()
-                                                                        .gap(px(6.0))
-                                                                        .px(px(9.0))
-                                                                        .py(px(3.0))
-                                                                        .rounded(px(999.0))
-                                                                        .bg(t.pill_secondary)
-                                                                        .font_family(FONT_SANS)
-                                                                        .font_weight(
-                                                                            FontWeight::MEDIUM,
-                                                                        )
-                                                                        .text_size(px(11.5))
-                                                                        .line_height(px(15.0))
-                                                                        .flex_shrink_0()
-                                                                        .child(
-                                                                            div()
-                                                                                .size(px(6.0))
-                                                                                .rounded(px(999.0))
-                                                                                .bg(dot_col)
-                                                                                .flex_shrink_0(),
-                                                                        )
-                                                                        .child(
-                                                                            div()
-                                                                                .text_color(t.ink)
-                                                                                .child(
-                                                                                    st_part
-                                                                                        .to_string(),
-                                                                                ),
-                                                                        )
-                                                                        .child(
-                                                                            div()
-                                                                                .text_color(alpha(
-                                                                                    t.muted, 0.5,
-                                                                                ))
-                                                                                .child("|"),
-                                                                        )
-                                                                        .child(
-                                                                            div()
-                                                                                .text_color(t.muted)
-                                                                                .child(
-                                                                                    cnt_part
-                                                                                        .to_string(),
-                                                                                ),
-                                                                        )
-                                                                        .into_any_element()
-                                                                } else {
-                                                                    qubit_status_pill(
-                                                                        val.clone(),
-                                                                        status_color(&val, &t),
-                                                                        &t,
-                                                                    )
-                                                                    .into_any_element()
-                                                                }
-                                                            } else {
-                                                                div()
-                                                                    .w_full()
-                                                                    .font_family(FONT_SANS)
-                                                                    .text_size(px(12.5))
-                                                                    .text_color(
-                                                                        if *ci == 0
-                                                                            && *col_name
-                                                                                == "Namespace"
-                                                                        {
-                                                                            t.ink_soft
+                                                            .gap(px(8.0))
+                                                            .min_w_0()
+                                                            .child(
+                                                                qubit_icon(
+                                                                    "chevron-right",
+                                                                    12.0,
+                                                                    t.muted,
+                                                                )
+                                                                .with_transformation(
+                                                                    Transformation::rotate(radians(
+                                                                        if expanded {
+                                                                            std::f32::consts::FRAC_PI_2
                                                                         } else {
-                                                                            t.muted
+                                                                            0.0
+                                                                        },
+                                                                    )),
+                                                                ),
+                                                            )
+                                                            .child(if is_status_grp {
+                                                                div()
+                                                                    .size(px(7.0))
+                                                                    .rounded(px(999.0))
+                                                                    .bg(status_color(key, &t))
+                                                                    .flex_shrink_0()
+                                                                    .into_any_element()
+                                                            } else {
+                                                                qubit_icon(
+                                                                    active_group_by.icon(),
+                                                                    13.0,
+                                                                    t.muted,
+                                                                )
+                                                                .into_any_element()
+                                                            })
+                                                            .child(
+                                                                div()
+                                                                    .font_family(FONT_SANS)
+                                                                    .text_size(px(13.5))
+                                                                    .font_weight(
+                                                                        FontWeight::SEMIBOLD,
+                                                                    )
+                                                                    .text_color(t.ink)
+                                                                    .truncate()
+                                                                    .child(SharedString::from(
+                                                                        key.clone(),
+                                                                    )),
+                                                            )
+                                                            .when_some(*subtitle, |d, sub| {
+                                                                d.child(
+                                                                    div()
+                                                                        .font_family(FONT_SANS)
+                                                                        .text_size(px(11.5))
+                                                                        .text_color(t.muted)
+                                                                        .flex_shrink_0()
+                                                                        .child(sub),
+                                                                )
+                                                            }),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .px(px(8.0))
+                                                            .py(px(1.5))
+                                                            .rounded(px(999.0))
+                                                            .bg(t.pane)
+                                                            .font_family(FONT_SANS)
+                                                            .text_size(px(11.5))
+                                                            .font_weight(FontWeight::MEDIUM)
+                                                            .text_color(t.muted)
+                                                            .child(count.to_string()),
+                                                    ),
+                                            )
+                                            .into_any_element()
+                                    }
+                                    TableEntry::Row {
+                                        row,
+                                        flat_ix,
+                                        grouped,
+                                        is_last_in_group,
+                                    } => {
+                                        let row_ix = *flat_ix;
+                                        let is_grouped = *grouped;
+                                        let is_last = *is_last_in_group;
+                                        let is_inspected =
+                                            sel_uid.as_deref() == Some(row.uid.as_str());
+                                        let is_multi = multi_set.contains(&row.uid);
+                                        let is_selected = is_inspected || is_multi;
+                                        let uid_down = row.uid.clone();
+                                        let uid_up = row.uid.clone();
+                                        let uid_rclick = row.uid.clone();
+                                        let ent_down = view_entity.clone();
+                                        let ent_move = view_entity.clone();
+                                        let ent_up = view_entity.clone();
+                                        let ent_rclick = view_entity.clone();
+
+                                        let row_usage = row.usage;
+
+                                        div()
+                                            .relative()
+                                            .w_full()
+                                            .h(px(40.0))
+                                            .pl(px(if is_grouped { 28.0 } else { 8.0 }))
+                                            .pr(px(8.0))
+                                            .py(px(1.5))
+                                            // Sidebar-matching vertical tree guide line for grouped child rows
+                                            .when(is_grouped, |d| {
+                                                d.child(
+                                                    div()
+                                                        .absolute()
+                                                        .left(px(20.0))
+                                                        .top_0()
+                                                        .w(px(1.0))
+                                                        .h(if is_last {
+                                                            px(30.0)
+                                                        } else {
+                                                            px(40.0)
+                                                        })
+                                                        .bg(alpha(t.ink, 0.09)),
+                                                )
+                                            })
+                                            .child(
+                                                div()
+                                                    .id(("tbl-row", ix))
+                                                    .w_full()
+                                                    .h_full()
+                                                    .flex()
+                                                    .items_center()
+                                                    .px(px(14.0))
+                                                    .gap(px(10.0))
+                                                    .rounded(px(9.0))
+                                                    .bg(if is_multi {
+                                                        alpha(
+                                                            t.violet,
+                                                            if t.is_dark() { 0.20 } else { 0.12 },
+                                                        )
+                                                    } else if is_inspected {
+                                                        alpha(
+                                                            t.violet,
+                                                            if t.is_dark() { 0.14 } else { 0.08 },
+                                                        )
+                                                    } else {
+                                                        gpui::transparent_black()
+                                                    })
+                                                    .cursor_pointer()
+                                                    .hover(|s| {
+                                                        s.bg(if is_multi {
+                                                            alpha(
+                                                                t.violet,
+                                                                if t.is_dark() {
+                                                                    0.24
+                                                                } else {
+                                                                    0.16
+                                                                },
+                                                            )
+                                                        } else if is_inspected {
+                                                            alpha(t.violet, 0.16)
+                                                        } else {
+                                                            t.hover
+                                                        })
+                                                    })
+                                                    // Left mouse down: Cmd-toggle, Shift-range, or start drag-select
+                                                    .on_mouse_down(
+                                                        MouseButton::Left,
+                                                        move |ev: &MouseDownEvent, _window, cx| {
+                                                            ent_down.update(cx, |this, cx| {
+                                                                this.popover = ActivePopover::None;
+                                                                if ev.modifiers.platform {
+                                                                    if !this
+                                                                        .selected_uids
+                                                                        .remove(&uid_down)
+                                                                    {
+                                                                        this.selected_uids.insert(
+                                                                            uid_down.clone(),
+                                                                        );
+                                                                    }
+                                                                    this.selection_anchor =
+                                                                        Some(row_ix);
+                                                                    this.row_drag_active = false;
+                                                                } else if ev.modifiers.shift {
+                                                                    let anchor = this
+                                                                        .selection_anchor
+                                                                        .unwrap_or(row_ix);
+                                                                    let lo = anchor.min(row_ix);
+                                                                    let hi = anchor.max(row_ix);
+                                                                    let cur =
+                                                                        this.visible_table_rows();
+                                                                    this.selected_uids.clear();
+                                                                    for r in cur
+                                                                        .iter()
+                                                                        .skip(lo)
+                                                                        .take(hi - lo + 1)
+                                                                    {
+                                                                        this.selected_uids
+                                                                            .insert(r.uid.clone());
+                                                                    }
+                                                                    this.row_drag_active = false;
+                                                                } else {
+                                                                    this.row_drag_active = true;
+                                                                    this.row_drag_moved = false;
+                                                                    this.row_drag_anchor =
+                                                                        Some(row_ix);
+                                                                }
+                                                                cx.notify();
+                                                            });
+                                                        },
+                                                    )
+                                                    // Drag across rows to select a contiguous range
+                                                    .on_mouse_move(
+                                                        move |_ev: &MouseMoveEvent, _window, cx| {
+                                                            ent_move.update(cx, |this, cx| {
+                                                                if !this.row_drag_active {
+                                                                    return;
+                                                                }
+                                                                let Some(anchor) =
+                                                                    this.row_drag_anchor
+                                                                else {
+                                                                    return;
+                                                                };
+                                                                if anchor != row_ix
+                                                                    || this.row_drag_moved
+                                                                {
+                                                                    this.row_drag_moved = true;
+                                                                    let lo = anchor.min(row_ix);
+                                                                    let hi = anchor.max(row_ix);
+                                                                    let cur =
+                                                                        this.visible_table_rows();
+                                                                    this.selected_uids.clear();
+                                                                    for r in cur
+                                                                        .iter()
+                                                                        .skip(lo)
+                                                                        .take(hi - lo + 1)
+                                                                    {
+                                                                        this.selected_uids
+                                                                            .insert(r.uid.clone());
+                                                                    }
+                                                                    this.selection_anchor =
+                                                                        Some(anchor);
+                                                                    cx.notify();
+                                                                }
+                                                            });
+                                                        },
+                                                    )
+                                                    // Left mouse up: plain click opens Inspector; drag keeps multi-selection
+                                                    .on_mouse_up(
+                                                        MouseButton::Left,
+                                                        move |ev, window, cx| {
+                                                            if ev.modifiers.platform
+                                                                || ev.modifiers.shift
+                                                            {
+                                                                return;
+                                                            }
+                                                            ent_up.update(cx, |this, cx| {
+                                                                let was_drag = this.row_drag_active
+                                                                    && this.row_drag_moved;
+                                                                this.row_drag_active = false;
+                                                                this.row_drag_moved = false;
+                                                                this.row_drag_anchor = None;
+                                                                if !was_drag {
+                                                                    this.selected_uids.clear();
+                                                                    this.selection_anchor =
+                                                                        Some(row_ix);
+                                                                    this.select_resource_by_uid(
+                                                                        &uid_up, window, cx,
+                                                                    );
+                                                                } else {
+                                                                    cx.notify();
+                                                                }
+                                                            });
+                                                        },
+                                                    )
+                                                    // Right-click context menu on row (preserves multi-select if right-clicking inside it)
+                                                    .on_mouse_down(
+                                                        MouseButton::Right,
+                                                        move |ev: &MouseDownEvent, _window, cx| {
+                                                            ent_rclick.update(cx, |this, cx| {
+                                                                if !this
+                                                                    .selected_uids
+                                                                    .contains(&uid_rclick)
+                                                                {
+                                                                    this.selected_uids.clear();
+                                                                    this.selected_uids.insert(
+                                                                        uid_rclick.clone(),
+                                                                    );
+                                                                    this.selection_anchor =
+                                                                        Some(row_ix);
+                                                                }
+                                                                this.context_menu_uid =
+                                                                    Some(uid_rclick.clone());
+                                                                this.context_menu_pos = Some((
+                                                                    f32::from(ev.position.x),
+                                                                    f32::from(ev.position.y),
+                                                                ));
+                                                                this.popover =
+                                                                    ActivePopover::RowContextMenu;
+                                                                cx.notify();
+                                                            });
+                                                            cx.stop_propagation();
+                                                        },
+                                                    )
+                                                    // Name cell formatted as `namespace / name` with subtle gray `/`
+                                                    .child(
+                                                        div()
+                                                            .flex_1()
+                                                            .min_w_0()
+                                                            .flex()
+                                                            .items_center()
+                                                            .gap(px(8.0))
+                                                            .overflow_hidden()
+                                                            .child(
+                                                                div()
+                                                                    .size(px(6.5))
+                                                                    .rounded(px(999.0))
+                                                                    .bg(status_color(
+                                                                        &row.status,
+                                                                        &t,
+                                                                    ))
+                                                                    .flex_shrink_0(),
+                                                            )
+                                                            .child(
+                                                                div()
+                                                                    .flex_1()
+                                                                    .min_w_0()
+                                                                    .flex()
+                                                                    .items_center()
+                                                                    .gap(px(5.0))
+                                                                    .overflow_hidden()
+                                                                    .when_some(
+                                                                        row.namespace
+                                                                            .as_ref()
+                                                                            .filter(|s| {
+                                                                                !s.is_empty()
+                                                                            }),
+                                                                        |d, ns| {
+                                                                            d.child(
+                                                                                div()
+                                                                                    .max_w(px(
+                                                                                        140.0,
+                                                                                    ))
+                                                                                    .flex_shrink_0()
+                                                                                    .font_family(
+                                                                                        FONT_SANS,
+                                                                                    )
+                                                                                    .text_size(px(
+                                                                                        13.0,
+                                                                                    ))
+                                                                                    .text_color(
+                                                                                        t.ink_soft,
+                                                                                    )
+                                                                                    .truncate()
+                                                                                    .child(
+                                                                                        SharedString::from(
+                                                                                            ns.clone(),
+                                                                                        ),
+                                                                                    ),
+                                                                            )
+                                                                            .child(
+                                                                                div()
+                                                                                    .flex_shrink_0()
+                                                                                    .font_family(
+                                                                                        FONT_SANS,
+                                                                                    )
+                                                                                    .text_size(px(
+                                                                                        13.0,
+                                                                                    ))
+                                                                                    .text_color(
+                                                                                        alpha(
+                                                                                            t.muted,
+                                                                                            0.55,
+                                                                                        ),
+                                                                                    )
+                                                                                    .child("/"),
+                                                                            )
                                                                         },
                                                                     )
-                                                                    .truncate()
-                                                                    .child(val)
-                                                                    .into_any_element()
-                                                            })
-                                                    },
-                                                )),
-                                        )
+                                                                    .child(
+                                                                        div()
+                                                                            .flex_1()
+                                                                            .min_w_0()
+                                                                            .font_family(FONT_SANS)
+                                                                            .font_weight(
+                                                                                if is_selected {
+                                                                                    FontWeight::MEDIUM
+                                                                                } else {
+                                                                                    FontWeight::NORMAL
+                                                                                },
+                                                                            )
+                                                                            .text_size(px(13.0))
+                                                                            .text_color(t.ink)
+                                                                            .truncate()
+                                                                            .child(
+                                                                                SharedString::from(
+                                                                                    row.name
+                                                                                        .clone(),
+                                                                                ),
+                                                                            ),
+                                                                    ),
+                                                            ),
+                                                    )
+                                                    // Dynamic columns for this ResourceKind
+                                                    .children(cols_for_list.iter().map(
+                                                        |(ci, col_name, width)| {
+                                                            let val = row
+                                                                .cells
+                                                                .get(*ci)
+                                                                .cloned()
+                                                                .unwrap_or_else(|| "—".into());
+                                                            let is_status_col = *col_name
+                                                                == "Status"
+                                                                || *col_name == "Type";
+                                                            let is_usage_col =
+                                                                *col_name == "Usage";
+                                                            div()
+                                                                .w(px(*width))
+                                                                .flex_shrink_0()
+                                                                .overflow_hidden()
+                                                                .flex()
+                                                                .items_center()
+                                                                .child(if is_usage_col {
+                                                                    let u = row_usage
+                                                                        .unwrap_or_default();
+                                                                    render_usage_bars(u, &t)
+                                                                        .into_any_element()
+                                                                } else if is_status_col
+                                                                    && !val.is_empty()
+                                                                    && val != "—"
+                                                                {
+                                                                    if let Some((
+                                                                        st_part,
+                                                                        cnt_part,
+                                                                    )) = val.split_once(" | ")
+                                                                    {
+                                                                        let dot_col = status_color(
+                                                                            st_part, &t,
+                                                                        );
+                                                                        div()
+                                                                            .flex()
+                                                                            .items_center()
+                                                                            .gap(px(6.0))
+                                                                            .px(px(9.0))
+                                                                            .py(px(3.0))
+                                                                            .rounded(px(999.0))
+                                                                            .bg(t.pill_secondary)
+                                                                            .font_family(FONT_SANS)
+                                                                            .font_weight(
+                                                                                FontWeight::MEDIUM,
+                                                                            )
+                                                                            .text_size(px(11.5))
+                                                                            .line_height(px(15.0))
+                                                                            .flex_shrink_0()
+                                                                            .child(
+                                                                                div()
+                                                                                    .size(px(6.0))
+                                                                                    .rounded(px(
+                                                                                        999.0,
+                                                                                    ))
+                                                                                    .bg(dot_col)
+                                                                                    .flex_shrink_0(),
+                                                                            )
+                                                                            .child(
+                                                                                div()
+                                                                                    .text_color(
+                                                                                        t.ink,
+                                                                                    )
+                                                                                    .child(
+                                                                                        st_part
+                                                                                            .to_string(),
+                                                                                    ),
+                                                                            )
+                                                                            .child(
+                                                                                div()
+                                                                                    .text_color(
+                                                                                        alpha(
+                                                                                            t.muted,
+                                                                                            0.5,
+                                                                                        ),
+                                                                                    )
+                                                                                    .child("|"),
+                                                                            )
+                                                                            .child(
+                                                                                div()
+                                                                                    .text_color(
+                                                                                        t.muted,
+                                                                                    )
+                                                                                    .child(
+                                                                                        cnt_part
+                                                                                            .to_string(),
+                                                                                    ),
+                                                                            )
+                                                                            .into_any_element()
+                                                                    } else {
+                                                                        qubit_status_pill(
+                                                                            val.clone(),
+                                                                            status_color(&val, &t),
+                                                                            &t,
+                                                                        )
+                                                                        .into_any_element()
+                                                                    }
+                                                                } else {
+                                                                    div()
+                                                                        .w_full()
+                                                                        .font_family(FONT_SANS)
+                                                                        .text_size(px(12.5))
+                                                                        .text_color(t.muted)
+                                                                        .truncate()
+                                                                        .child(val)
+                                                                        .into_any_element()
+                                                                })
+                                                        },
+                                                    )),
+                                            )
+                                            .into_any_element()
+                                    }
                                 })
                                 .collect()
                         })
@@ -1041,6 +1177,127 @@ impl Workspace {
                         )
                     }),
             )
+    }
+
+    /// Floating dropdown popover for selecting the active table Group By column (pure fade-in).
+    pub(crate) fn render_group_by_popover(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let t = QubitTheme::of(cx);
+        let p = tween_from("group-by-pop-in", 0.0, 1.0, Transition::OVERLAY, window);
+        let options = GroupBy::available_for(self.active_kind);
+        let active = self.group_by;
+        let right_offset = if self.selected_uid.is_some() {
+            self.inspector_width + 28.0
+        } else {
+            20.0
+        };
+
+        div()
+            .id("group-by-backdrop")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.popover = ActivePopover::None;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    this.popover = ActivePopover::None;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .id("group-by-popover")
+                    .absolute()
+                    .top(px(96.0))
+                    .right(px(right_offset))
+                    .opacity(p)
+                    .w(px(216.0))
+                    .max_h(px(360.0))
+                    .bg(t.popover)
+                    .border_1()
+                    .border_color(t.rule)
+                    .rounded(t.pane_radius)
+                    .p(px(6.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .overflow_y_scroll()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .px(px(10.0))
+                            .py(px(4.0))
+                            .font_family(FONT_SANS)
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(t.muted)
+                            .child("GROUP ROWS BY"),
+                    )
+                    .children(options.into_iter().enumerate().map(|(i, opt)| {
+                        let selected = opt == active;
+                        div()
+                            .id(("grp-opt", i))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(8.0))
+                            .px(px(10.0))
+                            .py(px(6.5))
+                            .rounded(px(9.0))
+                            .bg(if selected {
+                                t.pane
+                            } else {
+                                gpui::transparent_black()
+                            })
+                            .cursor_pointer()
+                            .hover(|s| s.bg(t.hover))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_group_by(opt, cx);
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .min_w_0()
+                                    .child(qubit_icon(
+                                        opt.icon(),
+                                        13.0,
+                                        if selected { t.ink } else { t.muted },
+                                    ))
+                                    .child(
+                                        div()
+                                            .font_family(FONT_SANS)
+                                            .text_size(px(12.5))
+                                            .font_weight(if selected {
+                                                FontWeight::MEDIUM
+                                            } else {
+                                                FontWeight::NORMAL
+                                            })
+                                            .text_color(t.ink)
+                                            .truncate()
+                                            .child(opt.label()),
+                                    ),
+                            )
+                            .when(selected, |d| d.child(qubit_icon("check", 13.0, t.ink)))
+                    })),
+            )
+            .into_any_element()
     }
 
     /// Floating right-click context menu on table rows (supports single-row and multi-select bulk actions).

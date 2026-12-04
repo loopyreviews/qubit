@@ -255,6 +255,9 @@ impl Workspace {
         let t = QubitTheme::of(cx);
         match self.popover {
             ActivePopover::None => div().into_any_element(),
+            ActivePopover::GroupByPicker => {
+                self.render_group_by_popover(window, cx).into_any_element()
+            }
             ActivePopover::InspectorActions => {
                 self.render_inspector_actions_popover(window, cx).into_any_element()
             }
