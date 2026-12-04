@@ -148,7 +148,7 @@ impl SshWorkspace {
         } else if let Some(at) = self.last_sync.as_ref().and_then(|r| r.at) {
             div().text_size(px(12.0)).text_color(t.muted).child(format!("Synced {}", ago(at))).into_any_element()
         } else {
-            div().into_any_element()
+            div().text_size(px(12.0)).text_color(t.muted).child("Not synced yet").into_any_element()
         };
 
         let card = |rows: Vec<AnyElement>| {
@@ -192,10 +192,10 @@ impl SshWorkspace {
             )
             .into_any_element(),
         ]);
-        let sync = card(vec![
+        let mut sync_rows = vec![
             setting_row(
                 "Server",
-                None,
+                if server.is_some() { None } else { Some("Your vault stays encrypted on this Mac") },
                 div()
                     .flex()
                     .items_center()
@@ -209,7 +209,9 @@ impl SshWorkspace {
                 &t,
             )
             .into_any_element(),
-            setting_row(
+        ];
+        if server.is_some() {
+            sync_rows.push(setting_row(
                 "Status",
                 None,
                 div()
@@ -217,16 +219,15 @@ impl SshWorkspace {
                     .items_center()
                     .gap(px(10.0))
                     .child(sync_status)
-                    .when(server.is_some(), |d| {
-                        d.child(
-                            btn("set-sync", "Sync now", Some("refresh"), Tone::Secondary, !self.syncing, &t)
-                                .on_click(cx.listener(|this, _, _, cx| this.sync_now(true, cx))),
-                        )
-                    }),
+                    .child(
+                        btn("set-sync", "Sync now", Some("refresh"), Tone::Secondary, !self.syncing, &t)
+                            .on_click(cx.listener(|this, _, _, cx| this.sync_now(true, cx))),
+                    ),
                 &t,
             )
-            .into_any_element(),
-        ]);
+            .into_any_element());
+        }
+        let sync = card(sync_rows);
         let acct = card(vec![
             setting_row(
                 account.as_ref().map(|a| if a.name.trim().is_empty() { a.email.clone() } else { a.name.clone() }).unwrap_or_default(),

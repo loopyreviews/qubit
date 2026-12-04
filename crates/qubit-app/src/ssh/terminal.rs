@@ -590,9 +590,11 @@ impl SshWorkspace {
                             .py(px(10.0))
                             .flex()
                             .gap(px(9.0))
-                            .child(qubit_icon("alert-octagon", 16.0, gpui::white()))
+                            .child(div().flex_shrink_0().pt(px(1.0)).child(qubit_icon("alert-octagon", 16.0, gpui::white())))
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
                                     .text_size(px(12.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(gpui::white())
