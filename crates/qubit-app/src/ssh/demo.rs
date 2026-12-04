@@ -56,15 +56,32 @@ impl SshWorkspace {
             return;
         }
         let _ = window;
+        // QUBIT_SSH_SERVER=http://127.0.0.1:8787 signs the demo up against a real qubit-server so
+        // orgs, members, invites, the CA and the audit log are live. Without it the account is
+        // local-only and organizations (which need a server) are skipped.
+        let server = std::env::var("QUBIT_SSH_SERVER").ok().filter(|s| !s.trim().is_empty());
         self.with_vault(
             cx,
-            |v| async move {
-                v.create_local_account("Ada Lovelace", "ada@acme.dev", DEMO_PASSWORD).await?;
-                let org = v.create_org("Acme Robotics").await?;
+            move |v| async move {
+                let org = match server.as_deref() {
+                    Some(url) => {
+                        v.sign_up(url, "Ada Lovelace", "ada@acme.dev", DEMO_PASSWORD).await?;
+                        Some(v.create_org("Acme Robotics").await?)
+                    }
+                    None => {
+                        v.create_local_account("Ada Lovelace", "ada@acme.dev", DEMO_PASSWORD).await?;
+                        None
+                    }
+                };
                 let vaults = v.vaults();
                 let personal = vaults.iter().find(|x| x.owner == VaultOwner::Personal).map(|x| x.id).ok_or_else(|| anyhow::anyhow!("no personal vault"))?;
-                let shared = vaults.iter().find(|x| x.owner == VaultOwner::Org(org.id)).map(|x| x.id).unwrap_or(personal);
-                v.create_vault(org.id, "Production").await?;
+                let shared = org
+                    .as_ref()
+                    .and_then(|o| vaults.iter().find(|x| x.owner == VaultOwner::Org(o.id)).map(|x| x.id))
+                    .unwrap_or(personal);
+                if let Some(o) = &org {
+                    v.create_vault(o.id, "Production").await?;
+                }
 
                 let save = |vault, item| {
                     let v = v.clone();
@@ -143,8 +160,10 @@ impl SshWorkspace {
                 ] {
                     save(personal, VaultItem::KnownHost(KnownHost { host: h.into(), key_type: kt.into(), public_key: String::new(), fingerprint: fp.into(), added_at: Some(Utc::now() - ChronoDuration::days(days)) })).await?;
                 }
-                v.save_access_policy(qubit_model::AccessPolicy { id: Uuid::nil(), org_id: org.id, name: "Production on-call".into(), roles: vec![Role::Owner, Role::Admin], principals: vec!["deploy".into(), "ops".into()], host_patterns: vec!["*.acme.dev".into(), "10.0.*".into()], max_ttl_secs: 8 * 3600 }).await?;
-                v.save_access_policy(qubit_model::AccessPolicy { id: Uuid::nil(), org_id: org.id, name: "Engineers read-only".into(), roles: vec![Role::Member], principals: vec!["readonly".into()], host_patterns: vec!["10.0.1.*".into()], max_ttl_secs: 4 * 3600 }).await?;
+                if let Some(org) = &org {
+                    v.save_access_policy(qubit_model::AccessPolicy { id: Uuid::nil(), org_id: org.id, name: "Production on-call".into(), roles: vec![Role::Owner, Role::Admin], principals: vec!["deploy".into(), "ops".into()], host_patterns: vec!["*.acme.dev".into(), "10.0.*".into()], max_ttl_secs: 8 * 3600 }).await?;
+                    v.save_access_policy(qubit_model::AccessPolicy { id: Uuid::nil(), org_id: org.id, name: "Engineers read-only".into(), roles: vec![Role::Member], principals: vec!["readonly".into()], host_patterns: vec!["10.0.1.*".into()], max_ttl_secs: 4 * 3600 }).await?;
+                }
                 Ok((ids, db_id, bastion_id, pg))
             },
             move |s, res, cx| match res {
@@ -154,6 +173,8 @@ impl SshWorkspace {
                     s.prefs.last_connected.insert(bastion_id, now - ChronoDuration::hours(2));
                     s.prefs.last_connected.insert(db_id, now - ChronoDuration::days(1));
                     s.demo_ids = Some((ids, db_id, bastion_id, pg));
+                    s.org.loaded_for = None;
+                    s.load_orgs(cx);
                     // Let the change feed refresh and orgs load before staging the screen.
                     cx.spawn(async move |this, cx| {
                         cx.background_executor().timer(Duration::from_millis(250)).await;

@@ -789,21 +789,29 @@ impl SshWorkspace {
     // ---------------------------------------------------------------------------------------
 
     /// Run a vault call on the tokio runtime and hand its result back on the UI thread.
+    /// Runs a vault call on the tokio runtime and hands the result back on the UI thread.
+    ///
+    /// The future is built and driven on a tokio blocking thread, so only the closure has to be
+    /// `Send`: rustc can't prove the vault's futures `Send` for every lifetime (they hold
+    /// `AsyncFnMut(&Client)` closures), which a plain `spawn` would require.
     pub fn with_vault<T, Fut>(
         &mut self,
         cx: &mut Context<Self>,
-        f: impl FnOnce(QubitVault) -> Fut,
+        f: impl FnOnce(QubitVault) -> Fut + Send + 'static,
         done: impl FnOnce(&mut Self, anyhow::Result<T>, &mut Context<Self>) + 'static,
     ) where
         T: Send + 'static,
-        Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
+        Fut: Future<Output = anyhow::Result<T>> + 'static,
     {
         let Some(v) = self.vault.clone() else {
             done(self, Err(anyhow::anyhow!("the vault isn't open")), cx);
             return;
         };
-        let fut = f(v);
-        self.spawn_tokio(cx, fut, done);
+        let (tx, rx) = futures::channel::oneshot::channel();
+        tokio_rt().spawn_blocking(move || {
+            let _ = tx.send(tokio::runtime::Handle::current().block_on(f(v)));
+        });
+        Self::deliver(rx, done, cx);
     }
 
     pub fn spawn_tokio<T, Fut>(
@@ -819,6 +827,14 @@ impl SshWorkspace {
         tokio_rt().spawn(async move {
             let _ = tx.send(fut.await);
         });
+        Self::deliver(rx, done, cx);
+    }
+
+    fn deliver<T: 'static>(
+        rx: futures::channel::oneshot::Receiver<anyhow::Result<T>>,
+        done: impl FnOnce(&mut Self, anyhow::Result<T>, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn(async move |this, cx| {
             let res = rx
                 .await
@@ -836,11 +852,11 @@ impl SshWorkspace {
         &mut self,
         cx: &mut Context<Self>,
         what: &'static str,
-        f: impl FnOnce(QubitVault) -> Fut,
+        f: impl FnOnce(QubitVault) -> Fut + Send + 'static,
         ok: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
     ) where
         T: Send + 'static,
-        Fut: Future<Output = anyhow::Result<T>> + Send + 'static,
+        Fut: Future<Output = anyhow::Result<T>> + 'static,
     {
         self.with_vault(cx, f, move |s, res, cx| match res {
             Ok(v) => ok(s, v, cx),
@@ -881,6 +897,7 @@ impl SshWorkspace {
             match res {
                 Ok(r) => {
                     s.last_sync = Some(r);
+                    s.load_orgs(cx);
                     s.sync_error = None;
                     if explicit {
                         s.toast("Synced".into(), cx);

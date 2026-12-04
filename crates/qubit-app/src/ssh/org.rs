@@ -861,7 +861,7 @@ impl SshWorkspace {
                     .h(px(40.0))
                     .child(avatar(&e.actor_email, 22.0))
                     .child(div().w(px(200.0)).flex_shrink_0().truncate().text_size(px(12.5)).text_color(t.ink).child(e.actor_email.clone()))
-                    .child(badge(e.action.replace('_', " ").to_uppercase(), action_color(&e.action, &t), gpui::white(), None))
+                    .child(badge(e.action.replace(['_', '.'], " ").to_uppercase(), action_color(&e.action, &t), gpui::white(), None))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(t.ink_soft).child(e.target.clone()))
                     .when_some(e.ip.clone(), |d, ip| d.child(mono_pill(ip, &t)))
                     .child(div().w(px(64.0)).flex_shrink_0().text_right().text_size(px(11.5)).text_color(t.muted).child(ago(e.at)));

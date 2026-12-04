@@ -594,7 +594,7 @@ impl SshWorkspace {
 pub fn short_fp(fp: &str) -> String {
     match fp.strip_prefix("SHA256:") {
         Some(body) => format!("SHA256:{}…", body.chars().take(12).collect::<String>()),
-        None if fp.chars().count() > 24 => format!("{}…", fp.chars().take(24).collect::<String>()),
+        None if !fp.starts_with("QBT-") && fp.chars().count() > 24 => format!("{}…", fp.chars().take(24).collect::<String>()),
         None => fp.to_string(),
     }
 }
