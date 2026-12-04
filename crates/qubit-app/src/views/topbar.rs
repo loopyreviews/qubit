@@ -3,7 +3,10 @@
 //! + Command Palette search trigger + Light/Dark toggle + single Refresh/Syncing spinner icon.
 
 use crate::workspace::{ActivePopover, Workspace};
-use gpui::{Context, FontWeight, SharedString, Transformation, Window, div, prelude::*, radians};
+use gpui::{
+    Context, FontWeight, MouseButton, SharedString, Transformation, Window, div, prelude::*,
+    radians,
+};
 use qubit_ui::{
     FONT_SANS, Mode, QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button,
     qubit_kbd, qubit_orb, qubit_spinner, spx as px, tween, tween_from,
@@ -265,10 +268,24 @@ impl Workspace {
                     .id("popover-backdrop")
                     .absolute()
                     .inset_0()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.popover = ActivePopover::None;
-                        cx.notify();
-                    }))
+                    .occlude()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.popover = ActivePopover::None;
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, _, _, cx| {
+                            this.popover = ActivePopover::None;
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
                         div()
                             .id("context-popover")
@@ -287,6 +304,8 @@ impl Workspace {
                             .flex_col()
                             .gap(px(2.0))
                             .overflow_y_scroll()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(|_, _, cx| cx.stop_propagation())
                             .children(self.contexts.iter().enumerate().map(|(idx, ctx)| {
                                 let selected = idx == active_idx;
@@ -361,10 +380,24 @@ impl Workspace {
                     .id("ns-popover-backdrop")
                     .absolute()
                     .inset_0()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.popover = ActivePopover::None;
-                        cx.notify();
-                    }))
+                    .occlude()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.popover = ActivePopover::None;
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, _, _, cx| {
+                            this.popover = ActivePopover::None;
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
                         div()
                             .id("ns-popover")
@@ -383,6 +416,8 @@ impl Workspace {
                             .flex_col()
                             .gap(px(2.0))
                             .overflow_y_scroll()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(|_, _, cx| cx.stop_propagation())
                             .child(
                                 div()

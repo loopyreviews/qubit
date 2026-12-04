@@ -797,6 +797,13 @@ impl Workspace {
                                 .opacity(bulk_bar_op)
                                 .child(
                                     div()
+                                        .occlude()
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        })
+                                        .on_mouse_up(MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        })
                                         .flex()
                                         .items_center()
                                         .gap(px(6.0))
@@ -1030,10 +1037,12 @@ impl Workspace {
             .id("row-ctx-backdrop")
             .absolute()
             .inset_0()
+            .occlude()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.popover = ActivePopover::None;
+                    cx.stop_propagation();
                     cx.notify();
                 }),
             )
@@ -1041,9 +1050,11 @@ impl Workspace {
                 MouseButton::Right,
                 cx.listener(|this, _, _, cx| {
                     this.popover = ActivePopover::None;
+                    cx.stop_propagation();
                     cx.notify();
                 }),
             )
+            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
                     .id("row-ctx-menu")
@@ -1061,6 +1072,7 @@ impl Workspace {
                     .flex_col()
                     .gap(px(2.0))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                     .child(if is_bulk {
                         let kill_lbl = if kind == ResourceKind::Pods {

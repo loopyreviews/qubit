@@ -2,7 +2,7 @@
 //! loaded Kubernetes resources, and IDE actions (Light/Dark theme, Refresh, Live Watch).
 
 use crate::workspace::{PaletteItem, Workspace};
-use gpui::{Context, FontWeight, Window, div, prelude::*};
+use gpui::{Context, FontWeight, MouseButton, Window, div, prelude::*};
 use qubit_ui::{QubitTheme, Transition, alpha, qubit_icon, qubit_kbd, spx as px, tween, tween_from};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -43,15 +43,21 @@ impl Workspace {
             .id("palette-backdrop")
             .absolute()
             .inset_0()
+            .occlude()
             .bg(alpha(t.obsidian, 0.36 * p))
             .flex()
             .items_start()
             .justify_center()
             .pt(px(86.0))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.palette_open = false;
-                cx.notify();
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.palette_open = false;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
                     .id("palette-modal")
@@ -64,6 +70,8 @@ impl Workspace {
                     .overflow_hidden()
                     .flex()
                     .flex_col()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.stop_propagation())
                     // Floating Rounded Pill Search Bar (zero divider!)
                     .child(

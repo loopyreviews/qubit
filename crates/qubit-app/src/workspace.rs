@@ -1599,6 +1599,7 @@ impl Render for Workspace {
                         .absolute()
                         .bottom(px(16.0))
                         .right(px(16.0))
+                        .occlude()
                         .opacity(toast_p)
                         .px(px(14.0))
                         .py(px(8.0))

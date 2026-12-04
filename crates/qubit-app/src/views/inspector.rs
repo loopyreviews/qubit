@@ -5,8 +5,8 @@
 
 use crate::workspace::{ActivePopover, InspectorTab, Workspace};
 use gpui::{
-    ClipboardItem, Context, Focusable, FontWeight, ScrollWheelEvent, SharedString, Window, div,
-    prelude::*,
+    ClipboardItem, Context, Focusable, FontWeight, MouseButton, ScrollWheelEvent, SharedString,
+    Window, div, prelude::*,
 };
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
@@ -283,10 +283,24 @@ impl Workspace {
             .id("insp-actions-backdrop")
             .absolute()
             .inset_0()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.popover = ActivePopover::None;
-                cx.notify();
-            }))
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.popover = ActivePopover::None;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    this.popover = ActivePopover::None;
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
                     .id("insp-actions-popover")
@@ -303,6 +317,8 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.stop_propagation())
                     // Pod / workload quick views
                     .when(row_kind.supports_logs(), |d| {
