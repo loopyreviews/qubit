@@ -1,18 +1,38 @@
 //! Qubit SSH engine: interactive PTY shells, jump hosts, port forwarding, SFTP, and key tooling.
 //!
 //! CONTRACT: the public items in this file are frozen; the app is written against them. The
-//! bodies here are STAND-INS (a fake echo shell, no network) so the UI can be built in parallel.
-//! The SSH workstream replaces them with a real `russh` implementation.
+//! implementation lives in the private modules (`russh` + `russh-sftp` + `ssh-key`).
 //!
 //! Every `spawn_*` function must be called inside a tokio runtime context
 //! (`let _g = tokio_rt().enter();` in the app), mirroring `qubit_kube::spawn_pod_exec_session`.
+//!
+//! # Event order for a shell (`spawn_ssh_session`)
+//!
+//! `Status(Resolving)` → `Status(Connecting)` → [`Status(VerifyingHostKey)` + `HostKey`, then
+//! `Status(Connecting)` once trusted] → `Status(Authenticating)` → [`Prompt`...] →
+//! `Status(Connected)` → `Latency` / `Output`... → `Status(Disconnected(reason))` →
+//! `Exit(code)` (always the last event). With a jump host, Resolving..Authenticating run first
+//! for the jump, then Connecting..Authenticating for the target. `Output` may also carry the
+//! server's pre-auth banner before `Connected`.
+
+mod connect;
+mod forward;
+mod import;
+mod keys;
+mod session;
+mod sftp;
 
 use anyhow::{Result, bail};
+use connect::Connection;
 use qubit_model::{
     ForwardKind, HostKeyInfo, KeyAlgorithm, KnownHost, RemoteEntry, SshKey, SshStatus,
 };
 use std::path::{Path, PathBuf};
-use tokio::sync::{mpsc, oneshot};
+use std::sync::Arc;
+use tokio::sync::{mpsc, oneshot, watch};
+
+pub use connect::host_label;
+pub use keys::fingerprint_of;
 
 /// Everything needed to open one SSH connection. Built by the app from vault items.
 #[derive(Clone, Debug, Default)]
@@ -79,7 +99,9 @@ pub enum SshEvent {
     /// (dropping it counts as reject).
     HostKey { info: HostKeyInfo, reply: HostKeyReply },
     /// Keyboard-interactive / password prompt from the server (e.g. OTP). Answer with
-    /// `SshSessionHandle::answer_prompt`.
+    /// `SshSessionHandle::answer_prompt` (one answer per prompt, in order; the bool is "echo":
+    /// `false` means mask the input). Authentication waits until it is answered. A lone
+    /// "Password:" prompt is answered automatically when an `SshAuth::Password` is configured.
     Prompt { name: String, instructions: String, prompts: Vec<(String, bool)> },
     /// PTY output bytes to feed into the terminal.
     Output(Vec<u8>),
@@ -95,6 +117,7 @@ pub struct SshSessionHandle {
     resize_tx: mpsc::UnboundedSender<(u16, u16)>,
     prompt_tx: mpsc::UnboundedSender<Vec<String>>,
     shutdown_tx: Option<oneshot::Sender<()>>,
+    conn_rx: watch::Receiver<Option<Arc<Connection>>>,
 }
 
 impl SshSessionHandle {
@@ -112,9 +135,19 @@ impl SshSessionHandle {
         let _ = self.prompt_tx.send(answers);
     }
 
-    /// Open an SFTP subsystem on this same connection.
+    /// Open an SFTP subsystem on this same connection. Waits for authentication to finish if
+    /// needed. The SFTP session keeps the connection open even if the shell exits.
     pub async fn sftp(&self) -> Result<SftpSession> {
-        bail!("SFTP is not available in the stand-in engine")
+        let mut rx = self.conn_rx.clone();
+        let conn = loop {
+            if let Some(conn) = rx.borrow_and_update().clone() {
+                break conn;
+            }
+            if rx.changed().await.is_err() {
+                bail!("The SSH session is closed");
+            }
+        };
+        sftp::open(conn).await
     }
 
     pub fn close(&mut self) {
@@ -134,39 +167,17 @@ impl Drop for SshSessionHandle {
 pub fn spawn_ssh_session(
     config: SshConfig,
 ) -> (SshSessionHandle, mpsc::UnboundedReceiver<SshEvent>) {
-    let (stdin_tx, mut stdin_rx) = mpsc::unbounded_channel::<Vec<u8>>();
-    let (resize_tx, _resize_rx) = mpsc::unbounded_channel::<(u16, u16)>();
-    let (prompt_tx, _prompt_rx) = mpsc::unbounded_channel::<Vec<String>>();
+    let (stdin_tx, stdin_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+    let (resize_tx, resize_rx) = mpsc::unbounded_channel::<(u16, u16)>();
+    let (prompt_tx, prompt_rx) = mpsc::unbounded_channel::<Vec<String>>();
     let (event_tx, event_rx) = mpsc::unbounded_channel::<SshEvent>();
-    let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
+    let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+    let (conn_tx, conn_rx) = watch::channel(None);
 
-    // STAND-IN: a local echo "shell" so the UI has something to drive.
-    tokio::spawn(async move {
-        let _ = event_tx.send(SshEvent::Status(SshStatus::Connecting));
-        let _ = event_tx.send(SshEvent::Status(SshStatus::Connected));
-        let prompt = format!("{}@{}:~$ ", config.username, config.host);
-        let _ = event_tx.send(SshEvent::Output(
-            format!("Stand-in SSH engine (no network)\r\n{prompt}").into_bytes(),
-        ));
-        loop {
-            tokio::select! {
-                _ = &mut shutdown_rx => break,
-                Some(bytes) = stdin_rx.recv() => {
-                    let mut out = Vec::new();
-                    for b in bytes {
-                        match b {
-                            b'\r' => out.extend_from_slice(format!("\r\n{prompt}").as_bytes()),
-                            0x7f => out.extend_from_slice(b"\x08 \x08"),
-                            _ => out.push(b),
-                        }
-                    }
-                    let _ = event_tx.send(SshEvent::Output(out));
-                }
-                else => break,
-            }
-        }
-        let _ = event_tx.send(SshEvent::Exit(None));
-    });
+    tokio::spawn(session::run_session(
+        config,
+        session::SessionChannels { stdin_rx, resize_rx, prompt_rx, shutdown_rx, event_tx, conn_tx },
+    ));
 
     (
         SshSessionHandle {
@@ -174,6 +185,7 @@ pub fn spawn_ssh_session(
             resize_tx,
             prompt_tx,
             shutdown_tx: Some(shutdown_tx),
+            conn_rx,
         },
         event_rx,
     )
@@ -183,44 +195,51 @@ pub fn spawn_ssh_session(
 // SFTP
 // ---------------------------------------------------------------------------------------------
 
-/// An SFTP channel on an open connection.
+/// An SFTP channel on an open connection. Every method takes `&self` and requests are
+/// pipelined, so several operations can run concurrently from an `Arc<SftpSession>`.
 pub struct SftpSession {
-    _private: (),
+    inner: Arc<russh_sftp::client::SftpSession>,
+    _conn: Arc<Connection>,
 }
 
 impl SftpSession {
     /// Absolute path of the remote home directory.
     pub async fn home_dir(&self) -> Result<String> {
-        bail!("stand-in")
+        self.home_dir_impl().await
     }
-    pub async fn list_dir(&self, _path: &str) -> Result<Vec<RemoteEntry>> {
-        bail!("stand-in")
+    /// Entries of `path` (no `.` / `..`), directories first, then by name. A symlink to a
+    /// directory has both `is_symlink` and `is_dir` set.
+    pub async fn list_dir(&self, path: &str) -> Result<Vec<RemoteEntry>> {
+        self.list_dir_impl(path).await
     }
     /// Download `remote` to `local`, reporting `(bytes_done, bytes_total)`.
     pub async fn download(
         &self,
-        _remote: &str,
-        _local: &Path,
-        _progress: mpsc::UnboundedSender<(u64, u64)>,
+        remote: &str,
+        local: &Path,
+        progress: mpsc::UnboundedSender<(u64, u64)>,
     ) -> Result<()> {
-        bail!("stand-in")
+        self.download_impl(remote, local, progress).await
     }
+    /// Upload `local` to `remote` (created or truncated; keeps the local permission bits),
+    /// reporting `(bytes_done, bytes_total)`.
     pub async fn upload(
         &self,
-        _local: &Path,
-        _remote: &str,
-        _progress: mpsc::UnboundedSender<(u64, u64)>,
+        local: &Path,
+        remote: &str,
+        progress: mpsc::UnboundedSender<(u64, u64)>,
     ) -> Result<()> {
-        bail!("stand-in")
+        self.upload_impl(local, remote, progress).await
     }
-    pub async fn mkdir(&self, _path: &str) -> Result<()> {
-        bail!("stand-in")
+    pub async fn mkdir(&self, path: &str) -> Result<()> {
+        self.mkdir_impl(path).await
     }
-    pub async fn remove(&self, _path: &str, _is_dir: bool) -> Result<()> {
-        bail!("stand-in")
+    /// Delete a file, or a directory and everything in it (symlinks are removed, not followed).
+    pub async fn remove(&self, path: &str, is_dir: bool) -> Result<()> {
+        self.remove_impl(path, is_dir).await
     }
-    pub async fn rename(&self, _from: &str, _to: &str) -> Result<()> {
-        bail!("stand-in")
+    pub async fn rename(&self, from: &str, to: &str) -> Result<()> {
+        self.rename_impl(from, to).await
     }
 }
 
@@ -268,15 +287,22 @@ impl Drop for ForwardHandle {
 }
 
 /// Start a `-L` / `-R` / `-D` tunnel over its own connection.
+///
+/// Events: `Status(..)` (+ `HostKey`) while connecting, `Status(Connected)`, `Listening(addr)`
+/// (the actual bound address, useful with port 0), then `ActiveConnections` on every
+/// open/close and `BytesTransferred` (cumulative; at most every 500 ms while traffic flows),
+/// and finally `Status(Disconnected(..))` + `Stopped(None)` after `stop()` or
+/// `Stopped(Some(error))`. Bytes "up" are sent to the server, "down" received from it.
+/// Keyboard-interactive prompts are not available here (password, key and agent auth are).
+/// An empty `bind_address` means `127.0.0.1` (Local/Dynamic) or `localhost` on the server
+/// (Remote); `*` means all interfaces.
 pub fn spawn_port_forward(
-    _config: SshConfig,
-    _spec: ForwardSpec,
+    config: SshConfig,
+    spec: ForwardSpec,
 ) -> (ForwardHandle, mpsc::UnboundedReceiver<ForwardEvent>) {
     let (tx, rx) = mpsc::unbounded_channel();
-    let (shutdown_tx, _shutdown_rx) = oneshot::channel();
-    let _ = tx.send(ForwardEvent::Stopped(Some(
-        "port forwarding is not available in the stand-in engine".into(),
-    )));
+    let (shutdown_tx, shutdown_rx) = oneshot::channel();
+    tokio::spawn(forward::run_forward(config, spec, tx, shutdown_rx));
     (
         ForwardHandle {
             shutdown_tx: Some(shutdown_tx),
@@ -289,14 +315,19 @@ pub fn spawn_port_forward(
 // Keys and imports
 // ---------------------------------------------------------------------------------------------
 
-/// Generate a new key pair. `label` doubles as the key comment.
-pub fn generate_key(_algorithm: KeyAlgorithm, _label: &str, _passphrase: Option<&str>) -> Result<SshKey> {
-    bail!("key generation is not available in the stand-in engine")
+/// Generate a new key pair. `label` doubles as the key comment. RSA keys are 4096 bits. With a
+/// passphrase the private key is encrypted (aes256-ctr + bcrypt-pbkdf, like `ssh-keygen`).
+/// CPU-bound (RSA 4096 can take a second or more): call it off the UI thread.
+pub fn generate_key(algorithm: KeyAlgorithm, label: &str, passphrase: Option<&str>) -> Result<SshKey> {
+    keys::generate_key(algorithm, label, passphrase)
 }
 
 /// Parse an OpenSSH / PEM private key (checking the passphrase) into a vault `SshKey`.
-pub fn import_private_key(_label: &str, _pem: &str, _passphrase: Option<&str>) -> Result<SshKey> {
-    bail!("key import is not available in the stand-in engine")
+/// PEM / PKCS#8 / PuTTY keys are converted to the OpenSSH format (re-encrypted with the same
+/// passphrase). RSA keys of any size map to `KeyAlgorithm::Rsa4096`; DSA and ECDSA P-521 keys
+/// are rejected with a clear error.
+pub fn import_private_key(label: &str, pem: &str, passphrase: Option<&str>) -> Result<SshKey> {
+    keys::import_private_key(label, pem, passphrase)
 }
 
 /// Hosts found in an OpenSSH client config.
@@ -307,17 +338,21 @@ pub struct ImportedHost {
     pub port: u16,
     pub user: Option<String>,
     pub identity_files: Vec<PathBuf>,
-    /// The alias given to `ProxyJump`, if any.
+    /// The alias given to `ProxyJump`, if any. For a chain (`ProxyJump a,b`) this is the last
+    /// hop (`b`), the one directly in front of this host.
     pub proxy_jump: Option<String>,
     pub forward_agent: bool,
 }
 
 /// Parse `~/.ssh/config` (following `Include`), skipping wildcard-only `Host` patterns.
-pub fn import_ssh_config(_path: &Path) -> Result<Vec<ImportedHost>> {
-    Ok(Vec::new())
+/// Settings from matching wildcard blocks (`Host *`) apply with OpenSSH's first-wins rule.
+pub fn import_ssh_config(path: &Path) -> Result<Vec<ImportedHost>> {
+    import::import_ssh_config(path)
 }
 
-/// Parse an OpenSSH `known_hosts` file (hashed entries are skipped).
-pub fn import_known_hosts(_path: &Path) -> Result<Vec<KnownHost>> {
-    Ok(Vec::new())
+/// Parse an OpenSSH `known_hosts` file (hashed entries are skipped). Comma lists become one
+/// entry per name, `[host]:22` is normalized to `host`, `@cert-authority` and `@revoked`
+/// lines are skipped.
+pub fn import_known_hosts(path: &Path) -> Result<Vec<KnownHost>> {
+    import::import_known_hosts(path)
 }
