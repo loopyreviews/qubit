@@ -417,6 +417,8 @@ pub struct Workspace {
     pub snapshot: ClusterSnapshot,
     pub telemetry_history: VecDeque<TelemetrySample>,
     pub loading: bool,
+    /// A fetch is still streaming stages in; live watch waits for it rather than starting another.
+    pub fetching: bool,
     pub error: Option<String>,
     pub toast: Option<String>,
     pub live_watch: bool,
@@ -653,6 +655,7 @@ impl Workspace {
             snapshot,
             telemetry_history: VecDeque::with_capacity(48),
             loading: !initial_demo,
+            fetching: false,
             error: None,
             toast: None,
             live_watch: true,
@@ -778,7 +781,7 @@ impl Workspace {
                 .unwrap_or(1400);
 
             ws._snapshot_task = Some(cx.spawn_in(window, async move |this, cx| {
-                // Wait until live cluster fetch finishes (up to 8s) or at least wait_ms
+                // Wait until the cluster fetch settles and at least wait_ms has passed (cap: 9s or wait_ms)
                 let started = std::time::Instant::now();
                 loop {
                     cx.background_executor()
@@ -793,9 +796,8 @@ impl Workspace {
                             }
                         })
                         .unwrap_or(true);
-                    if (ready && started.elapsed().as_millis() as u64 >= wait_ms)
-                        || started.elapsed().as_secs() >= 9
-                    {
+                    let elapsed_ms = started.elapsed().as_millis() as u64;
+                    if (ready && elapsed_ms >= wait_ms) || elapsed_ms >= wait_ms.max(9_000) {
                         break;
                     }
                 }
@@ -858,7 +860,9 @@ impl Workspace {
         self._watch_task = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(8)).await;
             let should_refresh = this
-                .update(cx, |ws, _| ws.live_watch && !ws.loading && !ws.is_demo_active())
+                .update(cx, |ws, _| {
+                    ws.live_watch && !ws.loading && !ws.fetching && !ws.is_demo_active()
+                })
                 .unwrap_or(false);
             if should_refresh {
                 let _ = this.update(cx, |ws, cx| ws.refresh_cluster(cx));
@@ -946,6 +950,7 @@ impl Workspace {
         self.fetch_gen = self.fetch_gen.wrapping_add(1);
         let generation = self.fetch_gen;
         self.loading = true;
+        self.fetching = true;
         cx.notify();
 
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -980,7 +985,30 @@ impl Workspace {
                         }
                         ws.loading = false;
                         match res {
-                            Ok(snap) => {
+                            Ok(mut snap) => {
+                                // An early stage carries only the core kinds. On a refresh of the
+                                // same cluster, keep the last full rows for the rest until the
+                                // later stage replaces them, instead of blanking those views.
+                                let same_cluster = snap.overview.context_name
+                                    == ws.snapshot.overview.context_name;
+                                if same_cluster {
+                                    let partial = !snap.resources.contains_key(&ResourceKind::Crds);
+                                    for (kind, rows) in &ws.snapshot.resources {
+                                        if !snap.resources.contains_key(kind) {
+                                            snap.resources.insert(*kind, rows.clone());
+                                        }
+                                    }
+                                    if partial {
+                                        let (old, ov) = (&ws.snapshot.overview, &mut snap.overview);
+                                        ov.daemonsets_ready = old.daemonsets_ready;
+                                        ov.daemonsets_total = old.daemonsets_total;
+                                        ov.statefulsets_ready = old.statefulsets_ready;
+                                        ov.statefulsets_total = old.statefulsets_total;
+                                        ov.ingresses_total = old.ingresses_total;
+                                        ov.helm_total = old.helm_total;
+                                        ov.crds_total = old.crds_total;
+                                    }
+                                }
                                 ws.snapshot = snap;
                                 ws.snapshot_gen = ws.snapshot_gen.wrapping_add(1);
                                 ws.error = None;
@@ -999,8 +1027,11 @@ impl Workspace {
                 }
                 if closed {
                     let _ = this.update(cx, |ws, cx| {
-                        if ws.fetch_gen == generation && ws.loading {
-                            ws.loading = false;
+                        if ws.fetch_gen == generation {
+                            ws.fetching = false;
+                            if ws.loading {
+                                ws.loading = false;
+                            }
                             cx.notify();
                         }
                     });

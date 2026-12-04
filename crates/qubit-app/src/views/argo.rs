@@ -170,8 +170,12 @@ impl Workspace {
             );
 
         let body = if graph.groups.is_empty() {
-            let (title, line) = if all.is_empty() {
-                ("No Argo CD apps", "Argo CD isn't installed in this cluster.")
+            // The apps arrive with the second stage of a cluster load.
+            let loaded = self.snapshot.resources.contains_key(&ResourceKind::ArgoApps);
+            let (title, line) = if !loaded {
+                ("Loading apps", "")
+            } else if all.is_empty() {
+                ("No Argo CD apps", "This cluster has no Argo CD Applications.")
             } else {
                 ("No matches", "No app matches this filter.")
             };
@@ -191,18 +195,21 @@ impl Workspace {
                         .text_color(t.ink)
                         .child(title),
                 )
-                .child(
-                    div()
-                        .font_family(FONT_SANS)
-                        .text_size(px(12.5))
-                        .text_color(t.muted)
-                        .child(line),
-                )
+                .when(!line.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .font_family(FONT_SANS)
+                            .text_size(px(12.5))
+                            .text_color(t.muted)
+                            .child(line),
+                    )
+                })
                 .into_any_element()
         } else {
             let edges: Vec<((f32, f32), (f32, f32))> =
                 layout.edges.iter().map(|e| (e.from, e.to)).collect();
-            let edge_color = alpha(t.muted, 0.75);
+            // Opaque, so lines that share a trunk don't stack darker where they overlap.
+            let edge_color = mix(t.muted, t.pane, 0.3);
 
             let mut content = div()
                 .relative()
@@ -220,16 +227,32 @@ impl Workspace {
                                     bounds.origin.y + gpx(y * scale),
                                 )
                             };
+                            // Each link leaves its parent block, runs to a trunk halfway across
+                            // the column gap, and turns into its group. Siblings share the start
+                            // and the trunk, so their dashes land on top of each other as one line.
+                            let r = 10.0;
                             for &(from, to) in &edges {
-                                let bend = ((to.0 - from.0) * 0.5).max(24.0);
+                                let trunk_x = edges
+                                    .iter()
+                                    .filter(|(f, _)| *f == from)
+                                    .map(|(_, t)| t.0)
+                                    .fold(f32::MAX, f32::min);
+                                let mid = from.0 + (trunk_x - from.0) / 2.0;
+                                let dy = to.1 - from.1;
                                 let mut b = PathBuilder::stroke(gpx(1.5 * scale))
                                     .dash_array(&[gpx(5.0 * scale), gpx(4.0 * scale)]);
                                 b.move_to(at(from));
-                                b.cubic_bezier_to(
-                                    at(to),
-                                    at((from.0 + bend, from.1)),
-                                    at((to.0 - bend, to.1)),
-                                );
+                                if dy.abs() < r * 2.0 {
+                                    b.line_to(at((mid, from.1)));
+                                    b.line_to(at((mid, to.1)));
+                                } else {
+                                    let sy = dy.signum();
+                                    b.line_to(at((mid - r, from.1)));
+                                    b.curve_to(at((mid, from.1 + sy * r)), at((mid, from.1)));
+                                    b.line_to(at((mid, to.1 - sy * r)));
+                                    b.curve_to(at((mid + r, to.1)), at((mid, to.1)));
+                                }
+                                b.line_to(at(to));
                                 if let Ok(path) = b.build() {
                                     window.paint_path(path, edge_color);
                                 }
@@ -560,7 +583,15 @@ fn app_block(
                                 .flex()
                                 .items_center()
                                 .gap(px(8.0))
-                                .child(meta("arrow-right", app.dest_namespace.clone(), false))
+                                .child(meta(
+                                    "arrow-right",
+                                    if app.dest_namespace.is_empty() {
+                                        app.dest_cluster.clone()
+                                    } else {
+                                        app.dest_namespace.clone()
+                                    },
+                                    false,
+                                ))
                                 .when(!app.revision.is_empty(), |d| {
                                     d.child(meta("tag", app.revision.clone(), true))
                                 })
