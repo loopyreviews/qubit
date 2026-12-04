@@ -97,12 +97,19 @@ pub enum SshEvent {
     Status(SshStatus),
     /// The server's key is unknown or changed. The session waits until `reply` is answered
     /// (dropping it counts as reject).
-    HostKey { info: HostKeyInfo, reply: HostKeyReply },
+    HostKey {
+        info: HostKeyInfo,
+        reply: HostKeyReply,
+    },
     /// Keyboard-interactive / password prompt from the server (e.g. OTP). Answer with
     /// `SshSessionHandle::answer_prompt` (one answer per prompt, in order; the bool is "echo":
     /// `false` means mask the input). Authentication waits until it is answered. A lone
     /// "Password:" prompt is answered automatically when an `SshAuth::Password` is configured.
-    Prompt { name: String, instructions: String, prompts: Vec<(String, bool)> },
+    Prompt {
+        name: String,
+        instructions: String,
+        prompts: Vec<(String, bool)>,
+    },
     /// PTY output bytes to feed into the terminal.
     Output(Vec<u8>),
     /// Round-trip time of the latest keepalive.
@@ -176,7 +183,14 @@ pub fn spawn_ssh_session(
 
     tokio::spawn(session::run_session(
         config,
-        session::SessionChannels { stdin_rx, resize_rx, prompt_rx, shutdown_rx, event_tx, conn_tx },
+        session::SessionChannels {
+            stdin_rx,
+            resize_rx,
+            prompt_rx,
+            shutdown_rx,
+            event_tx,
+            conn_tx,
+        },
     ));
 
     (
@@ -259,12 +273,18 @@ pub struct ForwardSpec {
 #[derive(Debug)]
 pub enum ForwardEvent {
     Status(SshStatus),
-    HostKey { info: HostKeyInfo, reply: HostKeyReply },
+    HostKey {
+        info: HostKeyInfo,
+        reply: HostKeyReply,
+    },
     /// The listener is up on this local (or remote, for `Remote`) address.
     Listening(String),
     /// Number of currently open tunneled connections.
     ActiveConnections(u32),
-    BytesTransferred { up: u64, down: u64 },
+    BytesTransferred {
+        up: u64,
+        down: u64,
+    },
     Stopped(Option<String>),
 }
 
@@ -318,7 +338,11 @@ pub fn spawn_port_forward(
 /// Generate a new key pair. `label` doubles as the key comment. RSA keys are 4096 bits. With a
 /// passphrase the private key is encrypted (aes256-ctr + bcrypt-pbkdf, like `ssh-keygen`).
 /// CPU-bound (RSA 4096 can take a second or more): call it off the UI thread.
-pub fn generate_key(algorithm: KeyAlgorithm, label: &str, passphrase: Option<&str>) -> Result<SshKey> {
+pub fn generate_key(
+    algorithm: KeyAlgorithm,
+    label: &str,
+    passphrase: Option<&str>,
+) -> Result<SshKey> {
     keys::generate_key(algorithm, label, passphrase)
 }
 

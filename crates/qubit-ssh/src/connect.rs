@@ -7,8 +7,8 @@ use crate::{ForwardEvent, HostKeyReply, SshAuth, SshConfig, SshEvent};
 use anyhow::{Context, Result, anyhow, bail};
 use qubit_model::{HostKeyInfo, KnownHost, SshStatus};
 use russh::client::{self, Handle, KeyboardInteractiveAuthResponse};
-use russh::keys::agent::client::AgentClient;
 use russh::keys::agent::AgentIdentity;
+use russh::keys::agent::client::AgentClient;
 use russh::keys::{Algorithm, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{Channel, MethodKind, MethodSet, client::AuthResult};
 use std::borrow::Cow;
@@ -47,7 +47,13 @@ impl Sink {
 
     fn prompt(&self, name: String, instructions: String, prompts: Vec<(String, bool)>) -> bool {
         match self {
-            Sink::Session(tx) => tx.send(SshEvent::Prompt { name, instructions, prompts }).is_ok(),
+            Sink::Session(tx) => tx
+                .send(SshEvent::Prompt {
+                    name,
+                    instructions,
+                    prompts,
+                })
+                .is_ok(),
             Sink::Forward(_) => false,
         }
     }
@@ -68,7 +74,11 @@ pub(crate) struct ForwardedChannel {
 
 /// `host` for port 22, `[host]:port` otherwise (the `known_hosts` convention).
 pub fn host_label(host: &str, port: u16) -> String {
-    if port == 22 { host.to_string() } else { format!("[{host}]:{port}") }
+    if port == 22 {
+        host.to_string()
+    } else {
+        format!("[{host}]:{port}")
+    }
 }
 
 fn effective_port(port: u16) -> u16 {
@@ -89,7 +99,9 @@ fn known_host_matches(entry: &str, host: &str, port: u16) -> bool {
     let mut matched = false;
     for pattern in entry.split(',').map(str::trim).filter(|p| !p.is_empty()) {
         if let Some(neg) = pattern.strip_prefix('!') {
-            if wildcard_match(neg, &label) || (port == 22 && wildcard_match(neg, &format!("[{host}]:22"))) {
+            if wildcard_match(neg, &label)
+                || (port == 22 && wildcard_match(neg, &format!("[{host}]:22")))
+            {
                 return false;
             }
             continue;
@@ -101,10 +113,18 @@ fn known_host_matches(entry: &str, host: &str, port: u16) -> bool {
     matched
 }
 
-pub(crate) fn verify_host_key(known: &[KnownHost], host: &str, port: u16, key: &PublicKey) -> Verdict {
+pub(crate) fn verify_host_key(
+    known: &[KnownHost],
+    host: &str,
+    port: u16,
+    key: &PublicKey,
+) -> Verdict {
     let algorithm = key.algorithm();
     let mut changed: Option<String> = None;
-    for entry in known.iter().filter(|k| known_host_matches(&k.host, host, port)) {
+    for entry in known
+        .iter()
+        .filter(|k| known_host_matches(&k.host, host, port))
+    {
         match keys::parse_public_key(&entry.key_type, &entry.public_key) {
             Some(known_key) => {
                 if known_key.key_data() == key.key_data() {
@@ -154,11 +174,16 @@ pub(crate) struct ClientHandler {
 impl client::Handler for ClientHandler {
     type Error = russh::Error;
 
-    async fn check_server_key(&mut self, server_key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
+    async fn check_server_key(
+        &mut self,
+        server_key: &PublicKeyOrCertificate,
+    ) -> Result<bool, Self::Error> {
         let key: Cow<'_, PublicKey> = match server_key {
             PublicKeyOrCertificate::PublicKey { key, .. } => Cow::Borrowed(key),
             // Host certificates: verify the certified key itself (no CA trust store yet).
-            PublicKeyOrCertificate::Certificate(cert) => Cow::Owned(PublicKey::new(cert.public_key().clone(), "")),
+            PublicKeyOrCertificate::Certificate(cert) => {
+                Cow::Owned(PublicKey::new(cert.public_key().clone(), ""))
+            }
         };
         let previous = match verify_host_key(&self.known_hosts, &self.host, self.port, &key) {
             Verdict::Trusted => return Ok(true),
@@ -178,7 +203,8 @@ impl client::Handler for ClientHandler {
         self.prompting.store(true, Ordering::SeqCst);
         self.sink.status(SshStatus::VerifyingHostKey);
         if !self.sink.host_key(info, HostKeyReply::new(tx)) {
-            *self.rejection.lock().unwrap() = Some("Host key not verified: nobody is listening for the prompt".into());
+            *self.rejection.lock().unwrap() =
+                Some("Host key not verified: nobody is listening for the prompt".into());
             return Ok(false);
         }
         let reason = match rx.await {
@@ -199,7 +225,11 @@ impl client::Handler for ClientHandler {
         Ok(false)
     }
 
-    async fn auth_banner(&mut self, banner: &str, _session: &mut client::Session) -> Result<(), Self::Error> {
+    async fn auth_banner(
+        &mut self,
+        banner: &str,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
         self.sink.banner(banner);
         Ok(())
     }
@@ -231,7 +261,9 @@ impl client::Handler for ClientHandler {
         if !self.agent_forwarding {
             return Ok(()); // dropping `reply` rejects
         }
-        let Some(sock) = std::env::var_os("SSH_AUTH_SOCK") else { return Ok(()) };
+        let Some(sock) = std::env::var_os("SSH_AUTH_SOCK") else {
+            return Ok(());
+        };
         tokio::spawn(async move {
             match tokio::net::UnixStream::connect(&sock).await {
                 Ok(mut agent) => {
@@ -311,7 +343,10 @@ fn client_config(config: &SshConfig, keepalive_secs: u32) -> Arc<client::Config>
         russh::cipher::AES_128_CTR,
     ]);
     Arc::new(client::Config {
-        client_id: russh::SshId::Standard(Cow::Borrowed(concat!("SSH-2.0-Qubit_", env!("CARGO_PKG_VERSION")))),
+        client_id: russh::SshId::Standard(Cow::Borrowed(concat!(
+            "SSH-2.0-Qubit_",
+            env!("CARGO_PKG_VERSION")
+        ))),
         preferred,
         // Large receive window: bulk output (and SFTP) is never throttled by flow control on
         // high bandwidth-delay links.
@@ -319,7 +354,8 @@ fn client_config(config: &SshConfig, keepalive_secs: u32) -> Arc<client::Config>
         maximum_packet_size: 32768,
         channel_buffer_size: 512,
         inactivity_timeout: None,
-        keepalive_interval: (keepalive_secs > 0).then(|| Duration::from_secs(keepalive_secs as u64)),
+        keepalive_interval: (keepalive_secs > 0)
+            .then(|| Duration::from_secs(keepalive_secs as u64)),
         keepalive_max: 3,
         nodelay: true,
         ..Default::default()
@@ -349,10 +385,18 @@ async fn tcp_connect(host: &str, port: u16, sink: &Sink) -> Result<TcpStream> {
                 return Ok(stream);
             }
             Ok(Err(e)) => last_err = Some(format!("{addr}: {e}")),
-            Err(_) => last_err = Some(format!("{addr}: timed out after {}s", TCP_TIMEOUT.as_secs())),
+            Err(_) => {
+                last_err = Some(format!(
+                    "{addr}: timed out after {}s",
+                    TCP_TIMEOUT.as_secs()
+                ))
+            }
         }
     }
-    bail!("Could not connect to {host}:{port} ({})", last_err.unwrap_or_default())
+    bail!(
+        "Could not connect to {host}:{port} ({})",
+        last_err.unwrap_or_default()
+    )
 }
 
 fn describe_russh_error(e: &russh::Error, label: &str) -> String {
@@ -360,7 +404,9 @@ fn describe_russh_error(e: &russh::Error, label: &str) -> String {
         russh::Error::ConnectionTimeout => format!("Connection to {label} timed out"),
         russh::Error::Disconnect | russh::Error::HUP => format!("{label} closed the connection"),
         russh::Error::NoCommonAlgo { kind, ours, theirs } => {
-            format!("No common {kind:?} algorithm with {label} (ours: {ours:?}, theirs: {theirs:?})")
+            format!(
+                "No common {kind:?} algorithm with {label} (ours: {ours:?}, theirs: {theirs:?})"
+            )
         }
         russh::Error::IO(io) => format!("Connection to {label} failed: {io}"),
         other => format!("SSH handshake with {label} failed: {other}"),
@@ -398,9 +444,19 @@ pub(crate) async fn connect(
 
     let (via, handshake) = match &config.jump {
         Some(jump) => {
-            let jump_conn = Box::pin(connect(jump, sink, prompts.as_deref_mut(), ConnectOptions::default()))
-                .await
-                .with_context(|| format!("Jump host {}", host_label(&jump.host, effective_port(jump.port))))?;
+            let jump_conn = Box::pin(connect(
+                jump,
+                sink,
+                prompts.as_deref_mut(),
+                ConnectOptions::default(),
+            ))
+            .await
+            .with_context(|| {
+                format!(
+                    "Jump host {}",
+                    host_label(&jump.host, effective_port(jump.port))
+                )
+            })?;
             sink.status(SshStatus::Connecting);
             let channel = jump_conn
                 .handle
@@ -408,7 +464,10 @@ pub(crate) async fn connect(
                 .await
                 .map_err(|e| anyhow!("Jump host could not reach {label}: {e}"))?;
             let fut = client::connect_stream(russh_config, channel.into_stream(), handler);
-            (Some(jump_conn), with_handshake_timeout(fut, &prompting).await)
+            (
+                Some(jump_conn),
+                with_handshake_timeout(fut, &prompting).await,
+            )
         }
         None => {
             let tcp = tcp_connect(&config.host, port, sink).await?;
@@ -424,7 +483,10 @@ pub(crate) async fn connect(
             }
             bail!(describe_russh_error(&e, &label));
         }
-        Err(()) => bail!("SSH handshake with {label} timed out after {}s", HANDSHAKE_TIMEOUT.as_secs()),
+        Err(()) => bail!(
+            "SSH handshake with {label} timed out after {}s",
+            HANDSHAKE_TIMEOUT.as_secs()
+        ),
     };
 
     sink.status(SshStatus::Authenticating);
@@ -473,7 +535,9 @@ impl AuthState {
     fn record(&mut self, result: AuthResult) -> bool {
         match result {
             AuthResult::Success => true,
-            AuthResult::Failure { remaining_methods, .. } => {
+            AuthResult::Failure {
+                remaining_methods, ..
+            } => {
                 self.allowed = Some(remaining_methods);
                 false
             }
@@ -489,7 +553,10 @@ async fn authenticate(
     prompts: Option<&mut mpsc::UnboundedReceiver<Vec<String>>>,
 ) -> Result<()> {
     let user = config.username.as_str();
-    let mut st = AuthState { tried: Vec::new(), allowed: None };
+    let mut st = AuthState {
+        tried: Vec::new(),
+        allowed: None,
+    };
     let lost = |e: russh::Error| anyhow!("Connection lost during authentication: {e}");
     let mut password_for_kbd: Option<&str> = None;
 
@@ -501,11 +568,20 @@ async fn authenticate(
                     continue;
                 }
                 st.tried.push("password".into());
-                if st.record(handle.authenticate_password(user, password.clone()).await.map_err(lost)?) {
+                if st.record(
+                    handle
+                        .authenticate_password(user, password.clone())
+                        .await
+                        .map_err(lost)?,
+                ) {
                     return Ok(());
                 }
             }
-            SshAuth::Key { private_key, passphrase, certificate } => {
+            SshAuth::Key {
+                private_key,
+                passphrase,
+                certificate,
+            } => {
                 let key = match keys::decode_private_key(private_key, passphrase.as_deref()) {
                     Ok(k) => Arc::new(k),
                     Err(e) => {
@@ -520,7 +596,10 @@ async fn authenticate(
                     match keys::parse_certificate(cert_text) {
                         Ok(cert) => {
                             st.tried.push(format!("certificate ({})", cert.key_id()));
-                            let r = handle.authenticate_openssh_cert(user, key.clone(), cert).await.map_err(lost)?;
+                            let r = handle
+                                .authenticate_openssh_cert(user, key.clone(), cert)
+                                .await
+                                .map_err(lost)?;
                             if st.record(r) {
                                 return Ok(());
                             }
@@ -531,9 +610,15 @@ async fn authenticate(
                         continue;
                     }
                 }
-                st.tried.push(format!("publickey ({})", keys::describe(key.public_key())));
+                st.tried
+                    .push(format!("publickey ({})", keys::describe(key.public_key())));
                 let hash = if key.algorithm().is_rsa() {
-                    handle.best_supported_rsa_hash().await.ok().flatten().flatten()
+                    handle
+                        .best_supported_rsa_hash()
+                        .await
+                        .ok()
+                        .flatten()
+                        .flatten()
                 } else {
                     None
                 };
@@ -566,9 +651,18 @@ async fn authenticate(
                         continue;
                     }
                 };
-                st.tried.push(format!("ssh-agent ({} keys)", identities.len()));
-                let rsa_hash = if identities.iter().any(|i| i.public_key().algorithm().is_rsa()) {
-                    handle.best_supported_rsa_hash().await.ok().flatten().flatten()
+                st.tried
+                    .push(format!("ssh-agent ({} keys)", identities.len()));
+                let rsa_hash = if identities
+                    .iter()
+                    .any(|i| i.public_key().algorithm().is_rsa())
+                {
+                    handle
+                        .best_supported_rsa_hash()
+                        .await
+                        .ok()
+                        .flatten()
+                        .flatten()
                 } else {
                     None
                 };
@@ -576,13 +670,21 @@ async fn authenticate(
                     if !st.allows(MethodKind::PublicKey) {
                         break;
                     }
-                    let hash = if identity.public_key().algorithm().is_rsa() { rsa_hash } else { None };
+                    let hash = if identity.public_key().algorithm().is_rsa() {
+                        rsa_hash
+                    } else {
+                        None
+                    };
                     let r = match identity {
                         AgentIdentity::PublicKey { key, .. } => {
-                            handle.authenticate_publickey_with(user, key, hash, &mut agent).await
+                            handle
+                                .authenticate_publickey_with(user, key, hash, &mut agent)
+                                .await
                         }
                         AgentIdentity::Certificate { certificate, .. } => {
-                            handle.authenticate_certificate_with(user, certificate, hash, &mut agent).await
+                            handle
+                                .authenticate_certificate_with(user, certificate, hash, &mut agent)
+                                .await
                         }
                     };
                     match r {
@@ -591,7 +693,9 @@ async fn authenticate(
                                 return Ok(());
                             }
                         }
-                        Err(russh::AgentAuthError::Send(_)) => bail!("Connection lost during authentication"),
+                        Err(russh::AgentAuthError::Send(_)) => {
+                            bail!("Connection lost during authentication")
+                        }
                         Err(_) => {} // the agent refused to sign with this key; try the next
                     }
                 }
@@ -609,7 +713,11 @@ async fn authenticate(
         }
     }
 
-    let tried = if st.tried.is_empty() { "nothing (no credentials configured)".to_string() } else { st.tried.join(", ") };
+    let tried = if st.tried.is_empty() {
+        "nothing (no credentials configured)".to_string()
+    } else {
+        st.tried.join(", ")
+    };
     let allowed = match &st.allowed {
         Some(set) if !set.is_empty() => set.iter().map(method_name).collect::<Vec<_>>().join(", "),
         Some(_) => "none".into(),
@@ -634,11 +742,17 @@ async fn keyboard_interactive(
     loop {
         match resp {
             KeyboardInteractiveAuthResponse::Success => return Ok(true),
-            KeyboardInteractiveAuthResponse::Failure { remaining_methods, .. } => {
+            KeyboardInteractiveAuthResponse::Failure {
+                remaining_methods, ..
+            } => {
                 st.allowed = Some(remaining_methods);
                 return Ok(false);
             }
-            KeyboardInteractiveAuthResponse::InfoRequest { name, instructions, prompts } => {
+            KeyboardInteractiveAuthResponse::InfoRequest {
+                name,
+                instructions,
+                prompts,
+            } => {
                 let answers = if prompts.is_empty() {
                     Vec::new()
                 } else if prompts.len() == 1
@@ -648,7 +762,9 @@ async fn keyboard_interactive(
                 {
                     vec![pw.to_string()]
                 } else {
-                    let Some(rx) = prompts_rx.as_deref_mut() else { return Ok(false) };
+                    let Some(rx) = prompts_rx.as_deref_mut() else {
+                        return Ok(false);
+                    };
                     let n = prompts.len();
                     let shown = prompts.into_iter().map(|p| (p.prompt, p.echo)).collect();
                     if !sink.prompt(name, instructions, shown) {
@@ -697,24 +813,58 @@ mod tests {
     fn host_key_verdicts() {
         let key = keys::parse_public_key("ssh-ed25519", ED).unwrap();
         let other = crate::generate_key(qubit_model::KeyAlgorithm::Ed25519, "o", None).unwrap();
-        let other_b64 = other.public_key.split_whitespace().nth(1).unwrap().to_string();
+        let other_b64 = other
+            .public_key
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .to_string();
         let ecdsa = crate::generate_key(qubit_model::KeyAlgorithm::EcdsaP256, "e", None).unwrap();
-        let ecdsa_b64 = ecdsa.public_key.split_whitespace().nth(1).unwrap().to_string();
+        let ecdsa_b64 = ecdsa
+            .public_key
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .to_string();
 
         let known = vec![kh("a.example.com", "ssh-ed25519", ED)];
-        assert_eq!(verify_host_key(&known, "a.example.com", 22, &key), Verdict::Trusted);
+        assert_eq!(
+            verify_host_key(&known, "a.example.com", 22, &key),
+            Verdict::Trusted
+        );
         // Port 2222 needs a `[host]:2222` entry.
-        assert_eq!(verify_host_key(&known, "a.example.com", 2222, &key), Verdict::Unknown);
+        assert_eq!(
+            verify_host_key(&known, "a.example.com", 2222, &key),
+            Verdict::Unknown
+        );
         let known_port = vec![kh("[a.example.com]:2222", "ssh-ed25519", ED)];
-        assert_eq!(verify_host_key(&known_port, "a.example.com", 2222, &key), Verdict::Trusted);
-        assert_eq!(verify_host_key(&known_port, "a.example.com", 22, &key), Verdict::Unknown);
+        assert_eq!(
+            verify_host_key(&known_port, "a.example.com", 2222, &key),
+            Verdict::Trusted
+        );
+        assert_eq!(
+            verify_host_key(&known_port, "a.example.com", 22, &key),
+            Verdict::Unknown
+        );
         // `[host]:22` is equivalent to `host`.
         let known_22 = vec![kh("[a.example.com]:22", "ssh-ed25519", ED)];
-        assert_eq!(verify_host_key(&known_22, "a.example.com", 22, &key), Verdict::Trusted);
+        assert_eq!(
+            verify_host_key(&known_22, "a.example.com", 22, &key),
+            Verdict::Trusted
+        );
         // Comma lists and wildcards.
-        let known_list = vec![kh("x,a.example.com", "ssh-ed25519", ED), kh("*.wild.com", "ssh-ed25519", ED)];
-        assert_eq!(verify_host_key(&known_list, "a.example.com", 22, &key), Verdict::Trusted);
-        assert_eq!(verify_host_key(&known_list, "q.wild.com", 22, &key), Verdict::Trusted);
+        let known_list = vec![
+            kh("x,a.example.com", "ssh-ed25519", ED),
+            kh("*.wild.com", "ssh-ed25519", ED),
+        ];
+        assert_eq!(
+            verify_host_key(&known_list, "a.example.com", 22, &key),
+            Verdict::Trusted
+        );
+        assert_eq!(
+            verify_host_key(&known_list, "q.wild.com", 22, &key),
+            Verdict::Trusted
+        );
 
         // Same type, different key -> changed, with the old fingerprint.
         let changed = vec![kh("a.example.com", "ssh-ed25519", &other_b64)];
@@ -724,9 +874,15 @@ mod tests {
         );
         // Different key type only -> unknown (not a change).
         let other_type = vec![kh("a.example.com", "ecdsa-sha2-nistp256", &ecdsa_b64)];
-        assert_eq!(verify_host_key(&other_type, "a.example.com", 22, &key), Verdict::Unknown);
+        assert_eq!(
+            verify_host_key(&other_type, "a.example.com", 22, &key),
+            Verdict::Unknown
+        );
         // Match among several entries wins over a changed one.
         let mixed = vec![changed[0].clone(), known[0].clone()];
-        assert_eq!(verify_host_key(&mixed, "a.example.com", 22, &key), Verdict::Trusted);
+        assert_eq!(
+            verify_host_key(&mixed, "a.example.com", 22, &key),
+            Verdict::Trusted
+        );
     }
 }

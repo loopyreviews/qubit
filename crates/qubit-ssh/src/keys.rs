@@ -15,7 +15,10 @@ pub fn fingerprint(key: &PublicKey) -> String {
 /// Base64 blob (the middle field of an `authorized_keys` / `known_hosts` line).
 pub fn public_key_base64(key: &PublicKey) -> String {
     let line = key.to_openssh().unwrap_or_default();
-    line.split_whitespace().nth(1).unwrap_or_default().to_string()
+    line.split_whitespace()
+        .nth(1)
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// Parse a `key_type` + base64 blob pair (as stored in `KnownHost`).
@@ -31,8 +34,12 @@ pub fn fingerprint_of(key_type: &str, base64: &str) -> Option<String> {
 fn to_ssh_algorithm(algorithm: KeyAlgorithm) -> Algorithm {
     match algorithm {
         KeyAlgorithm::Ed25519 => Algorithm::Ed25519,
-        KeyAlgorithm::EcdsaP256 => Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 },
-        KeyAlgorithm::EcdsaP384 => Algorithm::Ecdsa { curve: EcdsaCurve::NistP384 },
+        KeyAlgorithm::EcdsaP256 => Algorithm::Ecdsa {
+            curve: EcdsaCurve::NistP256,
+        },
+        KeyAlgorithm::EcdsaP384 => Algorithm::Ecdsa {
+            curve: EcdsaCurve::NistP384,
+        },
         // ssh-key generates 4096-bit RSA keys by default.
         KeyAlgorithm::Rsa4096 => Algorithm::Rsa { hash: None },
     }
@@ -41,10 +48,17 @@ fn to_ssh_algorithm(algorithm: KeyAlgorithm) -> Algorithm {
 fn from_ssh_algorithm(algorithm: &Algorithm) -> Result<KeyAlgorithm> {
     Ok(match algorithm {
         Algorithm::Ed25519 => KeyAlgorithm::Ed25519,
-        Algorithm::Ecdsa { curve: EcdsaCurve::NistP256 } => KeyAlgorithm::EcdsaP256,
-        Algorithm::Ecdsa { curve: EcdsaCurve::NistP384 } => KeyAlgorithm::EcdsaP384,
+        Algorithm::Ecdsa {
+            curve: EcdsaCurve::NistP256,
+        } => KeyAlgorithm::EcdsaP256,
+        Algorithm::Ecdsa {
+            curve: EcdsaCurve::NistP384,
+        } => KeyAlgorithm::EcdsaP384,
         Algorithm::Rsa { .. } => KeyAlgorithm::Rsa4096,
-        other => bail!("unsupported key type {} (use Ed25519, ECDSA P-256/P-384 or RSA)", other.as_str()),
+        other => bail!(
+            "unsupported key type {} (use Ed25519, ECDSA P-256/P-384 or RSA)",
+            other.as_str()
+        ),
     })
 }
 
@@ -61,7 +75,9 @@ fn to_vault_key(label: &str, mut key: PrivateKey, passphrase: Option<&str>) -> R
     let public_key = key.public_key().to_openssh().context("encode public key")?;
     let fingerprint = fingerprint(key.public_key());
     let stored = match non_empty(passphrase) {
-        Some(pass) => key.encrypt(&mut SysRng, pass).map_err(|e| anyhow!("encrypt key: {e}"))?,
+        Some(pass) => key
+            .encrypt(&mut SysRng, pass)
+            .map_err(|e| anyhow!("encrypt key: {e}"))?,
         None => key,
     };
     let private_key = stored
@@ -79,7 +95,11 @@ fn to_vault_key(label: &str, mut key: PrivateKey, passphrase: Option<&str>) -> R
     })
 }
 
-pub fn generate_key(algorithm: KeyAlgorithm, label: &str, passphrase: Option<&str>) -> Result<SshKey> {
+pub fn generate_key(
+    algorithm: KeyAlgorithm,
+    label: &str,
+    passphrase: Option<&str>,
+) -> Result<SshKey> {
     let mut rng = UnwrapErr(SysRng);
     let key = PrivateKey::random(&mut rng, to_ssh_algorithm(algorithm))
         .map_err(|e| anyhow!("generate {} key: {e}", algorithm.label()))?;
@@ -115,12 +135,15 @@ fn looks_encrypted(pem: &str) -> bool {
     if pem.contains("ENCRYPTED") || pem.contains("Proc-Type: 4,ENCRYPTED") {
         return true;
     }
-    PrivateKey::from_openssh(pem).map(|k| k.is_encrypted()).unwrap_or(false)
+    PrivateKey::from_openssh(pem)
+        .map(|k| k.is_encrypted())
+        .unwrap_or(false)
 }
 
 /// Parse an OpenSSH certificate line (`*-cert-v01@openssh.com AAAA... comment`).
 pub fn parse_certificate(text: &str) -> Result<Certificate> {
-    Certificate::from_openssh(text.trim()).map_err(|e| anyhow!("could not read the certificate: {e}"))
+    Certificate::from_openssh(text.trim())
+        .map_err(|e| anyhow!("could not read the certificate: {e}"))
 }
 
 /// Short human description of a key for error messages, e.g. `ED25519 SHA256:abc...`.
@@ -135,8 +158,15 @@ mod tests {
     fn check_roundtrip(alg: KeyAlgorithm, pass: Option<&str>) {
         let key = generate_key(alg, "test@qubit", pass).unwrap();
         assert_eq!(key.algorithm, alg);
-        assert!(key.private_key.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----"));
-        assert!(key.public_key.ends_with(" test@qubit"), "{}", key.public_key);
+        assert!(
+            key.private_key
+                .starts_with("-----BEGIN OPENSSH PRIVATE KEY-----")
+        );
+        assert!(
+            key.public_key.ends_with(" test@qubit"),
+            "{}",
+            key.public_key
+        );
         assert!(key.fingerprint.starts_with("SHA256:"));
         // 32-byte digest -> 43 base64 chars, no padding.
         assert_eq!(key.fingerprint.len(), "SHA256:".len() + 43);
@@ -181,7 +211,10 @@ mod tests {
         let parsed = PrivateKey::from_openssh(&key.private_key).unwrap();
         match parsed.key_data() {
             ssh_key::private::KeypairData::Rsa(rsa) => {
-                assert_eq!(rsa.public().n().as_positive_bytes().unwrap().len() * 8, 4096)
+                assert_eq!(
+                    rsa.public().n().as_positive_bytes().unwrap().len() * 8,
+                    4096
+                )
             }
             _ => panic!("not rsa"),
         }
@@ -196,17 +229,27 @@ mod tests {
         let key = PublicKey::from_openssh(&format!("ssh-ed25519 {b64} fixture")).unwrap();
         let expected = "SHA256:JLWYuba9vCb9E5BVgIl8qt2KkGTZmDJAjlmxsSMVrAQ";
         assert_eq!(fingerprint(&key), expected);
-        assert_eq!(fingerprint_of("ssh-ed25519", b64).as_deref(), Some(expected));
+        assert_eq!(
+            fingerprint_of("ssh-ed25519", b64).as_deref(),
+            Some(expected)
+        );
         assert_eq!(public_key_base64(&key), b64);
     }
 
     #[test]
     fn imports_ssh_keygen_keys() {
         // PKCS#1 PEM RSA key (`ssh-keygen -m PEM`), converted to OpenSSH format on import.
-        let rsa = import_private_key("rsa", include_str!("testdata/rsa2048_pkcs1.pem"), None).unwrap();
+        let rsa =
+            import_private_key("rsa", include_str!("testdata/rsa2048_pkcs1.pem"), None).unwrap();
         assert_eq!(rsa.algorithm, KeyAlgorithm::Rsa4096);
-        assert_eq!(rsa.fingerprint, "SHA256:tAsTPZ6HTOKh54CTjkcuHZMLujAB4dDWYniwr/tmtfw");
-        assert!(rsa.private_key.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----"));
+        assert_eq!(
+            rsa.fingerprint,
+            "SHA256:tAsTPZ6HTOKh54CTjkcuHZMLujAB4dDWYniwr/tmtfw"
+        );
+        assert!(
+            rsa.private_key
+                .starts_with("-----BEGIN OPENSSH PRIVATE KEY-----")
+        );
 
         // Passphrase-protected OpenSSH ECDSA P-384 key.
         let enc = include_str!("testdata/ecdsa384_encrypted");
@@ -216,13 +259,27 @@ mod tests {
         assert!(err.to_string().contains("passphrase"), "{err}");
         let key = import_private_key("enc", enc, Some("s3cret")).unwrap();
         assert_eq!(key.algorithm, KeyAlgorithm::EcdsaP384);
-        assert_eq!(key.fingerprint, "SHA256:AeZ0c49Jn4hoM54W1b+IFU1t1SnK5Gg35jQlfIPSk28");
-        assert!(PrivateKey::from_openssh(&key.private_key).unwrap().is_encrypted());
+        assert_eq!(
+            key.fingerprint,
+            "SHA256:AeZ0c49Jn4hoM54W1b+IFU1t1SnK5Gg35jQlfIPSk28"
+        );
+        assert!(
+            PrivateKey::from_openssh(&key.private_key)
+                .unwrap()
+                .is_encrypted()
+        );
     }
 
     #[test]
     fn garbage_is_rejected() {
         assert!(import_private_key("x", "", None).is_err());
-        assert!(import_private_key("x", "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----", None).is_err());
+        assert!(
+            import_private_key(
+                "x",
+                "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----",
+                None
+            )
+            .is_err()
+        );
     }
 }

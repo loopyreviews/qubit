@@ -31,7 +31,10 @@ pub(crate) async fn open(conn: Arc<Connection>) -> Result<crate::SftpSession> {
     let inner = RawSftp::new_with_config(channel.into_stream(), config)
         .await
         .map_err(|e| anyhow!("SFTP is not available on this server: {e}"))?;
-    Ok(crate::SftpSession { inner: Arc::new(inner), _conn: conn })
+    Ok(crate::SftpSession {
+        inner: Arc::new(inner),
+        _conn: conn,
+    })
 }
 
 /// `ls -l` style permission string, e.g. `drwxr-xr-x`.
@@ -73,30 +76,48 @@ fn to_entry(name: String, attrs: &FileAttributes) -> RemoteEntry {
         is_dir: attrs.is_dir(),
         is_symlink: attrs.is_symlink(),
         size: attrs.size.unwrap_or(0),
-        modified: attrs.mtime.and_then(|t| DateTime::<Utc>::from_timestamp(t as i64, 0)),
+        modified: attrs
+            .mtime
+            .and_then(|t| DateTime::<Utc>::from_timestamp(t as i64, 0)),
         permissions: permission_string(mode),
     }
 }
 
 fn join(dir: &str, name: &str) -> String {
-    if dir.ends_with('/') { format!("{dir}{name}") } else { format!("{dir}/{name}") }
+    if dir.ends_with('/') {
+        format!("{dir}{name}")
+    } else {
+        format!("{dir}/{name}")
+    }
 }
 
 impl crate::SftpSession {
     pub(crate) async fn home_dir_impl(&self) -> Result<String> {
-        self.inner.canonicalize(".").await.map_err(|e| anyhow!("SFTP realpath failed: {e}"))
+        self.inner
+            .canonicalize(".")
+            .await
+            .map_err(|e| anyhow!("SFTP realpath failed: {e}"))
     }
 
     pub(crate) async fn list_dir_impl(&self, path: &str) -> Result<Vec<RemoteEntry>> {
-        let rd = self.inner.read_dir(path).await.map_err(|e| anyhow!("Cannot list {path}: {e}"))?;
-        let mut entries: Vec<RemoteEntry> = rd.map(|e| to_entry(e.file_name(), &e.metadata())).collect();
+        let rd = self
+            .inner
+            .read_dir(path)
+            .await
+            .map_err(|e| anyhow!("Cannot list {path}: {e}"))?;
+        let mut entries: Vec<RemoteEntry> =
+            rd.map(|e| to_entry(e.file_name(), &e.metadata())).collect();
         // Symlinks: report whether they point at a directory, so the UI can navigate into them.
         for entry in entries.iter_mut().filter(|e| e.is_symlink) {
             if let Ok(target) = self.inner.metadata(join(path, &entry.name)).await {
                 entry.is_dir = target.is_dir();
             }
         }
-        entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        entries.sort_by(|a, b| {
+            b.is_dir
+                .cmp(&a.is_dir)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
         Ok(entries)
     }
 
@@ -106,7 +127,11 @@ impl crate::SftpSession {
         local: &Path,
         progress: mpsc::UnboundedSender<(u64, u64)>,
     ) -> Result<()> {
-        let mut file = self.inner.open(remote).await.map_err(|e| anyhow!("Cannot open {remote}: {e}"))?;
+        let mut file = self
+            .inner
+            .open(remote)
+            .await
+            .map_err(|e| anyhow!("Cannot open {remote}: {e}"))?;
         let total = file.metadata().await.ok().and_then(|m| m.size).unwrap_or(0);
         let mut out = tokio::fs::File::create(local)
             .await
@@ -115,11 +140,16 @@ impl crate::SftpSession {
         let mut buf = vec![0u8; CHUNK];
         let mut done = 0u64;
         loop {
-            let n = file.read(&mut buf).await.map_err(|e| anyhow!("Reading {remote} failed: {e}"))?;
+            let n = file
+                .read(&mut buf)
+                .await
+                .map_err(|e| anyhow!("Reading {remote} failed: {e}"))?;
             if n == 0 {
                 break;
             }
-            out.write_all(&buf[..n]).await.with_context(|| format!("Writing {} failed", local.display()))?;
+            out.write_all(&buf[..n])
+                .await
+                .with_context(|| format!("Writing {} failed", local.display()))?;
             done += n as u64;
             let _ = progress.send((done, total.max(done)));
         }
@@ -160,43 +190,67 @@ impl crate::SftpSession {
         let mut buf = vec![0u8; CHUNK];
         let mut done = 0u64;
         loop {
-            let n = input.read(&mut buf).await.with_context(|| format!("Reading {} failed", local.display()))?;
+            let n = input
+                .read(&mut buf)
+                .await
+                .with_context(|| format!("Reading {} failed", local.display()))?;
             if n == 0 {
                 break;
             }
-            file.write_all(&buf[..n]).await.map_err(|e| anyhow!("Writing {remote} failed: {e}"))?;
+            file.write_all(&buf[..n])
+                .await
+                .map_err(|e| anyhow!("Writing {remote} failed: {e}"))?;
             done += n as u64;
             let _ = progress.send((done, total.max(done)));
         }
         // Waits for every pipelined write to be acknowledged, then closes the handle.
-        file.shutdown().await.map_err(|e| anyhow!("Finishing {remote} failed: {e}"))?;
+        file.shutdown()
+            .await
+            .map_err(|e| anyhow!("Finishing {remote} failed: {e}"))?;
         Ok(())
     }
 
     pub(crate) async fn mkdir_impl(&self, path: &str) -> Result<()> {
-        self.inner.create_dir(path).await.map_err(|e| anyhow!("Cannot create directory {path}: {e}"))
+        self.inner
+            .create_dir(path)
+            .await
+            .map_err(|e| anyhow!("Cannot create directory {path}: {e}"))
     }
 
     pub(crate) async fn remove_impl(&self, path: &str, is_dir: bool) -> Result<()> {
         if !is_dir {
-            return self.inner.remove_file(path).await.map_err(|e| anyhow!("Cannot delete {path}: {e}"));
+            return self
+                .inner
+                .remove_file(path)
+                .await
+                .map_err(|e| anyhow!("Cannot delete {path}: {e}"));
         }
         // Recursive, depth first, never following symlinks.
         let mut stack = vec![(path.to_string(), false)];
         while let Some((dir, visited)) = stack.pop() {
             if visited {
-                self.inner.remove_dir(&dir).await.map_err(|e| anyhow!("Cannot delete {dir}: {e}"))?;
+                self.inner
+                    .remove_dir(&dir)
+                    .await
+                    .map_err(|e| anyhow!("Cannot delete {dir}: {e}"))?;
                 continue;
             }
             stack.push((dir.clone(), true));
-            let rd = self.inner.read_dir(&dir).await.map_err(|e| anyhow!("Cannot list {dir}: {e}"))?;
+            let rd = self
+                .inner
+                .read_dir(&dir)
+                .await
+                .map_err(|e| anyhow!("Cannot list {dir}: {e}"))?;
             for entry in rd {
                 let child = join(&dir, &entry.file_name());
                 let meta = entry.metadata();
                 if meta.is_dir() && !meta.is_symlink() {
                     stack.push((child, false));
                 } else {
-                    self.inner.remove_file(&child).await.map_err(|e| anyhow!("Cannot delete {child}: {e}"))?;
+                    self.inner
+                        .remove_file(&child)
+                        .await
+                        .map_err(|e| anyhow!("Cannot delete {child}: {e}"))?;
                 }
             }
         }
@@ -204,7 +258,10 @@ impl crate::SftpSession {
     }
 
     pub(crate) async fn rename_impl(&self, from: &str, to: &str) -> Result<()> {
-        self.inner.rename(from, to).await.map_err(|e| anyhow!("Cannot rename {from} to {to}: {e}"))
+        self.inner
+            .rename(from, to)
+            .await
+            .map_err(|e| anyhow!("Cannot rename {from} to {to}: {e}"))
     }
 }
 

@@ -58,7 +58,11 @@ pub(crate) async fn run_forward(
     let (fwd_tx, fwd_rx) = mpsc::unbounded_channel::<ForwardedChannel>();
     let options = ConnectOptions {
         forwarded_tx: (spec.kind == ForwardKind::Remote).then_some(fwd_tx),
-        keepalive_secs: if config.keepalive_secs == 0 { 30 } else { config.keepalive_secs },
+        keepalive_secs: if config.keepalive_secs == 0 {
+            30
+        } else {
+            config.keepalive_secs
+        },
     };
     let conn = tokio::select! {
         r = connect::connect(&config, &sink, None, options) => r,
@@ -88,7 +92,9 @@ pub(crate) async fn run_forward(
 
     let work = async {
         match spec.kind {
-            ForwardKind::Local | ForwardKind::Dynamic => serve_local(&conn, &spec, &stats, &tx).await,
+            ForwardKind::Local | ForwardKind::Dynamic => {
+                serve_local(&conn, &spec, &stats, &tx).await
+            }
             ForwardKind::Remote => serve_remote(&conn, &spec, &stats, &tx, fwd_rx).await,
         }
     };
@@ -98,10 +104,16 @@ pub(crate) async fn run_forward(
         let mut last = (0u64, 0u64);
         loop {
             tokio::time::sleep(STATS_EVERY).await;
-            let now = (stats.up.load(Ordering::Relaxed), stats.down.load(Ordering::Relaxed));
+            let now = (
+                stats.up.load(Ordering::Relaxed),
+                stats.down.load(Ordering::Relaxed),
+            );
             if now != last {
                 last = now;
-                let _ = tx.send(ForwardEvent::BytesTransferred { up: now.0, down: now.1 });
+                let _ = tx.send(ForwardEvent::BytesTransferred {
+                    up: now.0,
+                    down: now.1,
+                });
             }
             if conn.handle.is_closed() {
                 return;
@@ -116,7 +128,10 @@ pub(crate) async fn run_forward(
     };
 
     if spec.kind == ForwardKind::Remote && outcome.is_none() {
-        let _ = conn.handle.cancel_tcpip_forward(spec.bind_address.clone(), spec.bind_port as u32).await;
+        let _ = conn
+            .handle
+            .cancel_tcpip_forward(spec.bind_address.clone(), spec.bind_port as u32)
+            .await;
     }
     let _ = tx.send(ForwardEvent::BytesTransferred {
         up: stats.up.load(Ordering::Relaxed),
@@ -149,7 +164,10 @@ async fn serve_local(
     let addr = listener.local_addr()?;
     let _ = tx.send(ForwardEvent::Listening(addr.to_string()));
     loop {
-        let (sock, peer) = listener.accept().await.map_err(|e| anyhow!("Listener failed: {e}"))?;
+        let (sock, peer) = listener
+            .accept()
+            .await
+            .map_err(|e| anyhow!("Listener failed: {e}"))?;
         let _ = sock.set_nodelay(true);
         let conn = conn.clone();
         let stats = stats.clone();
@@ -173,7 +191,11 @@ async fn serve_local(
                             pump(sock, channel, &stats).await;
                             Ok(())
                         }
-                        Err(e) => Err(anyhow!("{}:{} unreachable: {e}", spec.remote_host, spec.remote_port)),
+                        Err(e) => Err(anyhow!(
+                            "{}:{} unreachable: {e}",
+                            spec.remote_host,
+                            spec.remote_port
+                        )),
                     }
                 }
             };
@@ -189,19 +211,35 @@ async fn serve_remote(
     tx: &mpsc::UnboundedSender<ForwardEvent>,
     mut incoming: mpsc::UnboundedReceiver<ForwardedChannel>,
 ) -> Result<()> {
-    let bind = if spec.bind_address.trim().is_empty() { "localhost".to_string() } else { spec.bind_address.clone() };
+    let bind = if spec.bind_address.trim().is_empty() {
+        "localhost".to_string()
+    } else {
+        spec.bind_address.clone()
+    };
     let port = conn
         .handle
         .tcpip_forward(bind.clone(), spec.bind_port as u32)
         .await
-        .map_err(|e| anyhow!("The server refused to listen on {bind}:{}: {e}", spec.bind_port))?;
-    let port = if spec.bind_port == 0 { port } else { spec.bind_port as u32 };
+        .map_err(|e| {
+            anyhow!(
+                "The server refused to listen on {bind}:{}: {e}",
+                spec.bind_port
+            )
+        })?;
+    let port = if spec.bind_port == 0 {
+        port
+    } else {
+        spec.bind_port as u32
+    };
     let _ = tx.send(ForwardEvent::Listening(format!("{bind}:{port}")));
     while let Some(fwd) = incoming.recv().await {
         let stats = stats.clone();
         let target = (spec.remote_host.clone(), spec.remote_port);
         tokio::spawn(async move {
-            let connect = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect((target.0.as_str(), target.1)));
+            let connect = tokio::time::timeout(
+                Duration::from_secs(10),
+                TcpStream::connect((target.0.as_str(), target.1)),
+            );
             match connect.await {
                 Ok(Ok(sock)) => {
                     let _ = sock.set_nodelay(true);
@@ -209,7 +247,11 @@ async fn serve_remote(
                     let _guard = ActiveGuard::new(&stats);
                     pump(sock, fwd.channel, &stats).await;
                 }
-                _ => fwd.reply.reject(russh::ChannelOpenFailure::ConnectFailed).await,
+                _ => {
+                    fwd.reply
+                        .reject(russh::ChannelOpenFailure::ConnectFailed)
+                        .await
+                }
             }
         });
     }
@@ -351,17 +393,28 @@ where
 }
 
 async fn socks5_reply<S: tokio::io::AsyncWrite + Unpin>(sock: &mut S, code: u8) -> Result<()> {
-    sock.write_all(&[0x05, code, 0x00, 0x01, 0, 0, 0, 0, 0, 0]).await?;
+    sock.write_all(&[0x05, code, 0x00, 0x01, 0, 0, 0, 0, 0, 0])
+        .await?;
     Ok(())
 }
 
-async fn socks5(mut sock: TcpStream, peer: SocketAddr, conn: &Arc<Connection>, stats: &Stats) -> Result<()> {
+async fn socks5(
+    mut sock: TcpStream,
+    peer: SocketAddr,
+    conn: &Arc<Connection>,
+    stats: &Stats,
+) -> Result<()> {
     let target = tokio::time::timeout(Duration::from_secs(30), socks5_handshake(&mut sock))
         .await
         .map_err(|_| anyhow!("SOCKS handshake timed out"))??;
     match conn
         .handle
-        .channel_open_direct_tcpip(target.host(), target.port() as u32, peer.ip().to_string(), peer.port() as u32)
+        .channel_open_direct_tcpip(
+            target.host(),
+            target.port() as u32,
+            peer.ip().to_string(),
+            peer.port() as u32,
+        )
         .await
     {
         Ok(channel) => {
@@ -371,12 +424,18 @@ async fn socks5(mut sock: TcpStream, peer: SocketAddr, conn: &Arc<Connection>, s
         }
         Err(e) => {
             let code = match &e {
-                russh::Error::ChannelOpenFailure(russh::ChannelOpenFailure::ConnectFailed) => SOCKS_CONN_REFUSED,
+                russh::Error::ChannelOpenFailure(russh::ChannelOpenFailure::ConnectFailed) => {
+                    SOCKS_CONN_REFUSED
+                }
                 russh::Error::ChannelOpenFailure(_) => SOCKS_HOST_UNREACHABLE,
                 _ => SOCKS_GENERAL_FAILURE,
             };
             let _ = socks5_reply(&mut sock, code).await;
-            Err(anyhow!("{}:{} unreachable: {e}", target.host(), target.port()))
+            Err(anyhow!(
+                "{}:{} unreachable: {e}",
+                target.host(),
+                target.port()
+            ))
         }
     }
 }
@@ -399,7 +458,10 @@ mod tests {
     async fn socks5_parsing() {
         // IPv4 CONNECT 10.1.2.3:8080
         let (r, out) = handshake(vec![5, 1, 0, 5, 1, 0, 1, 10, 1, 2, 3, 0x1f, 0x90]).await;
-        assert_eq!(r.unwrap(), SocksTarget::Ip("10.1.2.3".parse().unwrap(), 8080));
+        assert_eq!(
+            r.unwrap(),
+            SocksTarget::Ip("10.1.2.3".parse().unwrap(), 8080)
+        );
         assert_eq!(out, [5, 0]);
 
         // Domain CONNECT example.com:443
@@ -414,7 +476,10 @@ mod tests {
         req.extend_from_slice(&Ipv6Addr::LOCALHOST.octets());
         req.extend_from_slice(&22u16.to_be_bytes());
         let (r, _) = handshake(req).await;
-        assert_eq!(r.unwrap(), SocksTarget::Ip(IpAddr::V6(Ipv6Addr::LOCALHOST), 22));
+        assert_eq!(
+            r.unwrap(),
+            SocksTarget::Ip(IpAddr::V6(Ipv6Addr::LOCALHOST), 22)
+        );
 
         // BIND is refused with "command not supported".
         let (r, out) = handshake(vec![5, 1, 0, 5, 2, 0, 1, 1, 1, 1, 1, 0, 80]).await;

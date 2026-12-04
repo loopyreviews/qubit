@@ -31,7 +31,14 @@ enum Pending {
 }
 
 pub(crate) async fn run_session(config: SshConfig, ch: SessionChannels) {
-    let SessionChannels { mut stdin_rx, mut resize_rx, mut prompt_rx, mut shutdown_rx, event_tx, conn_tx } = ch;
+    let SessionChannels {
+        mut stdin_rx,
+        mut resize_rx,
+        mut prompt_rx,
+        mut shutdown_rx,
+        event_tx,
+        conn_tx,
+    } = ch;
     let sink = Sink::Session(event_tx.clone());
 
     let conn = tokio::select! {
@@ -47,7 +54,11 @@ pub(crate) async fn run_session(config: SshConfig, ch: SessionChannels) {
         Ok(c) => c,
         Err(e) => {
             conn.disconnect().await;
-            return finish(&event_tx, format!("Could not open a session channel: {e}"), None);
+            return finish(
+                &event_tx,
+                format!("Could not open a session channel: {e}"),
+                None,
+            );
         }
     };
 
@@ -59,12 +70,24 @@ pub(crate) async fn run_session(config: SshConfig, ch: SessionChannels) {
     for (name, value) in &config.env {
         let _ = channel.set_env(false, name.as_str(), value.as_str()).await;
     }
-    let term = if config.term.is_empty() { "xterm-256color" } else { config.term.as_str() };
-    let modes = [(Pty::IUTF8, 1), (Pty::TTY_OP_ISPEED, 38400), (Pty::TTY_OP_OSPEED, 38400)];
+    let term = if config.term.is_empty() {
+        "xterm-256color"
+    } else {
+        config.term.as_str()
+    };
+    let modes = [
+        (Pty::IUTF8, 1),
+        (Pty::TTY_OP_ISPEED, 38400),
+        (Pty::TTY_OP_OSPEED, 38400),
+    ];
     let cols = config.cols.max(2) as u32;
     let rows = config.rows.max(2) as u32;
     let mut pending: VecDeque<Pending> = VecDeque::new();
-    if channel.request_pty(true, term, cols, rows, 0, 0, &modes).await.is_ok() {
+    if channel
+        .request_pty(true, term, cols, rows, 0, 0, &modes)
+        .await
+        .is_ok()
+    {
         pending.push_back(Pending::Pty);
     }
     if let Err(e) = channel.request_shell(true).await {
@@ -141,6 +164,7 @@ pub(crate) async fn run_session(config: SshConfig, ch: SessionChannels) {
     let mut exit_signal: Option<String> = None;
     let mut user_closed = false;
     let mut timed_out = false;
+    let mut keepalive_armed = true;
     let mut shell_refused = false;
     loop {
         tokio::select! {
@@ -188,9 +212,13 @@ pub(crate) async fn run_session(config: SshConfig, ch: SessionChannels) {
                 user_closed = true;
                 break;
             }
-            _ = &mut dead_rx => {
-                timed_out = true;
-                break;
+            r = &mut dead_rx, if keepalive_armed => {
+                // `Err` just means the keepalive task finished (keepalives disabled).
+                keepalive_armed = false;
+                if r.is_ok() {
+                    timed_out = true;
+                    break;
+                }
             }
         }
     }

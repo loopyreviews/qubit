@@ -126,10 +126,18 @@ struct Block {
 /// Expand an `Include` argument (relative to `~/.ssh`, globs allowed) into existing files.
 fn expand_include(arg: &str, base_dir: &Path) -> Vec<PathBuf> {
     let expanded = expand_tilde(arg);
-    let full = if expanded.is_absolute() { expanded } else { base_dir.join(expanded) };
+    let full = if expanded.is_absolute() {
+        expanded
+    } else {
+        base_dir.join(expanded)
+    };
     let full_str = full.to_string_lossy().to_string();
     if !has_wildcard(&full_str) {
-        return if full.is_file() { vec![full] } else { Vec::new() };
+        return if full.is_file() {
+            vec![full]
+        } else {
+            Vec::new()
+        };
     }
     // Glob component by component.
     let mut current = vec![PathBuf::from("/")];
@@ -188,7 +196,9 @@ fn parse_config_file(
     }
     let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
     for line in text.lines() {
-        let Some((key, args)) = split_line(line) else { continue };
+        let Some((key, args)) = split_line(line) else {
+            continue;
+        };
         match key.as_str() {
             "host" => blocks.push(Block {
                 patterns: Some(
@@ -199,7 +209,10 @@ fn parse_config_file(
                 ),
                 options: Vec::new(),
             }),
-            "match" => blocks.push(Block { patterns: None, options: Vec::new() }),
+            "match" => blocks.push(Block {
+                patterns: None,
+                options: Vec::new(),
+            }),
             "include" => {
                 for arg in &args {
                     for file in expand_include(arg, base_dir) {
@@ -211,7 +224,10 @@ fn parse_config_file(
             }
             _ => {
                 if blocks.is_empty() {
-                    blocks.push(Block { patterns: Some(vec!["*".into()]), options: Vec::new() });
+                    blocks.push(Block {
+                        patterns: Some(vec!["*".into()]),
+                        options: Vec::new(),
+                    });
                 }
                 if let Some(b) = blocks.last_mut() {
                     b.options.push((key, args));
@@ -255,14 +271,18 @@ pub fn import_ssh_config(path: &Path) -> Result<Vec<ImportedHost>> {
         let mut proxy_jump: Option<Option<String>> = None;
         let mut forward_agent: Option<bool> = None;
         for b in &blocks {
-            let Some(patterns) = &b.patterns else { continue };
+            let Some(patterns) = &b.patterns else {
+                continue;
+            };
             if !pattern_list_matches(patterns, &alias) {
                 continue;
             }
             for (key, args) in &b.options {
                 let Some(first) = args.first() else { continue };
                 match key.as_str() {
-                    "hostname" if hostname.is_none() => hostname = Some(first.replace("%h", &alias)),
+                    "hostname" if hostname.is_none() => {
+                        hostname = Some(first.replace("%h", &alias))
+                    }
                     "port" if port.is_none() => port = first.parse().ok(),
                     "user" if user.is_none() => user = Some(first.clone()),
                     "identityfile" => {
@@ -278,11 +298,18 @@ pub fn import_ssh_config(path: &Path) -> Result<Vec<ImportedHost>> {
                             None
                         } else {
                             // `a,b` means a then b: the hop right before this host is the last.
-                            first.split(',').map(str::trim).rfind(|s| !s.is_empty()).map(str::to_string)
+                            first
+                                .split(',')
+                                .map(str::trim)
+                                .rfind(|s| !s.is_empty())
+                                .map(str::to_string)
                         });
                     }
                     "forwardagent" if forward_agent.is_none() => {
-                        forward_agent = Some(matches!(first.to_ascii_lowercase().as_str(), "yes" | "true"));
+                        forward_agent = Some(matches!(
+                            first.to_ascii_lowercase().as_str(),
+                            "yes" | "true"
+                        ));
                     }
                     _ => {}
                 }
@@ -310,7 +337,9 @@ pub fn parse_known_hosts(text: &str) -> Vec<KnownHost> {
             continue;
         }
         let mut fields = line.split_whitespace();
-        let Some(mut first) = fields.next() else { continue };
+        let Some(mut first) = fields.next() else {
+            continue;
+        };
         if first.starts_with('@') {
             // `@cert-authority` lines are CA keys, `@revoked` lines are distrusted: neither is a
             // trusted host key.
@@ -319,8 +348,12 @@ pub fn parse_known_hosts(text: &str) -> Vec<KnownHost> {
         if first.starts_with("|1|") {
             continue; // hashed: the host name cannot be recovered
         }
-        let (Some(key_type), Some(blob)) = (fields.next(), fields.next()) else { continue };
-        let Some(key) = keys::parse_public_key(key_type, blob) else { continue };
+        let (Some(key_type), Some(blob)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        let Some(key) = keys::parse_public_key(key_type, blob) else {
+            continue;
+        };
         let fingerprint = keys::fingerprint(&key);
         let key_type = key.algorithm().as_str().to_string();
         first = first.trim();
@@ -375,8 +408,14 @@ mod tests {
         assert!(wildcard_match("h?st", "HOST"));
         assert!(!wildcard_match("*.example.com", "example.com"));
         assert!(wildcard_match("*", ""));
-        assert!(pattern_list_matches(&["*".into(), "!bastion".into()], "web"));
-        assert!(!pattern_list_matches(&["*".into(), "!bastion".into()], "bastion"));
+        assert!(pattern_list_matches(
+            &["*".into(), "!bastion".into()],
+            "web"
+        ));
+        assert!(!pattern_list_matches(
+            &["*".into(), "!bastion".into()],
+            "bastion"
+        ));
     }
 
     #[test]
@@ -388,7 +427,11 @@ mod tests {
             "Host work-*\n  User worker\n\nHost work-db\n  HostName db.internal\n  ProxyJump bastion\n",
         )
         .unwrap();
-        std::fs::write(dir.join("config.d/20-extra"), "Host extra\n  HostName=extra.example.com\n  Port=2200\n").unwrap();
+        std::fs::write(
+            dir.join("config.d/20-extra"),
+            "Host extra\n  HostName=extra.example.com\n  Port=2200\n",
+        )
+        .unwrap();
         std::fs::write(
             dir.join("config"),
             "# global\n\
@@ -429,7 +472,11 @@ mod tests {
         assert!(b.forward_agent);
         assert_eq!(
             b.identity_files,
-            vec![home.join(".ssh/id_bastion"), PathBuf::from("/keys/with space"), home.join(".ssh/id_ed25519")]
+            vec![
+                home.join(".ssh/id_bastion"),
+                PathBuf::from("/keys/with space"),
+                home.join(".ssh/id_ed25519")
+            ]
         );
         assert_eq!(hosts[3].hostname, "bastion.example.com"); // jump2 shares the block
 
@@ -454,8 +501,16 @@ mod tests {
     #[test]
     fn include_cycle_is_safe() {
         let dir = tmpdir("cycle");
-        std::fs::write(dir.join("a"), format!("Include {}\nHost one\n", dir.join("b").display())).unwrap();
-        std::fs::write(dir.join("b"), format!("Include {}\nHost two\n", dir.join("a").display())).unwrap();
+        std::fs::write(
+            dir.join("a"),
+            format!("Include {}\nHost one\n", dir.join("b").display()),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("b"),
+            format!("Include {}\nHost two\n", dir.join("a").display()),
+        )
+        .unwrap();
         let hosts = import_ssh_config(&dir.join("a")).unwrap();
         assert_eq!(hosts.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
@@ -478,11 +533,22 @@ mod tests {
         );
         let hosts = parse_known_hosts(&text);
         let names: Vec<_> = hosts.iter().map(|h| h.host.as_str()).collect();
-        assert_eq!(names, ["github.com", "140.82.112.3", "[git.example.com]:2222", "plain.example.com"]);
+        assert_eq!(
+            names,
+            [
+                "github.com",
+                "140.82.112.3",
+                "[git.example.com]:2222",
+                "plain.example.com"
+            ]
+        );
         for h in &hosts {
             assert_eq!(h.key_type, "ssh-ed25519");
             assert_eq!(h.public_key, ED);
-            assert_eq!(h.fingerprint, "SHA256:JLWYuba9vCb9E5BVgIl8qt2KkGTZmDJAjlmxsSMVrAQ");
+            assert_eq!(
+                h.fingerprint,
+                "SHA256:JLWYuba9vCb9E5BVgIl8qt2KkGTZmDJAjlmxsSMVrAQ"
+            );
         }
     }
 }

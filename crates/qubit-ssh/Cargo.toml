@@ -19,4 +19,5 @@ russh-sftp = "4.0.0"
 ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["std", "getrandom", "encryption", "rsa", "ed25519", "p256", "p384", "rand_core"] }
 
 [dev-dependencies]
+bytes = "1"
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "process"] }
