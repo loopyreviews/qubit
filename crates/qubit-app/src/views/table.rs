@@ -11,7 +11,7 @@ use gpui::{
 };
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
-    Ease, FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_pane, qubit_status_pill,
+    Ease, FONT_SANS, QubitTheme, Transition, alpha, qubit_glyph, qubit_icon, qubit_pane, qubit_status_pill,
     spx as px, status_color, tween, tween_from,
 };
 
@@ -601,7 +601,7 @@ impl Workspace {
                             .items_center()
                             .justify_center()
                             .gap(px(8.0))
-                            .child(qubit_icon(kind.icon(), 26.0, t.muted))
+                            .child(qubit_glyph(kind.icon(), 26.0, t.muted))
                             .child(
                                 div()
                                     .text_size(px(14.0))

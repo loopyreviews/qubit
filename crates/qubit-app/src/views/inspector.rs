@@ -11,7 +11,7 @@ use gpui::{
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
     FONT_MONO, FONT_SANS, QubitTheme, Transition, alpha, log_document_highlights, qubit_card,
-    qubit_code_block, qubit_icon, qubit_icon_button, qubit_obsidian_pane, qubit_obsidian_pill,
+    qubit_code_block, qubit_glyph, qubit_icon, qubit_icon_button, qubit_obsidian_pane, qubit_obsidian_pill,
     qubit_pane, qubit_pill_secondary, qubit_status_pill, qubit_tag_pill,
     selectable_highlighted_text, selectable_text, spx as px, status_color, tween, tween_from,
     yaml_document_highlights,
@@ -97,7 +97,7 @@ impl Workspace {
                                     .gap(px(7.0))
                                     .min_w_0()
                                     .flex_1()
-                                    .child(qubit_icon(row.kind.icon(), 16.0, t.muted))
+                                    .child(qubit_glyph(row.kind.icon(), 16.0, t.muted))
                                     .child(
                                         div()
                                             .font_weight(FontWeight::MEDIUM)

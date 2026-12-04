@@ -3,8 +3,8 @@
 use crate::spx as px;
 use crate::theme::{FONT_MONO, FONT_SANS, QubitTheme, alpha};
 use gpui::{
-    App, Div, ElementId, FontWeight, Hsla, Rems, SharedString, Styled, Transformation, Window, div,
-    prelude::*, radians, svg,
+    AnyElement, App, Div, ElementId, FontWeight, Hsla, Rems, SharedString, Styled, Transformation,
+    Window, div, img, prelude::*, radians, svg,
 };
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -16,6 +16,18 @@ pub fn qubit_icon(name: &str, size: f32, color: Hsla) -> gpui::Svg {
         .size(px(size))
         .text_color(color)
         .flex_shrink_0()
+}
+
+/// An icon that may be a full-colour product logo: `logo:<name>` draws
+/// `logos/<name>.svg` in its own colours, anything else is a tinted `qubit_icon`.
+pub fn qubit_glyph(name: &str, size: f32, color: Hsla) -> AnyElement {
+    match name.strip_prefix("logo:") {
+        Some(logo) => img(SharedString::from(format!("logos/{logo}.svg")))
+            .size(px(size))
+            .flex_shrink_0()
+            .into_any_element(),
+        None => qubit_icon(name, size, color).into_any_element(),
+    }
 }
 
 /// The Qubit mark: blue blades with a theme-coloured cut, drawn from two tinted layers.

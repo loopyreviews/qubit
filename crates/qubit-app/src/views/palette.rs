@@ -3,7 +3,7 @@
 
 use crate::workspace::{PaletteItem, Workspace};
 use gpui::{Context, FontWeight, MouseButton, Window, div, prelude::*};
-use qubit_ui::{QubitTheme, Transition, alpha, qubit_icon, qubit_kbd, spx as px, tween, tween_from};
+use qubit_ui::{QubitTheme, Transition, alpha, qubit_glyph, qubit_icon, qubit_kbd, spx as px, tween, tween_from};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
@@ -178,7 +178,7 @@ impl Workspace {
                                                         .items_center()
                                                         .gap(px(9.0))
                                                         .min_w_0()
-                                                        .child(qubit_icon(icon, 14.0, t.ink_soft))
+                                                        .child(qubit_glyph(icon, 14.0, t.ink_soft))
                                                         .child(
                                                             div()
                                                                 .flex()

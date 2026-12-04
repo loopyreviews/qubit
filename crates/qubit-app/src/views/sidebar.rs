@@ -6,7 +6,7 @@ use crate::workspace::Workspace;
 use gpui::{Context, FontWeight, Transformation, Window, div, prelude::*, radians};
 use qubit_kube::{ResourceGroup, ResourceKind};
 use qubit_ui::{
-    FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_pane, spx as px, tween, tween_from,
+    FONT_SANS, QubitTheme, Transition, alpha, qubit_glyph, qubit_icon, qubit_pane, spx as px, tween, tween_from,
 };
 
 impl Workspace {
@@ -188,7 +188,7 @@ impl Workspace {
                                                     .items_center()
                                                     .gap(px(8.0))
                                                     .min_w_0()
-                                                    .child(qubit_icon(
+                                                    .child(qubit_glyph(
                                                         kind.icon(),
                                                         13.5,
                                                         if active { t.ink } else { t.muted },

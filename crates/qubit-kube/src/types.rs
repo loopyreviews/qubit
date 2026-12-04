@@ -247,7 +247,7 @@ impl ResourceKind {
             Self::RoleBindings | Self::ClusterRoleBindings => "link",
             Self::HelmReleases => "helm",
             Self::Crds => "grid-dots",
-            Self::ArgoApps => "hierarchy-2",
+            Self::ArgoApps => "logo:argocd",
         }
     }
 

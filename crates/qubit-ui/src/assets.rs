@@ -1,4 +1,4 @@
-//! Embedded Suisse Intl fonts, the Qubit mark and wordmark, and monochrome SVG icons.
+//! Embedded Suisse Intl fonts, the Qubit mark and wordmark, product logos and monochrome SVG icons.
 
 use gpui::{AssetSource, SharedString};
 use std::borrow::Cow;
@@ -126,6 +126,8 @@ const BRAND: &[(&str, &[u8])] = &[
     ("brand/mark-face.svg", include_bytes!("../assets/brand/mark-face.svg")),
     ("brand/mark-sliver.svg", include_bytes!("../assets/brand/mark-sliver.svg")),
     ("brand/wordmark.svg", include_bytes!("../assets/brand/wordmark.svg")),
+    // Full-colour product logos, drawn with `img` (see `qubit_glyph`).
+    ("logos/argocd.svg", include_bytes!("../assets/logos/argocd.svg")),
 ];
 
 pub struct Assets;
