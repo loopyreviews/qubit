@@ -17,7 +17,8 @@
 //! for decryption during a key rotation), `QUBIT_SESSION_TTL_HOURS` (720),
 //! `QUBIT_INVITE_TTL_HOURS` (168), `QUBIT_TRUST_PROXY` (`false`; when `true` the client IP is the
 //! LAST `X-Forwarded-For` entry), `QUBIT_DB_MAX_CONNECTIONS` (10),
-//! `QUBIT_LOGIN_ATTEMPTS_PER_15MIN` (10).
+//! `QUBIT_LOGIN_ATTEMPTS_PER_15MIN` (10), `QUBIT_SMTP_HELO` (EHLO name; defaults to the host of
+//! `QUBIT_PUBLIC_URL`).
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -42,6 +43,8 @@ pub struct Config {
     pub allow_signups: bool,
     pub smtp_url: Option<String>,
     pub smtp_from: Option<String>,
+    /// EHLO name for SMTP (`QUBIT_SMTP_HELO`); defaults to the host of `QUBIT_PUBLIC_URL`.
+    pub smtp_helo: Option<String>,
     pub session_ttl: Duration,
     pub invite_ttl: Duration,
     pub trust_proxy: bool,
@@ -160,6 +163,7 @@ impl Config {
             allow_signups: env_bool("QUBIT_ALLOW_SIGNUPS", true)?,
             smtp_url,
             smtp_from,
+            smtp_helo: env("QUBIT_SMTP_HELO"),
             session_ttl: Duration::from_secs(env_u64("QUBIT_SESSION_TTL_HOURS", 720)? * 3600),
             invite_ttl: Duration::from_secs(env_u64("QUBIT_INVITE_TTL_HOURS", 168)? * 3600),
             trust_proxy: env_bool("QUBIT_TRUST_PROXY", false)?,
@@ -180,6 +184,7 @@ impl Config {
             allow_signups: true,
             smtp_url: None,
             smtp_from: None,
+            smtp_helo: None,
             session_ttl: Duration::from_secs(720 * 3600),
             invite_ttl: Duration::from_secs(168 * 3600),
             trust_proxy: false,

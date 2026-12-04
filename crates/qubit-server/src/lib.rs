@@ -99,7 +99,10 @@ impl App {
         let keys = Keyring::new(&cfg.secret_key, &cfg.previous_secret_keys);
         let key_ok = check_secret_key(&db, &keys).await?;
         let mailer = match (&cfg.smtp_url, &cfg.smtp_from) {
-            (Some(url), Some(from)) => Some(mail::Mailer::new(url, from)?),
+            (Some(url), Some(from)) => {
+                let helo = mail::hello_name(cfg.public_url.as_deref(), cfg.smtp_helo.as_deref());
+                Some(mail::Mailer::new(url, from, helo)?)
+            }
             _ => None,
         };
         let dummy_auth_hash = qubit_vault::crypto::hash_auth_key(&qubit_vault::crypto::random_bytes::<32>())?;
