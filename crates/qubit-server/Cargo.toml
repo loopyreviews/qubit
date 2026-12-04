@@ -1,0 +1,15 @@
+[package]
+name = "qubit-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Self-hostable Qubit sync server: zero-knowledge vault storage, orgs, members, SSH CA, audit log."
+
+[[bin]]
+name = "qubit-server"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+qubit-model.workspace = true

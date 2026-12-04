@@ -1,0 +1,13 @@
+[package]
+name = "qubit-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Plain data types shared by the Qubit app, vault, SSH engine, and sync server."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid = { version = "1", features = ["v4", "serde"] }

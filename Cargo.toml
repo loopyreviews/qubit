@@ -1,6 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["crates/qubit-ui", "crates/qubit-kube", "crates/qubit-app"]
+members = [
+    "crates/qubit-ui",
+    "crates/qubit-kube",
+    "crates/qubit-model",
+    "crates/qubit-vault",
+    "crates/qubit-ssh",
+    "crates/qubit-server",
+    "crates/qubit-app",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -26,6 +34,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 unicode-segmentation = "1"
 qubit-ui = { path = "crates/qubit-ui" }
 qubit-kube = { path = "crates/qubit-kube" }
+qubit-model = { path = "crates/qubit-model" }
+qubit-vault = { path = "crates/qubit-vault" }
+qubit-ssh = { path = "crates/qubit-ssh" }
 
 [profile.dev]
 opt-level = 1

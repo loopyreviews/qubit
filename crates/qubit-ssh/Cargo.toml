@@ -1,0 +1,13 @@
+[package]
+name = "qubit-ssh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Native async SSH engine for Qubit: PTY shells, jump hosts, port forwarding, SFTP, keys."
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+qubit-model.workspace = true
+tokio.workspace = true
