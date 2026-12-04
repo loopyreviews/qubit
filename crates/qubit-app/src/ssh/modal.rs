@@ -33,6 +33,7 @@ pub enum Modal {
     SftpDelete { path: String, is_dir: bool },
     NewVault,
     NewOrg,
+    JoinOrg,
     NewGroup,
     Policy { policy: AccessPolicy },
     Totp { url: String, secret: String },
@@ -128,6 +129,10 @@ impl SshWorkspace {
                 self.set_val(F::Name, &name, cx);
                 Some(F::Name)
             }
+            Modal::JoinOrg => {
+                self.clear(&[F::InviteLink], cx);
+                Some(F::InviteLink)
+            }
             Modal::NewVault | Modal::NewOrg | Modal::NewGroup => {
                 self.clear(&[F::Name], cx);
                 Some(F::Name)
@@ -200,6 +205,7 @@ impl SshWorkspace {
             }
             Modal::NewVault => self.submit_new_vault(window, cx),
             Modal::NewOrg => self.submit_new_org(window, cx),
+            Modal::JoinOrg => self.submit_join_org(window, cx),
             Modal::NewGroup => self.submit_new_group(window, cx),
             Modal::Policy { policy } => self.submit_policy(policy, window, cx),
             Modal::Totp { .. } => self.submit_totp(window, cx),
@@ -253,6 +259,7 @@ impl SshWorkspace {
             .width(400.0),
             Modal::NewVault => self.sheet_name("New vault", "Create", window, cx),
             Modal::NewOrg => self.sheet_name("New organization", "Create", window, cx),
+            Modal::JoinOrg => self.sheet_join_org(window, cx),
             Modal::NewGroup => self.sheet_name("New group", "Create", window, cx),
             Modal::Policy { policy } => self.sheet_policy(policy, window, cx),
             Modal::Totp { url, secret } => self.sheet_totp(url, secret, window, cx),

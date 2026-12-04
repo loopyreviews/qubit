@@ -203,6 +203,7 @@ pub enum F {
     FRemotePort,
     // Org
     InvEmail,
+    InviteLink,
     Name,
     PName,
     PPrincipals,
@@ -217,7 +218,7 @@ pub enum F {
 }
 
 impl F {
-    const ALL: [F; 45] = [
+    const ALL: [F; 46] = [
         F::Filter,
         F::PickerQuery,
         F::ObName,
@@ -253,6 +254,7 @@ impl F {
         F::FRemoteHost,
         F::FRemotePort,
         F::InvEmail,
+        F::InviteLink,
         F::Name,
         F::PName,
         F::PPrincipals,
@@ -302,6 +304,7 @@ impl F {
             F::FRemoteHost => "localhost",
             F::FRemotePort => "5432",
             F::InvEmail => "teammate@example.com",
+            F::InviteLink => "https://cloud.usequbit.app/invite/…",
             F::Name => "Name",
             F::PName => "Production on-call",
             F::PPrincipals => "deploy, ubuntu",

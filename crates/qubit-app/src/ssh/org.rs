@@ -347,6 +347,37 @@ impl SshWorkspace {
         self.vault_op(cx, "Creating the vault", move |v| async move { v.create_vault(org, &name).await }, |s, _, cx| s.refresh(cx));
     }
 
+    pub fn sheet_join_org(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Sheet {
+        let t = QubitTheme::of(cx);
+        let ok = !self.val(F::InviteLink, cx).trim().is_empty();
+        let server = self.account().is_some_and(|a| a.server_url.is_some());
+        Sheet::new("Join an organization")
+            .line(if server {
+                "Paste the invite link a teammate sent you. An admin confirms your key fingerprint before shared vaults open."
+            } else {
+                "Organizations need a Qubit server account. Sign out and sign in with a server to join one."
+            })
+            .body(field(self.input(F::InviteLink), Some("link"), None, self.is_focused(F::InviteLink, window, cx), &t))
+            .primary("Join", Tone::Create, ok && server)
+            .width(440.0)
+    }
+
+    pub fn submit_join_org(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let token = qubit_vault::parse_invite_token(self.val(F::InviteLink, cx).trim());
+        if token.is_empty() {
+            cx.notify();
+            return;
+        }
+        self.close_modal(window, cx);
+        self.vault_op(cx, "Joining the organization", move |v| async move { v.accept_invite(&token).await }, |s, org, cx| {
+            s.toast(format!("Joined {}. An admin confirms you next", org.name), cx);
+            s.org.active = Some(org.id);
+            s.org.loaded_for = None;
+            s.load_orgs(cx);
+            s.refresh(cx);
+        });
+    }
+
     pub fn submit_new_org(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.val(F::Name, cx).trim().to_string();
         if name.is_empty() {
@@ -465,6 +496,14 @@ impl SshWorkspace {
                 }))
                 .into_any_element(),
         );
+        opts.push(
+            menu_option("org-join", "link", None, "Join with invite", None, false, &t)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.dropdown = None;
+                    this.open_modal(Modal::JoinOrg, window, cx);
+                }))
+                .into_any_element(),
+        );
         let name = self.active_org().map(|o| o.name.clone()).unwrap_or_else(|| "Organization".into());
         div().w(px(200.0)).child(self.picker(Dropdown::OrgPicker, "building", name, false, opts, window, cx)).into_any_element()
     }
@@ -480,8 +519,17 @@ impl SshWorkspace {
                     "No organization",
                     Some("Share hosts and keys with your team, end-to-end encrypted.".into()),
                     Some(
-                        btn("org-empty-new", "New organization", Some("plus"), Tone::Create, true, &t)
-                            .on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::NewOrg, window, cx)))
+                        div()
+                            .flex()
+                            .gap(px(8.0))
+                            .child(
+                                btn("org-empty-join", "Join with invite", Some("link"), Tone::Secondary, true, &t)
+                                    .on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::JoinOrg, window, cx))),
+                            )
+                            .child(
+                                btn("org-empty-new", "New organization", Some("plus"), Tone::Create, true, &t)
+                                    .on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::NewOrg, window, cx))),
+                            )
                             .into_any_element(),
                     ),
                     &t,
@@ -862,7 +910,7 @@ impl SshWorkspace {
                     .child(avatar(&e.actor_email, 22.0))
                     .child(div().w(px(200.0)).flex_shrink_0().truncate().text_size(px(12.5)).text_color(t.ink).child(e.actor_email.clone()))
                     .child(badge(e.action.replace(['_', '.'], " ").to_uppercase(), action_color(&e.action, &t), gpui::white(), None))
-                    .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(t.ink_soft).child(e.target.clone()))
+                    .child(div().flex_1().min_w_0().pr(px(14.0)).truncate().text_size(px(12.5)).text_color(t.ink_soft).child(e.target.clone()))
                     .when_some(e.ip.clone(), |d, ip| d.child(mono_pill(ip, &t)))
                     .child(div().w(px(64.0)).flex_shrink_0().text_right().text_size(px(11.5)).text_color(t.muted).child(ago(e.at)));
                 row_settle(row, ix, settle).into_any_element()

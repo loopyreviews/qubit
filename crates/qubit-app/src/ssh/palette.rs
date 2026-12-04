@@ -20,6 +20,7 @@ pub enum SshPaletteItem {
     NewTunnel,
     ImportConfig,
     Invite,
+    JoinOrg,
     SyncNow,
     Lock,
 }
@@ -39,6 +40,7 @@ impl SshPaletteItem {
             SshPaletteItem::NewTunnel => 8u8.hash(h),
             SshPaletteItem::ImportConfig => 9u8.hash(h),
             SshPaletteItem::Invite => 10u8.hash(h),
+            SshPaletteItem::JoinOrg => 13u8.hash(h),
             SshPaletteItem::SyncNow => 11u8.hash(h),
             SshPaletteItem::Lock => 12u8.hash(h),
         }
@@ -63,6 +65,7 @@ impl SshPaletteItem {
             SshPaletteItem::NewTunnel => ("arrows-exchange", "New tunnel".into(), "Port forwarding".into(), "SSH"),
             SshPaletteItem::ImportConfig => ("download", "Import ~/.ssh/config".into(), "Hosts".into(), "SSH"),
             SshPaletteItem::Invite => ("user-plus", "Invite member".into(), "Organization".into(), "SSH"),
+            SshPaletteItem::JoinOrg => ("link", "Join organization with invite".into(), "Organization".into(), "SSH"),
             SshPaletteItem::SyncNow => ("refresh", "Sync vault".into(), "Sync".into(), "SSH"),
             SshPaletteItem::Lock => ("lock", "Lock vault".into(), "⌘L".into(), "SSH"),
         }
@@ -114,6 +117,7 @@ impl SshWorkspace {
             SshPaletteItem::NewTunnel,
             SshPaletteItem::ImportConfig,
             SshPaletteItem::Invite,
+            SshPaletteItem::JoinOrg,
             SshPaletteItem::SyncNow,
             SshPaletteItem::Lock,
         ]);
@@ -164,6 +168,10 @@ impl SshWorkspace {
                 if self.org.active.is_some() {
                     self.open_modal(Modal::Invite { role: qubit_model::Role::Member }, window, cx);
                 }
+            }
+            SshPaletteItem::JoinOrg => {
+                self.set_view(SshView::Members, window, cx);
+                self.open_modal(Modal::JoinOrg, window, cx);
             }
             SshPaletteItem::SyncNow => self.sync_now(true, cx),
             SshPaletteItem::Lock => self.lock(cx),

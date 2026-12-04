@@ -357,6 +357,7 @@ impl SshWorkspace {
             },
             "forward" => Modal::Forward { id: None, kind: ForwardKind::Local, host: None, auto_start: false },
             "snippet" => Modal::Snippet { id: None },
+            "join" => Modal::JoinOrg,
             "totp" => Modal::Totp { url: "otpauth://totp/Qubit:ada@acme.dev?secret=JBSWY3DPEHPK3PXP&issuer=Qubit".into(), secret: "JBSWY3DPEHPK3PXP".into() },
             _ => return,
         };
