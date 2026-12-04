@@ -44,11 +44,6 @@
   --sky-brand: #16305a;
   --sky-line: rgba(22, 48, 90, 0.09);
   --sky-rule: rgba(22, 48, 90, 0.14);
-  --cta-card: #ffffff;
-  --cta-ring: rgba(0, 0, 0, 0.05);
-  --wash-1: #c6defc;
-  --wash-2: #fff0cf;
-  --wash-3: #d9ecff;
   --shot-ring: rgba(24, 29, 22, 0.12);
   --shot-shadow: 0 1px 2px rgba(20, 16, 40, 0.08), 0 18px 50px -12px rgba(30, 45, 80, 0.28);
 
@@ -81,11 +76,6 @@
     --sky-brand: #b5d6f7;
     --sky-line: rgba(181, 214, 247, 0.07);
     --sky-rule: rgba(181, 214, 247, 0.14);
-    --cta-card: #0f1e35;
-    --cta-ring: rgba(255, 255, 255, 0.07);
-    --wash-1: #1d4f8f;
-    --wash-2: #2a3f63;
-    --wash-3: #16305a;
     --muted: #8e8e94;
     --faint: #6b6b71;
     --rule: rgba(240, 240, 242, 0.1);
@@ -648,9 +638,8 @@ main {
 .plans-row {
   display: grid;
   grid-template-columns: minmax(0, 660px) minmax(0, 1fr);
-  align-items: center;
   gap: clamp(40px, 6vw, 96px);
-  padding: clamp(20px, 2.4vw, 32px) clamp(20px, 5vw, 88px) clamp(20px, 2.4vw, 32px) clamp(20px, 2.4vw, 32px);
+  padding: clamp(20px, 2.4vw, 32px);
 }
 .plans {
   display: grid;
@@ -689,8 +678,11 @@ main {
 .features {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 40px 36px;
-  max-width: 520px;
+  grid-template-rows: repeat(4, auto);
+  align-content: space-between;
+  gap: 32px 36px;
+  max-width: 560px;
+  padding: 28px 0 30px;
 }
 .features .ico { width: 24px; height: 24px; stroke-width: 1.3; }
 .features h3 { margin-top: 10px; font-size: 14px; font-weight: 500; }
@@ -698,8 +690,8 @@ main {
 
 /* ---------------------------------------------------------------- Footer */
 
-/* The page ends on a pale sky tile: the download card, the brand over the link
-   groups, then the fine print, with a hairline grid gathering towards the bottom. */
+/* The page ends on a pale sky tile: the brand over the link groups, then the
+   fine print, with a hairline grid gathering towards the bottom. */
 .foot {
   position: relative;
   overflow: hidden;
@@ -724,55 +716,12 @@ main {
 .foot-in {
   max-width: 1180px;
   margin: 0 auto;
-  padding: 56px 32px 32px;
+  padding: 64px 32px 32px;
 }
-
-/* Closing call to action: the app tilted off the card's edge, the ask on a card of its own. */
-.foot-cta {
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  gap: 40px;
-  min-height: 280px;
-  padding: 40px;
-  border-radius: 28px;
-  background:
-    radial-gradient(45% 85% at 6% 30%, var(--wash-1), transparent 70%),
-    radial-gradient(40% 70% at 46% 0%, var(--wash-2), transparent 70%),
-    radial-gradient(50% 80% at 100% 100%, var(--wash-3), transparent 70%),
-    var(--cta-card);
-  box-shadow: 0 0 0 1px var(--cta-ring), 0 2px 8px rgba(8, 40, 90, 0.08), 0 24px 60px -24px rgba(8, 40, 90, 0.35);
-}
-.foot-shot { position: relative; flex: none; align-self: stretch; width: 44%; }
-.foot-shot img {
-  position: absolute;
-  left: 50%;
-  top: 22px;
-  width: 520px;
-  max-width: none;
-  border-radius: 12px;
-  transform: translateX(-50%) perspective(1400px) rotateX(10deg) rotateY(14deg) rotate(-7deg);
-  box-shadow: 0 0 0 1px var(--shot-ring), 0 18px 40px -12px rgba(16, 40, 80, 0.4), 0 40px 80px -30px rgba(16, 40, 80, 0.35);
-}
-.foot-copy {
-  position: relative;
-  flex: 1;
-  max-width: 32rem;
-  padding: 32px;
-  border-radius: 22px;
-  background: var(--cta-card);
-  color: var(--ink);
-  box-shadow: 0 0 0 1px var(--cta-ring), 0 12px 32px -16px rgba(16, 40, 80, 0.25);
-}
-.foot-copy h2 { font-size: 30px; font-weight: 600; line-height: 1.1; letter-spacing: -0.03em; }
-.foot-copy p { margin-top: 8px; font-size: 14.5px; color: var(--muted); }
-.foot-copy .cta { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 10px; }
 
 .foot-top {
   display: grid;
   gap: 40px;
-  margin-top: 64px;
 }
 .foot .brand { --h: 34px; color: var(--sky-brand); }
 .foot-nav {
@@ -788,13 +737,14 @@ main {
 .foot-reveal a:hover { opacity: 1; }
 
 .foot-bottom {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  gap: 4px;
   margin-top: 64px;
   font-size: 13px;
   opacity: 0.62;
 }
+.foot-bottom address { font-style: normal; }
+.foot-bottom a:hover { text-decoration: underline; }
 
 @media (max-width: 899.98px) {
   .foot-nav { display: block; border-top: 1px solid var(--sky-rule); }
@@ -857,11 +807,7 @@ main {
   .hero { grid-template-columns: minmax(300px, 38%) 1fr; }
   .hero-side { display: none; }
   .plans-row { grid-template-columns: 1fr; padding: 20px 20px 56px; }
-  .features { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: none; padding: 0 12px; }
-  .foot-cta { flex-direction: column-reverse; align-items: stretch; padding: 24px; gap: 0; }
-  .foot-shot { width: 100%; min-height: 200px; }
-  .foot-shot img { top: 24px; width: 440px; }
-  .foot-copy { max-width: none; }
+  .features { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: none; max-width: none; padding: 0 12px; }
   .vault { grid-template-columns: 1fr; }
   .caps { height: 420px; order: -1; }
 }
@@ -893,9 +839,6 @@ main {
   .plans { grid-template-columns: 1fr; }
   .features { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 16px; padding: 0 8px; }
   .foot-in { padding: 24px 16px 28px; }
-  .foot-cta { padding: 16px; border-radius: 22px; }
-  .foot-copy { padding: 24px; }
-  .foot-copy h2 { font-size: 24px; }
-  .foot-top { margin-top: 48px; gap: 28px; }
-  .foot-bottom { flex-direction: column; gap: 4px; margin-top: 40px; }
+  .foot-top { gap: 28px; }
+  .foot-bottom { margin-top: 40px; }
 }
