@@ -1,15 +1,15 @@
 //! Blazing-fast virtualized Kubernetes resource table using GPUI `uniform_list`.
 //! Handles thousands of Pods/Events/CRDs at 120fps with Qubit pill filters, sorting, and status pills.
 
-use crate::workspace::{SortColumn, Workspace};
+use crate::workspace::{ActivePopover, InspectorTab, SortColumn, Workspace};
 use gpui::{
-    Context, FontWeight, SharedString, Transformation, Window, div, prelude::*, radians,
-    uniform_list,
+    ClipboardItem, Context, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString,
+    Transformation, Window, div, prelude::*, radians, uniform_list,
 };
-use qubit_kube::ResourceRow;
+use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
     Ease, FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_pane, qubit_status_pill,
-    spx as px, status_color, tween,
+    spx as px, status_color, tween, tween_from,
 };
 
 impl Workspace {
@@ -38,12 +38,17 @@ impl Workspace {
         let kind = self.active_kind;
         let all_columns = kind.columns();
         let inspector_open = self.selected_uid.is_some();
-        // When the 520px right inspector is open, keep the highest-signal columns visible
-        // (Namespace, Status/Type, Age) so nothing clips off-screen and every row stays crisp!
+        let hidden_for_kind = self.hidden_columns.get(&kind);
+        let hidden_count = hidden_for_kind.map(|s| s.len()).unwrap_or(0);
+        // When the right inspector is open, keep the highest-signal columns visible;
+        // also exclude any columns the user hid via the header hover `×` button.
         let visible_cols: Vec<(usize, &'static str, f32)> = all_columns
             .iter()
             .enumerate()
             .filter(|(ci, (name, _))| {
+                if hidden_for_kind.map(|s| s.contains(name)).unwrap_or(false) {
+                    return false;
+                }
                 if !inspector_open {
                     true
                 } else {
@@ -64,6 +69,22 @@ impl Workspace {
         let total_all = self.snapshot.rows(kind).len();
         let shown_count = filtered.len();
         let selected_uid = self.selected_uid.clone();
+        let selected_uids = self.selected_uids.clone();
+        let multi_rows: Vec<ResourceRow> = if selected_uids.len() > 1 {
+            filtered
+                .iter()
+                .filter(|r| selected_uids.contains(&r.uid))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let multi_count = multi_rows.len();
+        let bulk_bar_op = if multi_count > 1 {
+            tween_from("bulk-bar-in", 0.0, 1.0, Transition::OVERLAY, window)
+        } else {
+            0.0
+        };
 
         qubit_pane(&t)
             .size_full()
@@ -315,12 +336,37 @@ impl Workspace {
                                                     )),
                                             ),
                                     )
+                            })
+                            // Subtle restore pill when any columns are hidden
+                            .when(hidden_count > 0, |d| {
+                                d.child(
+                                    div()
+                                        .id("restore-cols-btn")
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.0))
+                                        .h(px(30.0))
+                                        .px(px(10.0))
+                                        .rounded(px(999.0))
+                                        .bg(t.pill_secondary)
+                                        .text_size(px(12.0))
+                                        .text_color(t.muted)
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(t.pill_secondary_hover).text_color(t.ink))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.hidden_columns.remove(&kind);
+                                            cx.notify();
+                                        }))
+                                        .child(qubit_icon("plus", 11.0, t.muted))
+                                        .child(format!("{hidden_count} hidden")),
+                                )
                             }),
                     ),
             )
             // Flat Card Table Surface (zero border, zero shadow)
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .bg(t.card)
@@ -328,7 +374,7 @@ impl Workspace {
                     .overflow_hidden()
                     .flex()
                     .flex_col()
-                    // Large Rounded Pill Column Header Bar
+                    // Large Rounded Pill Column Header Bar (hover column name to reveal `×` delete button)
                     .child(
                         div()
                             .flex()
@@ -351,14 +397,47 @@ impl Workspace {
                                     .text_color(t.muted)
                                     .child("NAME"),
                             )
-                            .children(visible_cols.iter().map(|(_, label, width)| {
+                            .children(visible_cols.iter().map(|(ci, label, width)| {
+                                let col_label = *label;
+                                let grp: SharedString = format!("col-hdr-{ci}").into();
                                 div()
+                                    .id(("col-hdr", *ci))
+                                    .group(grp.clone())
                                     .w(px(*width))
                                     .flex_shrink_0()
-                                    .text_size(px(11.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(t.muted)
-                                    .child(label.to_ascii_uppercase())
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.0))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(t.muted)
+                                            .truncate()
+                                            .child(col_label.to_ascii_uppercase()),
+                                    )
+                                    .child(
+                                        div()
+                                            .id(("col-hide-btn", *ci))
+                                            .size(px(15.0))
+                                            .rounded(px(999.0))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .flex_shrink_0()
+                                            .cursor_pointer()
+                                            .opacity(0.0)
+                                            .group_hover(grp, |s| s.opacity(1.0))
+                                            .hover(|s| s.bg(t.pill_secondary_hover))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.hidden_columns
+                                                    .entry(kind)
+                                                    .or_default()
+                                                    .insert(col_label);
+                                                cx.notify();
+                                            }))
+                                            .child(qubit_icon("x", 9.5, t.muted)),
+                                    )
                             })),
                     )
                     // Virtualized Uniform List Body
@@ -392,6 +471,7 @@ impl Workspace {
                     } else {
                         let rows = filtered;
                         let sel_uid = selected_uid;
+                        let multi_set = selected_uids;
                         let view_entity = cx.entity().clone();
                         let cols_for_list = visible_cols.clone();
                         uniform_list("resource-table-rows", rows.len(), move |range, _window, cx| {
@@ -399,9 +479,17 @@ impl Workspace {
                             range
                                 .map(|ix| {
                                     let row = &rows[ix];
-                                    let is_selected = sel_uid.as_deref() == Some(row.uid.as_str());
-                                    let uid = row.uid.clone();
-                                    let ent = view_entity.clone();
+                                    let is_inspected =
+                                        sel_uid.as_deref() == Some(row.uid.as_str());
+                                    let is_multi = multi_set.contains(&row.uid);
+                                    let is_selected = is_inspected || is_multi;
+                                    let uid_down = row.uid.clone();
+                                    let uid_up = row.uid.clone();
+                                    let uid_rclick = row.uid.clone();
+                                    let ent_down = view_entity.clone();
+                                    let ent_move = view_entity.clone();
+                                    let ent_up = view_entity.clone();
+                                    let ent_rclick = view_entity.clone();
 
                                     let row_usage = row.usage;
 
@@ -420,7 +508,12 @@ impl Workspace {
                                                 .px(px(14.0))
                                                 .gap(px(10.0))
                                                 .rounded(px(9.0))
-                                                .bg(if is_selected {
+                                                .bg(if is_multi {
+                                                    alpha(
+                                                        t.violet,
+                                                        if t.is_dark() { 0.20 } else { 0.12 },
+                                                    )
+                                                } else if is_inspected {
                                                     alpha(
                                                         t.violet,
                                                         if t.is_dark() { 0.14 } else { 0.08 },
@@ -430,19 +523,144 @@ impl Workspace {
                                                 })
                                                 .cursor_pointer()
                                                 .hover(|s| {
-                                                    s.bg(if is_selected {
+                                                    s.bg(if is_multi {
+                                                        alpha(
+                                                            t.violet,
+                                                            if t.is_dark() { 0.24 } else { 0.16 },
+                                                        )
+                                                    } else if is_inspected {
                                                         alpha(t.violet, 0.16)
                                                     } else {
                                                         t.hover
                                                     })
                                                 })
-                                                .on_click(move |_, window, cx| {
-                                                    ent.update(cx, |this, cx| {
-                                                        this.select_resource_by_uid(
-                                                            &uid, window, cx,
-                                                        );
-                                                    });
-                                                })
+                                                // Left mouse down: Cmd-toggle, Shift-range, or start drag-select
+                                                .on_mouse_down(
+                                                    MouseButton::Left,
+                                                    move |ev: &MouseDownEvent, _window, cx| {
+                                                        ent_down.update(cx, |this, cx| {
+                                                            this.popover = ActivePopover::None;
+                                                            if ev.modifiers.platform {
+                                                                if !this
+                                                                    .selected_uids
+                                                                    .remove(&uid_down)
+                                                                {
+                                                                    this.selected_uids
+                                                                        .insert(uid_down.clone());
+                                                                }
+                                                                this.selection_anchor = Some(ix);
+                                                                this.row_drag_active = false;
+                                                            } else if ev.modifiers.shift {
+                                                                let anchor = this
+                                                                    .selection_anchor
+                                                                    .unwrap_or(ix);
+                                                                let lo = anchor.min(ix);
+                                                                let hi = anchor.max(ix);
+                                                                let cur = this.filtered_rows();
+                                                                this.selected_uids.clear();
+                                                                for r in cur
+                                                                    .iter()
+                                                                    .skip(lo)
+                                                                    .take(hi - lo + 1)
+                                                                {
+                                                                    this.selected_uids
+                                                                        .insert(r.uid.clone());
+                                                                }
+                                                                this.row_drag_active = false;
+                                                            } else {
+                                                                this.row_drag_active = true;
+                                                                this.row_drag_moved = false;
+                                                                this.row_drag_anchor = Some(ix);
+                                                            }
+                                                            cx.notify();
+                                                        });
+                                                    },
+                                                )
+                                                // Drag across rows to select a contiguous range
+                                                .on_mouse_move(
+                                                    move |_ev: &MouseMoveEvent, _window, cx| {
+                                                        ent_move.update(cx, |this, cx| {
+                                                            if !this.row_drag_active {
+                                                                return;
+                                                            }
+                                                            let Some(anchor) = this.row_drag_anchor
+                                                            else {
+                                                                return;
+                                                            };
+                                                            if anchor != ix || this.row_drag_moved {
+                                                                this.row_drag_moved = true;
+                                                                let lo = anchor.min(ix);
+                                                                let hi = anchor.max(ix);
+                                                                let cur = this.filtered_rows();
+                                                                this.selected_uids.clear();
+                                                                for r in cur
+                                                                    .iter()
+                                                                    .skip(lo)
+                                                                    .take(hi - lo + 1)
+                                                                {
+                                                                    this.selected_uids
+                                                                        .insert(r.uid.clone());
+                                                                }
+                                                                this.selection_anchor = Some(anchor);
+                                                                cx.notify();
+                                                            }
+                                                        });
+                                                    },
+                                                )
+                                                // Left mouse up: plain click opens Inspector; drag keeps multi-selection
+                                                .on_mouse_up(
+                                                    MouseButton::Left,
+                                                    move |ev, window, cx| {
+                                                        if ev.modifiers.platform
+                                                            || ev.modifiers.shift
+                                                        {
+                                                            return;
+                                                        }
+                                                        ent_up.update(cx, |this, cx| {
+                                                            let was_drag = this.row_drag_active
+                                                                && this.row_drag_moved;
+                                                            this.row_drag_active = false;
+                                                            this.row_drag_moved = false;
+                                                            this.row_drag_anchor = None;
+                                                            if !was_drag {
+                                                                this.selected_uids.clear();
+                                                                this.selection_anchor = Some(ix);
+                                                                this.select_resource_by_uid(
+                                                                    &uid_up, window, cx,
+                                                                );
+                                                            } else {
+                                                                cx.notify();
+                                                            }
+                                                        });
+                                                    },
+                                                )
+                                                // Right-click context menu on row (preserves multi-select if right-clicking inside it)
+                                                .on_mouse_down(
+                                                    MouseButton::Right,
+                                                    move |ev: &MouseDownEvent, _window, cx| {
+                                                        ent_rclick.update(cx, |this, cx| {
+                                                            if !this
+                                                                .selected_uids
+                                                                .contains(&uid_rclick)
+                                                            {
+                                                                this.selected_uids.clear();
+                                                                this.selected_uids
+                                                                    .insert(uid_rclick.clone());
+                                                                this.selection_anchor = Some(ix);
+                                                            }
+                                                            this.context_menu_uid =
+                                                                Some(uid_rclick.clone());
+                                                            this.context_menu_pos = Some((
+                                                                f32::from(ev.position.x),
+                                                                f32::from(ev.position.y),
+                                                            ));
+                                                            this.popover =
+                                                                ActivePopover::RowContextMenu;
+                                                            cx.notify();
+                                                        });
+                                                        cx.stop_propagation();
+                                                    },
+                                                )
                                                 // Name cell (strict min_w_0 + flex_1 so columns align to the exact pixel!)
                                                 .child(
                                                     div()
@@ -537,8 +755,511 @@ impl Workspace {
                         .size_full()
                         .track_scroll(self.table_scroll.clone())
                         .into_any_element()
+                    })
+                    // Floating Bulk Action Bar when 2+ rows are drag- or Cmd/Shift-selected
+                    .when(multi_count > 1, |d| {
+                        let can_del = Self::is_deletable(kind);
+                        let can_restart = kind.supports_restart();
+                        let kill_label = if kind == ResourceKind::Pods {
+                            format!("Kill {multi_count} Pods")
+                        } else {
+                            format!("Delete {multi_count}")
+                        };
+                        let del_targets: Vec<(ResourceKind, Option<String>, String)> = multi_rows
+                            .iter()
+                            .map(|r| (r.kind, r.namespace.clone(), r.name.clone()))
+                            .collect();
+                        let restart_targets: Vec<(ResourceKind, String, String)> = multi_rows
+                            .iter()
+                            .map(|r| {
+                                (
+                                    r.kind,
+                                    r.namespace.clone().unwrap_or_else(|| "default".into()),
+                                    r.name.clone(),
+                                )
+                            })
+                            .collect();
+                        let copy_names = multi_rows
+                            .iter()
+                            .map(|r| r.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n");
+
+                        d.child(
+                            div()
+                                .id("bulk-action-bar")
+                                .absolute()
+                                .bottom(px(14.0))
+                                .left_0()
+                                .right_0()
+                                .flex()
+                                .justify_center()
+                                .opacity(bulk_bar_op)
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.0))
+                                        .h(px(38.0))
+                                        .px(px(8.0))
+                                        .rounded(px(999.0))
+                                        .bg(t.obsidian)
+                                        .border_1()
+                                        .border_color(t.obsidian_rule)
+                                        .child(
+                                            div()
+                                                .pl(px(8.0))
+                                                .pr(px(4.0))
+                                                .font_family(FONT_SANS)
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_size(px(12.5))
+                                                .text_color(t.obsidian_ink)
+                                                .child(format!("{multi_count} selected")),
+                                        )
+                                        .when(can_restart, |b| {
+                                            b.child(
+                                                div()
+                                                    .id("bulk-restart-btn")
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(5.0))
+                                                    .h(px(26.0))
+                                                    .px(px(10.0))
+                                                    .rounded(px(999.0))
+                                                    .bg(alpha(t.obsidian_ink, 0.1))
+                                                    .text_color(t.obsidian_ink)
+                                                    .text_size(px(12.0))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.bg(alpha(t.obsidian_ink, 0.18)))
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.trigger_bulk_restart(
+                                                            restart_targets.clone(),
+                                                            cx,
+                                                        );
+                                                    }))
+                                                    .child(qubit_icon(
+                                                        "rotate-clockwise-2",
+                                                        12.0,
+                                                        t.obsidian_ink,
+                                                    ))
+                                                    .child("Restart"),
+                                            )
+                                        })
+                                        .child(
+                                            div()
+                                                .id("bulk-copy-btn")
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(5.0))
+                                                .h(px(26.0))
+                                                .px(px(10.0))
+                                                .rounded(px(999.0))
+                                                .bg(alpha(t.obsidian_ink, 0.1))
+                                                .text_color(t.obsidian_ink)
+                                                .text_size(px(12.0))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .cursor_pointer()
+                                                .hover(|s| s.bg(alpha(t.obsidian_ink, 0.18)))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                                        copy_names.clone(),
+                                                    ));
+                                                    this.toast = Some(format!(
+                                                        "Copied {multi_count} names"
+                                                    ));
+                                                    cx.notify();
+                                                }))
+                                                .child(qubit_icon("copy", 12.0, t.obsidian_ink))
+                                                .child("Copy Names"),
+                                        )
+                                        .when(can_del, |b| {
+                                            b.child(
+                                                div()
+                                                    .id("bulk-kill-btn")
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(px(5.0))
+                                                    .h(px(26.0))
+                                                    .px(px(11.0))
+                                                    .rounded(px(999.0))
+                                                    .bg(alpha(t.err, 0.22))
+                                                    .text_color(t.err)
+                                                    .text_size(px(12.0))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .cursor_pointer()
+                                                    .hover(|s| s.bg(alpha(t.err, 0.34)))
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.trigger_bulk_delete(
+                                                            del_targets.clone(),
+                                                            cx,
+                                                        );
+                                                    }))
+                                                    .child(qubit_icon("trash", 12.0, t.err))
+                                                    .child(kill_label),
+                                            )
+                                        })
+                                        .child(
+                                            div()
+                                                .id("bulk-clear-btn")
+                                                .size(px(24.0))
+                                                .rounded(px(999.0))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .cursor_pointer()
+                                                .hover(|s| s.bg(alpha(t.obsidian_ink, 0.14)))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.selected_uids.clear();
+                                                    this.selection_anchor = None;
+                                                    cx.notify();
+                                                }))
+                                                .child(qubit_icon("x", 12.0, t.obsidian_muted)),
+                                        ),
+                                ),
+                        )
                     }),
             )
+    }
+
+    /// Floating right-click context menu on table rows (supports single-row and multi-select bulk actions).
+    pub(crate) fn render_row_context_menu(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let Some((raw_x, raw_y)) = self.context_menu_pos else {
+            return div().into_any_element();
+        };
+        let t = QubitTheme::of(cx);
+        let p = tween_from("row-ctx-pop-in", 0.0, 1.0, Transition::OVERLAY, window);
+        let filtered = self.filtered_rows();
+        let selected_rows: Vec<ResourceRow> = filtered
+            .iter()
+            .filter(|r| self.selected_uids.contains(&r.uid))
+            .cloned()
+            .collect();
+        let primary_row = self
+            .context_menu_uid
+            .as_deref()
+            .and_then(|u| filtered.iter().find(|r| r.uid == u).cloned())
+            .or_else(|| selected_rows.first().cloned());
+        let Some(row) = primary_row else {
+            return div().into_any_element();
+        };
+
+        let is_bulk = selected_rows.len() > 1;
+        let bulk_count = selected_rows.len();
+        let kind = row.kind;
+        let can_del = Self::is_deletable(kind);
+        let can_restart = kind.supports_restart();
+
+        // Clamp menu inside viewport so right-clicking near bottom/right edges never clips
+        let vp = window.viewport_size();
+        let menu_w = 232.0f32 * self.zoom;
+        let menu_h = if is_bulk { 188.0 } else { 290.0 } * self.zoom;
+        let x = raw_x.min((f32::from(vp.width) - menu_w - 10.0).max(8.0)).max(8.0);
+        let y = raw_y.min((f32::from(vp.height) - menu_h - 10.0).max(8.0)).max(8.0);
+
+        let row_uid_insp = row.uid.clone();
+        let row_uid_logs = row.uid.clone();
+        let row_uid_exec = row.uid.clone();
+        let row_name = row.name.clone();
+        let row_ns = row.namespace.clone();
+        let row_yaml = row.to_yaml(self.strip_managed_fields);
+        let kubectl_cmd = match &row_ns {
+            Some(ns) => format!(
+                "kubectl get {} {} -n {} -o yaml",
+                kind.kubectl_name(),
+                row_name,
+                ns
+            ),
+            None => format!("kubectl get {} {} -o yaml", kind.kubectl_name(), row_name),
+        };
+        let bulk_del_targets: Vec<(ResourceKind, Option<String>, String)> = selected_rows
+            .iter()
+            .map(|r| (r.kind, r.namespace.clone(), r.name.clone()))
+            .collect();
+        let bulk_restart_targets: Vec<(ResourceKind, String, String)> = selected_rows
+            .iter()
+            .map(|r| {
+                (
+                    r.kind,
+                    r.namespace.clone().unwrap_or_else(|| "default".into()),
+                    r.name.clone(),
+                )
+            })
+            .collect();
+        let bulk_names = selected_rows
+            .iter()
+            .map(|r| r.name.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        let menu_row = |id: &'static str, icon: &'static str, label: String, danger: bool| {
+            let fg = if danger { t.err } else { t.ink };
+            let icon_col = if danger { t.err } else { t.muted };
+            let hover_bg = if danger { alpha(t.err, 0.12) } else { t.hover };
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap(px(9.0))
+                .h(px(30.0))
+                .px(px(10.0))
+                .rounded(px(8.0))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover_bg))
+                .child(qubit_icon(icon, 13.5, icon_col))
+                .child(
+                    div()
+                        .font_family(FONT_SANS)
+                        .text_size(px(12.5))
+                        .font_weight(if danger {
+                            FontWeight::MEDIUM
+                        } else {
+                            FontWeight::NORMAL
+                        })
+                        .text_color(fg)
+                        .truncate()
+                        .child(label),
+                )
+        };
+
+        div()
+            .id("row-ctx-backdrop")
+            .absolute()
+            .inset_0()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.popover = ActivePopover::None;
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    this.popover = ActivePopover::None;
+                    cx.notify();
+                }),
+            )
+            .child(
+                div()
+                    .id("row-ctx-menu")
+                    .absolute()
+                    .left(gpui::px(x))
+                    .top(gpui::px(y))
+                    .opacity(p)
+                    .w(px(232.0))
+                    .bg(t.popover)
+                    .border_1()
+                    .border_color(t.rule)
+                    .rounded(t.pane_radius)
+                    .p(px(6.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                    .child(if is_bulk {
+                        let kill_lbl = if kind == ResourceKind::Pods {
+                            format!("Kill {bulk_count} Pods")
+                        } else {
+                            format!("Delete {bulk_count} {}", kind.label())
+                        };
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .px(px(10.0))
+                                    .py(px(4.0))
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(t.muted)
+                                    .child(format!("{bulk_count} {} selected", kind.label())),
+                            )
+                            .when(can_restart, |d| {
+                                d.child(
+                                    menu_row(
+                                        "ctx-bulk-restart",
+                                        "rotate-clockwise-2",
+                                        format!("Restart {bulk_count} {}", kind.label()),
+                                        false,
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.popover = ActivePopover::None;
+                                        this.trigger_bulk_restart(bulk_restart_targets.clone(), cx);
+                                    })),
+                                )
+                            })
+                            .child(
+                                menu_row(
+                                    "ctx-bulk-copy",
+                                    "copy",
+                                    format!("Copy {bulk_count} Names"),
+                                    false,
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        bulk_names.clone(),
+                                    ));
+                                    this.popover = ActivePopover::None;
+                                    this.toast = Some(format!("Copied {bulk_count} names"));
+                                    cx.notify();
+                                })),
+                            )
+                            .child(
+                                menu_row(
+                                    "ctx-bulk-clear",
+                                    "x",
+                                    "Clear Selection".into(),
+                                    false,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.popover = ActivePopover::None;
+                                    this.selected_uids.clear();
+                                    this.selection_anchor = None;
+                                    cx.notify();
+                                })),
+                            )
+                            .when(can_del, |d| {
+                                d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
+                                    .child(
+                                        menu_row("ctx-bulk-kill", "trash", kill_lbl, true)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.popover = ActivePopover::None;
+                                                this.trigger_bulk_delete(
+                                                    bulk_del_targets.clone(),
+                                                    cx,
+                                                );
+                                            })),
+                                    )
+                            })
+                            .into_any_element()
+                    } else {
+                        let name_cp = row_name.clone();
+                        let name_restart = row_name.clone();
+                        let ns_restart = row_ns.clone().unwrap_or_else(|| "default".into());
+                        let name_del = row_name.clone();
+                        let ns_del = row_ns.clone();
+                        let del_lbl = if kind == ResourceKind::Pods {
+                            "Kill Pod".to_string()
+                        } else {
+                            "Delete".to_string()
+                        };
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                menu_row("ctx-inspect", "eye", "Inspect".into(), false).on_click(
+                                    cx.listener(move |this, _, window, cx| {
+                                        this.popover = ActivePopover::None;
+                                        this.select_resource_by_uid(&row_uid_insp, window, cx);
+                                        this.set_inspector_tab(InspectorTab::Overview, window, cx);
+                                    }),
+                                ),
+                            )
+                            .when(kind.supports_logs(), |d| {
+                                d.child(
+                                    menu_row("ctx-logs", "file-text", "View Logs".into(), false)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.popover = ActivePopover::None;
+                                            this.select_resource_by_uid(&row_uid_logs, window, cx);
+                                            this.set_inspector_tab(InspectorTab::Logs, window, cx);
+                                        })),
+                                )
+                            })
+                            .when(kind.supports_exec(), |d| {
+                                d.child(
+                                    menu_row("ctx-exec", "terminal", "Exec Shell".into(), false)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.popover = ActivePopover::None;
+                                            this.select_resource_by_uid(&row_uid_exec, window, cx);
+                                            this.set_inspector_tab(InspectorTab::Exec, window, cx);
+                                        })),
+                                )
+                            })
+                            .when(can_restart, |d| {
+                                d.child(
+                                    menu_row(
+                                        "ctx-restart",
+                                        "rotate-clockwise-2",
+                                        "Rollout Restart".into(),
+                                        false,
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.popover = ActivePopover::None;
+                                        this.trigger_restart(
+                                            kind,
+                                            ns_restart.clone(),
+                                            name_restart.clone(),
+                                            cx,
+                                        );
+                                    })),
+                                )
+                            })
+                            .child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
+                            .child(
+                                menu_row("ctx-copy-name", "copy", "Copy Name".into(), false)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            name_cp.clone(),
+                                        ));
+                                        this.popover = ActivePopover::None;
+                                        this.toast = Some("Copied resource name".into());
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                menu_row("ctx-copy-yaml", "file-code", "Copy YAML".into(), false)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            row_yaml.clone(),
+                                        ));
+                                        this.popover = ActivePopover::None;
+                                        this.toast = Some("Copied YAML".into());
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                menu_row(
+                                    "ctx-copy-kubectl",
+                                    "command",
+                                    "Copy kubectl Command".into(),
+                                    false,
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        kubectl_cmd.clone(),
+                                    ));
+                                    this.popover = ActivePopover::None;
+                                    this.toast = Some("Copied kubectl command".into());
+                                    cx.notify();
+                                })),
+                            )
+                            .when(can_del, |d| {
+                                d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
+                                    .child(menu_row("ctx-kill", "trash", del_lbl, true).on_click(
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.popover = ActivePopover::None;
+                                            this.selected_uids.clear();
+                                            this.trigger_delete(
+                                                kind,
+                                                ns_del.clone(),
+                                                name_del.clone(),
+                                                cx,
+                                            );
+                                        }),
+                                    ))
+                            })
+                            .into_any_element()
+                    }),
+            )
+            .into_any_element()
     }
 }
 

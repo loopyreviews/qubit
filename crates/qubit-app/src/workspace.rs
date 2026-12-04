@@ -17,7 +17,7 @@ use qubit_ui::{
     active_selected_text, alpha, clear_active_selection, qubit_root, select_all_active_text,
     spx as px, tween, tween_from,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -101,6 +101,7 @@ pub enum ActivePopover {
     ContextPicker,
     NamespacePicker,
     InspectorActions,
+    RowContextMenu,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -159,6 +160,14 @@ pub struct Workspace {
     pub sort_asc: bool,
     pub sort_spin_step: usize,
     pub table_scroll: UniformListScrollHandle,
+    pub selected_uids: HashSet<String>,
+    pub selection_anchor: Option<usize>,
+    pub row_drag_active: bool,
+    pub row_drag_moved: bool,
+    pub row_drag_anchor: Option<usize>,
+    pub context_menu_pos: Option<(f32, f32)>,
+    pub context_menu_uid: Option<String>,
+    pub hidden_columns: HashMap<ResourceKind, HashSet<&'static str>>,
 
     // Inspector State
     pub selected_uid: Option<String>,
@@ -328,6 +337,14 @@ impl Workspace {
             sort_asc: true,
             sort_spin_step: 0,
             table_scroll: UniformListScrollHandle::new(),
+            selected_uids: HashSet::new(),
+            selection_anchor: None,
+            row_drag_active: false,
+            row_drag_moved: false,
+            row_drag_anchor: None,
+            context_menu_pos: None,
+            context_menu_uid: None,
+            hidden_columns: HashMap::new(),
             selected_uid: None,
             inspector_tab: InspectorTab::Overview,
             strip_managed_fields: true,
@@ -483,6 +500,10 @@ impl Workspace {
         if self.active_kind != kind {
             self.active_kind = kind;
             self.selected_uid = None;
+            self.selected_uids.clear();
+            self.selection_anchor = None;
+            self.row_drag_active = false;
+            self.row_drag_moved = false;
             self.log_task = None;
             self.log_streaming = false;
             self.popover = ActivePopover::None;
@@ -497,6 +518,8 @@ impl Workspace {
         self.active_context_idx = idx;
         self.selected_namespace = None;
         self.selected_uid = None;
+        self.selected_uids.clear();
+        self.selection_anchor = None;
         self.error = None;
         self.log_task = None;
         self.exec_history.clear();
@@ -918,6 +941,128 @@ impl Workspace {
         .detach();
     }
 
+    pub fn is_deletable(kind: ResourceKind) -> bool {
+        matches!(
+            kind,
+            ResourceKind::Pods
+                | ResourceKind::Deployments
+                | ResourceKind::StatefulSets
+                | ResourceKind::DaemonSets
+                | ResourceKind::ReplicaSets
+                | ResourceKind::Services
+                | ResourceKind::Ingresses
+                | ResourceKind::ConfigMaps
+                | ResourceKind::Secrets
+                | ResourceKind::Jobs
+                | ResourceKind::CronJobs
+                | ResourceKind::Pvcs
+        )
+    }
+
+    pub fn trigger_bulk_delete(
+        &mut self,
+        targets: Vec<(ResourceKind, Option<String>, String)>,
+        cx: &mut Context<Self>,
+    ) {
+        if targets.is_empty() {
+            return;
+        }
+        let total = targets.len();
+        let all_pods = targets.iter().all(|(k, _, _)| *k == ResourceKind::Pods);
+        let ctx_name = self.active_context_name();
+        let is_demo = self.is_demo_active();
+        let (tx, rx) = futures::channel::oneshot::channel();
+        tokio_rt().spawn(async move {
+            let futs = targets.into_iter().map(|(kind, ns, name)| {
+                let ctx_name = ctx_name.clone();
+                async move {
+                    qubit_kube::delete_resource(&ctx_name, is_demo, kind, ns.as_deref(), &name)
+                        .await
+                }
+            });
+            let results = futures::future::join_all(futs).await;
+            let ok_count = results.iter().filter(|r| r.is_ok()).count();
+            let err_count = results.len() - ok_count;
+            let first_err = results.into_iter().find_map(|r| r.err()).map(|e| e.to_string());
+            let _ = tx.send((ok_count, err_count, first_err));
+        });
+        self.selected_uids.clear();
+        self.selection_anchor = None;
+        self.toast = Some(if all_pods {
+            format!("Killing {total} pods…")
+        } else {
+            format!("Deleting {total} resources…")
+        });
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            if let Ok((ok_count, err_count, first_err)) = rx.await {
+                let _ = this.update(cx, |ws, cx| {
+                    ws.toast = Some(if err_count == 0 {
+                        if all_pods {
+                            format!("Killed {ok_count} pods")
+                        } else {
+                            format!("Deleted {ok_count} resources")
+                        }
+                    } else {
+                        format!(
+                            "Deleted {ok_count}/{total} ({err_count} failed: {})",
+                            first_err.unwrap_or_default()
+                        )
+                    });
+                    ws.refresh_cluster(cx);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    pub fn trigger_bulk_restart(
+        &mut self,
+        targets: Vec<(ResourceKind, String, String)>,
+        cx: &mut Context<Self>,
+    ) {
+        if targets.is_empty() {
+            return;
+        }
+        let total = targets.len();
+        let ctx_name = self.active_context_name();
+        let is_demo = self.is_demo_active();
+        let (tx, rx) = futures::channel::oneshot::channel();
+        tokio_rt().spawn(async move {
+            let futs = targets.into_iter().map(|(kind, ns, name)| {
+                let ctx_name = ctx_name.clone();
+                async move {
+                    qubit_kube::rollout_restart(&ctx_name, is_demo, kind, &ns, &name).await
+                }
+            });
+            let results = futures::future::join_all(futs).await;
+            let ok_count = results.iter().filter(|r| r.is_ok()).count();
+            let err_count = results.len() - ok_count;
+            let _ = tx.send((ok_count, err_count));
+        });
+        self.selected_uids.clear();
+        self.selection_anchor = None;
+        self.toast = Some(format!("Restarting {total} workloads…"));
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            if let Ok((ok_count, err_count)) = rx.await {
+                let _ = this.update(cx, |ws, cx| {
+                    ws.toast = Some(if err_count == 0 {
+                        format!("Triggered rollout restart for {ok_count} workloads")
+                    } else {
+                        format!("Restarted {ok_count}/{total} ({err_count} failed)")
+                    });
+                    ws.refresh_cluster(cx);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     // ---------- Command Palette ----------
 
     pub fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1116,6 +1261,9 @@ impl Workspace {
             self.log_filter_query.clear();
             self.log_filter_input.update(cx, |i, cx| i.clear(cx));
             window.focus(&self.focus_handle);
+        } else if !self.selected_uids.is_empty() {
+            self.selected_uids.clear();
+            self.selection_anchor = None;
         } else if active_selected_text(cx).is_some() {
             clear_active_selection(cx);
         } else if self.selected_uid.is_some() {
@@ -1242,8 +1390,18 @@ impl Render for Workspace {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
+                    let mut changed = false;
                     if this.dragging_divider.is_some() {
                         this.dragging_divider = None;
+                        changed = true;
+                    }
+                    if this.row_drag_active {
+                        this.row_drag_active = false;
+                        this.row_drag_moved = false;
+                        this.row_drag_anchor = None;
+                        changed = true;
+                    }
+                    if changed {
                         cx.notify();
                     }
                 }),
@@ -1251,8 +1409,18 @@ impl Render for Workspace {
             .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
+                    let mut changed = false;
                     if this.dragging_divider.is_some() {
                         this.dragging_divider = None;
+                        changed = true;
+                    }
+                    if this.row_drag_active {
+                        this.row_drag_active = false;
+                        this.row_drag_moved = false;
+                        this.row_drag_anchor = None;
+                        changed = true;
+                    }
+                    if changed {
                         cx.notify();
                     }
                 }),

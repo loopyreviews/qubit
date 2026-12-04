@@ -255,6 +255,9 @@ impl Workspace {
             ActivePopover::InspectorActions => {
                 self.render_inspector_actions_popover(window, cx).into_any_element()
             }
+            ActivePopover::RowContextMenu => {
+                self.render_row_context_menu(window, cx).into_any_element()
+            }
             ActivePopover::ContextPicker => {
                 let p = tween_from("ctx-pop-in", 0.0, 1.0, Transition::OVERLAY, window);
                 let active_idx = self.active_context_idx;
