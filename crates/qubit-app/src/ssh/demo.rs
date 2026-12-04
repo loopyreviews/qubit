@@ -111,6 +111,16 @@ impl SshWorkspace {
                 edge.group = Some(g_stage);
                 save(personal, VaultItem::Host(edge)).await?;
                 save(personal, VaultItem::Host(host("build-mac", "build-mac.local", "ada", "macos", Some("#8e8e93"), &["ci"]))).await?;
+                if let Ok(target) = std::env::var("QUBIT_SSH_CONNECT") {
+                    // Real-engine check against a reachable sshd (QUBIT_SSH_CONNECT=host[:port]).
+                    let (addr, port) = match target.rsplit_once(':') {
+                        Some((a, p)) => (a.to_string(), p.parse().unwrap_or(22)),
+                        None => (target.clone(), 22),
+                    };
+                    let mut h = host("local-sshd", &addr, &std::env::var("USER").unwrap_or_default(), "macos", Some("#16a34a"), &["live"]);
+                    h.port = port;
+                    save(personal, VaultItem::Host(h)).await?;
+                }
                 save(personal, VaultItem::Host(host("win-runner", "10.0.9.40", "Administrator", "windows", None, &["ci"]))).await?;
 
                 let s_tail = save(shared, VaultItem::Snippet(Snippet { label: "Tail nginx errors".into(), script: "sudo tail -f /var/log/nginx/error.log".into(), tags: vec!["nginx".into(), "logs".into()] })).await?;
@@ -167,6 +177,10 @@ impl SshWorkspace {
 
     /// Called by the root workspace on render while a demo stage is pending.
     pub fn demo_stage_in_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.demo_trust_pending {
+            self.demo_trust_pending = false;
+            self.answer_host_key(true, window, cx);
+        }
         if !self.demo_pending_stage {
             return;
         }
@@ -208,6 +222,38 @@ impl SshWorkspace {
         }
         if let Some(id) = first_tab {
             self.active_tab = Some(id);
+        }
+        let live = self
+            .all_of(qubit_model::ItemKind::Host)
+            .find(|i| i.item.label() == "local-sshd")
+            .map(|i| i.id);
+        if let Some(live) = live {
+            self.connect(live, true, window, cx);
+            if std::env::var("QUBIT_SSH_TRUST").ok().as_deref() == Some("1") {
+                cx.spawn(async move |this, cx| {
+                    for _ in 0..50 {
+                        cx.background_executor().timer(Duration::from_millis(100)).await;
+                        let done = this
+                            .update(cx, |s, cx| {
+                                if s.host_keys.is_empty() {
+                                    return false;
+                                }
+                                let p = s.host_keys.pop_front();
+                                if let Some(p) = p {
+                                    s.host_keys.push_front(p);
+                                }
+                                s.demo_trust_pending = true;
+                                cx.notify();
+                                true
+                            })
+                            .unwrap_or(true);
+                        if done {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
         }
         match which.as_str() {
             "unlock" => {

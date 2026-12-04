@@ -459,6 +459,7 @@ pub struct SshWorkspace {
     // Demo
     pub demo_ids: Option<(Vec<ItemId>, ItemId, ItemId, ItemId)>,
     pub demo_pending_stage: bool,
+    pub demo_trust_pending: bool,
 
     _tasks: Vec<Task<()>>,
     _subs: Vec<Subscription>,
@@ -581,6 +582,7 @@ impl SshWorkspace {
             totp: None,
             demo_ids: None,
             demo_pending_stage: false,
+            demo_trust_pending: false,
             _tasks: Vec::new(),
             _subs: subs,
         };
