@@ -28,7 +28,7 @@ zeroize = "1.8"
 axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio", "tracing"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 sqlx = { version = "0.9", default-features = false, features = ["any", "macros", "migrate", "runtime-tokio", "postgres", "sqlite-bundled", "tls-rustls-ring-webpki"] }
-ssh-key = { version = "=0.7.0-rc.13", default-features = false, features = ["std", "ed25519"] }
+ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["std", "ed25519"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
