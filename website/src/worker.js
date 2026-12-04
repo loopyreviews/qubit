@@ -50,6 +50,7 @@ export default {
     if (url.pathname.startsWith("/assets/") && response.status === 200) {
       response.headers.set("Cache-Control", IMMUTABLE);
     } else if (type.startsWith("text/html")) {
+      response.headers.set("Content-Type", "text/html; charset=utf-8");
       response.headers.set("Cache-Control", HTML);
     } else if (response.status === 200) {
       response.headers.set("Cache-Control", OTHER);
