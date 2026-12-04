@@ -520,9 +520,9 @@ pub fn build_graph(mut apps: Vec<ArgoApp>) -> ArgoGraph {
 // ---- Layout -------------------------------------------------------------------------------------
 
 pub const BLOCK_W: f32 = 212.0;
-pub const BLOCK_H: f32 = 112.0;
+pub const BLOCK_H: f32 = 120.0;
 /// Space between blocks; leaves room for each keycap's lip.
-pub const BLOCK_GAP: f32 = 16.0;
+pub const BLOCK_GAP: f32 = 20.0;
 pub const GROUP_PAD: f32 = 14.0;
 pub const GROUP_HEADER: f32 = 34.0;
 pub const GROUP_GAP: f32 = 22.0;

@@ -1,11 +1,11 @@
-//! Argo CD view: every Application is a glossy keycap block coloured by its state, enclosed in a
+//! Argo CD view: every Application is a raised pastel block coloured by its state, enclosed in a
 //! rounded group (ApplicationSet, app-of-apps children, or project). Dashed lines run from a parent
 //! app to the groups it manages. Clicking a block opens it in the inspector.
 
 use crate::workspace::Workspace;
 use gpui::{
-    Bounds, Context, FontWeight, Hsla, PathBuilder, Pixels, Point, SharedString, Window, canvas,
-    div, linear_color_stop, linear_gradient, prelude::*, px as gpx,
+    BoxShadow, Bounds, Context, FontWeight, Hsla, PathBuilder, Pixels, Point, SharedString, Window, canvas,
+    div, linear_color_stop, linear_gradient, point, prelude::*, px as gpx,
 };
 use qubit_kube::ResourceKind;
 use qubit_kube::argo::{
@@ -13,16 +13,25 @@ use qubit_kube::argo::{
 };
 use qubit_ui::{FONT_MONO, FONT_SANS, QubitTheme, alpha, hex, mix, qubit_icon, qubit_pane, spx as px};
 
-/// Light top-left and deep bottom-right stops, the same pairs as the homepage's keycaps.
-fn tone_colors(tone: ArgoTone) -> (Hsla, Hsla) {
-    match tone {
-        ArgoTone::Mint => (hex(0x8ff0c5), hex(0x2fb08a)),
-        ArgoTone::Blue => (hex(0x9fc0ff), hex(0x4b67f0)),
-        ArgoTone::Peach => (hex(0xffd09a), hex(0xff7a59)),
-        ArgoTone::Rose => (hex(0xffb1cf), hex(0xe9457f)),
-        ArgoTone::Violet => (hex(0xd7a8ff), hex(0x7a4dea)),
-        ArgoTone::Glass => (hex(0xe8e8f2), hex(0x8b8ba6)),
-    }
+/// A block's pastel colours: the face's light and deeper stops, the slab side below it, and the
+/// deep same-hue ink its text uses.
+struct Tone {
+    face_hi: Hsla,
+    face_lo: Hsla,
+    side: Hsla,
+    ink: Hsla,
+}
+
+fn tone_colors(tone: ArgoTone) -> Tone {
+    let (face_hi, face_lo, side, ink) = match tone {
+        ArgoTone::Mint => (0xd9fbea, 0xa9ecca, 0x7fd5ac, 0x1c5a40),
+        ArgoTone::Blue => (0xe0e9ff, 0xb5c8ff, 0x8fa7f4, 0x26387a),
+        ArgoTone::Peach => (0xffead6, 0xffc8a2, 0xf4a77c, 0x7a3816),
+        ArgoTone::Rose => (0xffe0ec, 0xffb6cd, 0xf191b2, 0x7c1f45),
+        ArgoTone::Violet => (0xefe2ff, 0xd3b8ff, 0xb595f2, 0x4a2a88),
+        ArgoTone::Glass => (0xf4f4f8, 0xdcdce8, 0xbdbdd0, 0x3c3c55),
+    };
+    Tone { face_hi: hex(face_hi), face_lo: hex(face_lo), side: hex(side), ink: hex(ink) }
 }
 
 fn source_icon(kind: ArgoSourceKind) -> &'static str {
@@ -34,7 +43,8 @@ fn source_icon(kind: ArgoSourceKind) -> &'static str {
 }
 
 const BLOCK_RADIUS: f32 = 20.0;
-const LIP: f32 = 6.0;
+/// How far the slab's side shows below the face.
+const DEPTH: f32 = 9.0;
 
 impl Workspace {
     pub(crate) fn render_argo(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -335,21 +345,28 @@ fn group_frame(key: &ArgoGroupKey, count: usize, r: Rect, t: &QubitTheme) -> imp
         )
 }
 
-/// One app as a glossy keycap: gradient face over a darker lip, coloured by [`ArgoApp::tone`].
+/// One app as a raised pastel slab: a glossy face over a deeper pastel side of the same hue,
+/// with a soft shadow in that hue under it. Coloured by [`ArgoApp::tone`].
 fn app_block(
     app: &ArgoApp,
     r: Rect,
     selected: bool,
     t: &QubitTheme,
-    _window: &mut Window,
+    window: &mut Window,
     _cx: &mut Context<Workspace>,
 ) -> gpui::Stateful<gpui::Div> {
-    let (c1, c2) = tone_colors(app.tone());
-    let lip = mix(c2, hex(0x000000), 0.38);
-    let ink = mix(c2, hex(0x000000), 0.62);
-    let ink_soft = alpha(ink, 0.78);
-    let badge_bg = mix(c2, hex(0x000000), 0.42);
-    let face_h = r.h - LIP;
+    let tone = tone_colors(app.tone());
+    let ink = tone.ink;
+    let ink_soft = alpha(ink, 0.72);
+    let white = hex(0xffffff);
+    let face_h = r.h - DEPTH;
+    let scale = f32::from(window.rem_size()) / 16.0;
+    let shadow = BoxShadow {
+        color: if t.is_dark() { alpha(hex(0x000000), 0.55) } else { alpha(tone.side, 0.55) },
+        offset: point(gpx(0.0), gpx(12.0 * scale)),
+        blur_radius: gpx(22.0 * scale),
+        spread_radius: gpx(-6.0 * scale),
+    };
 
     let sync_label: SharedString = match app.operation.as_deref() {
         Some("Running") | Some("Terminating") => "Syncing".into(),
@@ -361,12 +378,12 @@ fn app_block(
             .px(px(6.0))
             .py(px(1.5))
             .rounded(px(999.0))
-            .bg(badge_bg)
+            .bg(alpha(white, 0.78))
             .font_family(FONT_SANS)
             .font_weight(FontWeight::BOLD)
             .text_size(px(10.5))
             .line_height(px(13.0))
-            .text_color(hex(0xffffff))
+            .text_color(ink)
             .flex_shrink_0()
             .child(label)
     };
@@ -417,16 +434,21 @@ fn app_block(
                     .border_color(t.ink),
             )
         })
-        // Lip: the keycap's darker underside, showing below the face.
+        // Side: the slab's deeper pastel edge showing below the face, and its shadow.
         .child(
             div()
                 .absolute()
                 .left_0()
-                .top(px(LIP))
+                .top(px(DEPTH))
                 .w(px(r.w))
                 .h(px(face_h))
                 .rounded(px(BLOCK_RADIUS))
-                .bg(lip),
+                .shadow(vec![shadow])
+                .bg(linear_gradient(
+                    180.0,
+                    linear_color_stop(tone.side, 0.55),
+                    linear_color_stop(mix(tone.side, tone.ink, 0.12), 1.0),
+                )),
         )
         // Face
         .child(
@@ -439,12 +461,12 @@ fn app_block(
                 .rounded(px(BLOCK_RADIUS))
                 .overflow_hidden()
                 .bg(linear_gradient(
-                    150.0,
-                    linear_color_stop(c1, 0.0),
-                    linear_color_stop(c2, 1.0),
+                    160.0,
+                    linear_color_stop(tone.face_hi, 0.0),
+                    linear_color_stop(tone.face_lo, 1.0),
                 ))
                 .border_1()
-                .border_color(alpha(hex(0xffffff), 0.35))
+                .border_color(alpha(white, 0.7))
                 // Gloss across the top, like light on a keycap.
                 .child(
                     div()
@@ -456,8 +478,23 @@ fn app_block(
                         .rounded_t(px(BLOCK_RADIUS))
                         .bg(linear_gradient(
                             180.0,
-                            linear_color_stop(alpha(hex(0xffffff), 0.42), 0.0),
-                            linear_color_stop(alpha(hex(0xffffff), 0.0), 1.0),
+                            linear_color_stop(alpha(white, 0.55), 0.0),
+                            linear_color_stop(alpha(white, 0.0), 1.0),
+                        )),
+                )
+                // A little shade toward the bottom edge, so the face reads as rounded.
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .bottom_0()
+                        .w(px(r.w))
+                        .h(px(face_h * 0.35))
+                        .rounded_b(px(BLOCK_RADIUS))
+                        .bg(linear_gradient(
+                            180.0,
+                            linear_color_stop(alpha(tone.side, 0.0), 0.0),
+                            linear_color_stop(alpha(tone.side, 0.28), 1.0),
                         )),
                 )
                 .child(
@@ -468,8 +505,8 @@ fn app_block(
                         .w(px(r.w))
                         .h(px(face_h))
                         .rounded(px(BLOCK_RADIUS))
-                        .bg(alpha(hex(0xffffff), 0.0))
-                        .group_hover("argo-block", |s| s.bg(alpha(hex(0xffffff), 0.12))),
+                        .bg(alpha(white, 0.0))
+                        .group_hover("argo-block", |s| s.bg(alpha(white, 0.18))),
                 )
                 .child(
                     div()
