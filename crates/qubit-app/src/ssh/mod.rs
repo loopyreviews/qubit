@@ -31,7 +31,7 @@ use account::Onboarding;
 use editor::{HostDraft, SaveState};
 use forwarding::ForwardRuntime;
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, FontWeight, Render, ScrollHandle, Subscription,
+    AnyElement, App, Context, Entity, EventEmitter, Focusable, FontWeight, Render, ScrollHandle, Subscription,
     Task, Window, div, prelude::*,
 };
 use modal::Modal;
@@ -457,6 +457,10 @@ pub struct SshWorkspace {
     pub sync_error: Option<String>,
     pub totp: Option<(String, String)>,
 
+    // Demo
+    pub demo_ids: Option<(Vec<ItemId>, ItemId, ItemId, ItemId)>,
+    pub demo_pending_stage: bool,
+
     _tasks: Vec<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -577,6 +581,8 @@ impl SshWorkspace {
             last_sync: None,
             sync_error: None,
             totp: None,
+            demo_ids: None,
+            demo_pending_stage: false,
             _tasks: Vec::new(),
             _subs: subs,
         };

@@ -27,7 +27,7 @@ pub struct ForwardRuntime {
 
 impl ForwardRuntime {
     pub fn running(&self) -> bool {
-        self.handle.is_some() && !matches!(self.status, SshStatus::Disconnected(_))
+        !matches!(self.status, SshStatus::Disconnected(_))
     }
 }
 

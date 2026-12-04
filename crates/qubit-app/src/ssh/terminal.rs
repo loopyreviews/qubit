@@ -11,7 +11,7 @@ use super::resolve::{self, Defaults, ItemIndex};
 use super::widgets::{Tone, btn, empty_state, field, mono_pill, os_icon, parse_color, red, status_dot};
 use super::{Dropdown, F, SshView, SshWorkspace};
 use gpui::{
-    AnyElement, Context, Entity, FontWeight, Hsla, MouseButton, SharedString, Subscription, Task,
+    AnyElement, Context, Entity, Focusable, FontWeight, Hsla, MouseButton, SharedString, Subscription, Task,
     Window, div, prelude::*,
 };
 use qubit_model::{HostKeyInfo, ItemId, ItemKind, KnownHost, SshStatus, VaultItem};
@@ -126,7 +126,7 @@ impl SshWorkspace {
         Some(id)
     }
 
-    fn open_tab(
+    pub(crate) fn open_tab(
         &mut self,
         host_id: Option<ItemId>,
         title: SharedString,
@@ -967,7 +967,6 @@ impl SshWorkspace {
                     )
                     .into_any_element(),
             ),
-            _ => None,
         };
 
         qubit_obsidian_pane(&t)

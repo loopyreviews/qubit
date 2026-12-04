@@ -211,7 +211,7 @@ impl SshWorkspace {
                 VaultState::Unlocked(_) => ("none", div().into_any_element()),
             }
         };
-        let p = tween_from(("ssh-account-in", key), 0.0, 1.0, Transition::ms(260, qubit_ui::Ease::SWIFT), window);
+        let p = tween_from(gpui::SharedString::from(format!("ssh-account-in-{key}")), 0.0, 1.0, Transition::ms(260, qubit_ui::Ease::SWIFT), window);
         qubit_pane(&t)
             .id("ssh-account")
             .size_full()
