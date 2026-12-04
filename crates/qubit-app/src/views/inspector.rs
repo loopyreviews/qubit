@@ -506,6 +506,99 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap(px(10.0))
+            // Live CPU / Disk / Memory Usage Card (Pods & Nodes)
+            .when_some(row.usage, |d, u| {
+                let fmt_cpu = |cores: f32| {
+                    if cores <= 0.0001 {
+                        "0m".to_string()
+                    } else if cores < 1.0 {
+                        format!("{:.0}m", cores * 1000.0)
+                    } else {
+                        format!("{:.2} cores", cores)
+                    }
+                };
+                let fmt_gib = |gib: f32| {
+                    if gib <= 0.0001 {
+                        "0 MiB".to_string()
+                    } else if gib < 1.0 {
+                        format!("{:.1} MiB", gib * 1024.0)
+                    } else {
+                        format!("{:.2} GiB", gib)
+                    }
+                };
+                let fmt_pct = |p: f32| {
+                    if p <= 0.001 {
+                        "0%".to_string()
+                    } else if p < 0.1 {
+                        "<1%".to_string()
+                    } else if p < 1.0 {
+                        format!("{:.1}%", p)
+                    } else {
+                        format!("{:.0}%", p)
+                    }
+                };
+                let meter_row = |label: &'static str, raw: String, pct: f32, col: gpui::Hsla| {
+                    let bar_col = if pct >= 88.0 { t.err } else { col };
+                    let ratio = if pct <= 0.001 {
+                        0.0
+                    } else {
+                        (pct / 100.0).clamp(0.03, 1.0)
+                    };
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .text_color(t.muted)
+                                        .child(label),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.0))
+                                        .text_size(px(12.0))
+                                        .child(div().text_color(t.ink).child(raw))
+                                        .child(div().text_color(t.muted).child(fmt_pct(pct))),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .h(px(4.5))
+                                .rounded(px(999.0))
+                                .bg(t.pill_secondary)
+                                .overflow_hidden()
+                                .when(ratio > 0.0, |b| {
+                                    b.child(
+                                        div()
+                                            .h_full()
+                                            .w(gpui::relative(ratio))
+                                            .rounded(px(999.0))
+                                            .bg(bar_col),
+                                    )
+                                }),
+                        )
+                };
+                d.child(
+                    qubit_card(&t)
+                        .p(px(14.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(9.0))
+                        .child(section_title("Usage", &t))
+                        .child(meter_row("CPU", fmt_cpu(u.cpu_cores), u.cpu_pct, t.blue))
+                        .child(meter_row("Disk", fmt_gib(u.disk_gib), u.disk_pct, t.amber))
+                        .child(meter_row("Memory", fmt_gib(u.mem_gib), u.mem_pct, t.violet)),
+                )
+            })
             // Summary Metadata Card
             .child(
                 qubit_card(&t)

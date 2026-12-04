@@ -494,12 +494,18 @@ pub struct CrdMeta {
 
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ResourceUsage {
-    /// CPU utilization percentage (`0.0..=100.0`).
+    /// CPU utilization percentage (`0.0..=100.0`, or >100 if exceeding request with no limit).
     pub cpu_pct: f32,
-    /// Disk / ephemeral-storage utilization percentage (`0.0..=100.0`).
+    /// Disk / ephemeral-storage utilization percentage.
     pub disk_pct: f32,
-    /// Memory utilization percentage (`0.0..=100.0`).
+    /// Memory utilization percentage.
     pub mem_pct: f32,
+    /// Live CPU cores used (e.g. `0.025` = `25m`).
+    pub cpu_cores: f32,
+    /// Live Disk / ephemeral-storage used in GiB.
+    pub disk_gib: f32,
+    /// Live Memory working set used in GiB.
+    pub mem_gib: f32,
 }
 
 #[derive(Clone, Debug)]

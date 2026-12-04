@@ -312,6 +312,9 @@ fn make_node(name: &str, roles: &str, ver: &str, cpu: &str, mem: &str, _ip: &str
         cpu_pct: (24 + (seed % 52)) as f32,
         disk_pct: (31 + ((seed / 7) % 44)) as f32,
         mem_pct: (38 + ((seed / 13) % 48)) as f32,
+        cpu_cores: ((24 + (seed % 52)) as f32) * 0.08,
+        disk_gib: ((31 + ((seed / 7) % 44)) as f32) * 2.0,
+        mem_gib: ((38 + ((seed / 13) % 48)) as f32) * 0.32,
     };
     let usage_text = format!("{:.0}% / {:.0}% / {:.0}%", usage.cpu_pct, usage.disk_pct, usage.mem_pct);
     ResourceRow {
@@ -364,6 +367,9 @@ fn make_pod(name: &str, ns: &str, ready: &str, restarts: i32, node: &str, ip: &s
             cpu_pct: (8 + (seed % 64)) as f32,
             disk_pct: (5 + ((seed / 5) % 48)) as f32,
             mem_pct: (18 + ((seed / 11) % 62)) as f32,
+            cpu_cores: ((8 + (seed % 64)) as f32) * 0.01,
+            disk_gib: ((5 + ((seed / 5) % 48)) as f32) * 0.02,
+            mem_gib: ((18 + ((seed / 11) % 62)) as f32) * 0.01,
         }
     } else {
         ResourceUsage::default()

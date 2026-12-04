@@ -549,10 +549,10 @@ fn render_usage_bars(u: qubit_kube::ResourceUsage, t: &QubitTheme) -> impl IntoE
     let mem_col = if u.mem_pct >= 88.0 { t.err } else { t.violet };
 
     let bar = |pct: f32, col: gpui::Hsla| {
-        let ratio = if pct <= 0.05 {
+        let ratio = if pct <= 0.001 {
             0.0
         } else {
-            (pct / 100.0).clamp(0.06, 1.0)
+            (pct / 100.0).clamp(0.05, 1.0)
         };
         div()
             .w_full()
@@ -572,7 +572,16 @@ fn render_usage_bars(u: qubit_kube::ResourceUsage, t: &QubitTheme) -> impl IntoE
     };
 
     let pct_lbl = |pct: f32, col: gpui::Hsla| {
-        let txt_col = if pct <= 0.05 {
+        let label = if pct <= 0.001 {
+            "0%".to_string()
+        } else if pct < 0.1 {
+            "<1%".to_string()
+        } else if pct < 1.0 {
+            format!("{:.1}%", pct)
+        } else {
+            format!("{:.0}%", pct)
+        };
+        let txt_col = if pct <= 0.001 {
             alpha(t.muted, 0.55)
         } else if pct >= 88.0 {
             col
@@ -585,7 +594,7 @@ fn render_usage_bars(u: qubit_kube::ResourceUsage, t: &QubitTheme) -> impl IntoE
             .line_height(px(10.5))
             .font_weight(FontWeight::MEDIUM)
             .text_color(txt_col)
-            .child(format!("{:.0}%", pct))
+            .child(label)
     };
 
     div()

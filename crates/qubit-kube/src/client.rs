@@ -163,7 +163,7 @@ pub async fn fetch_cluster_progressive(
 
     let node_rows: Vec<ResourceRow> = nodes_items
         .iter()
-        .map(|n| row_from_node(n, &node_metrics))
+        .map(|n| row_from_node(n, &node_metrics, &node_caps))
         .collect();
     let ns_rows: Vec<ResourceRow> = ns_items.iter().map(row_from_namespace).collect();
     let pod_rows: Vec<ResourceRow> = pods_items
@@ -244,7 +244,12 @@ pub async fn fetch_cluster_progressive(
         return;
     }
 
-    // ---- STAGE 2: Secondary workloads, network, config, storage, RBAC, Helm, CRDs ----
+    let node_names: Vec<String> = nodes_items
+        .iter()
+        .filter_map(|n| n.metadata.name.clone())
+        .collect();
+
+    // ---- STAGE 2: Secondary workloads, network, config, storage, RBAC, Helm, CRDs + kubelet disk/stats ----
     let (
         ds_r,
         sts_r,
@@ -266,6 +271,7 @@ pub async fn fetch_cluster_progressive(
         rbs_r,
         crbs_r,
         crds_r,
+        kubelet_stats,
     ) = tokio::join!(
         list_all::<DaemonSet>(client.clone()),
         list_all::<StatefulSet>(client.clone()),
@@ -287,6 +293,57 @@ pub async fn fetch_cluster_progressive(
         list_all::<RoleBinding>(client.clone()),
         list_all::<ClusterRoleBinding>(client.clone()),
         list_all::<CustomResourceDefinition>(client.clone()),
+        fetch_kubelet_stats(client.clone(), node_names),
+    );
+
+    // Merge live kubelet /stats/summary disk (and CPU/Mem fallback) into Stage 1 metrics
+    let (mut pod_metrics, mut node_metrics) = (pod_metrics, node_metrics);
+    let (kl_pods, kl_nodes, kl_node_fs_cap) = kubelet_stats;
+    for (k, (k_cpu, k_disk, k_mem)) in kl_pods {
+        let entry = pod_metrics.entry(k).or_insert((0.0, 0.0, 0.0));
+        if entry.0 <= 0.0 && k_cpu > 0.0 {
+            entry.0 = k_cpu;
+        }
+        if k_disk > 0.0 {
+            entry.1 = k_disk;
+        }
+        if entry.2 <= 0.0 && k_mem > 0.0 {
+            entry.2 = k_mem;
+        }
+    }
+    for (n_name, (k_cpu, k_disk, k_mem)) in kl_nodes {
+        let entry = node_metrics.entry(n_name.clone()).or_insert((0.0, 0.0, 0.0));
+        if entry.0 <= 0.0 && k_cpu > 0.0 {
+            entry.0 = k_cpu;
+        }
+        if k_disk > 0.0 {
+            entry.1 = k_disk;
+        }
+        if entry.2 <= 0.0 && k_mem > 0.0 {
+            entry.2 = k_mem;
+        }
+    }
+    for (n_name, fs_cap_gib) in kl_node_fs_cap {
+        if let Some(cap) = node_caps.get_mut(&n_name) {
+            if fs_cap_gib > 0.0 {
+                cap.1 = fs_cap_gib;
+            }
+        }
+    }
+    // Recompute Nodes and Pods rows with full live CPU, Disk, and Memory usage
+    resources.insert(
+        ResourceKind::Nodes,
+        nodes_items
+            .iter()
+            .map(|n| row_from_node(n, &node_metrics, &node_caps))
+            .collect(),
+    );
+    resources.insert(
+        ResourceKind::Pods,
+        pods_items
+            .iter()
+            .map(|p| row_from_pod(p, &pod_metrics, &node_caps))
+            .collect(),
     );
 
     let ds_items = take_list(&mut warnings, "DaemonSets", ds_r);
@@ -782,6 +839,107 @@ async fn fetch_node_metrics(client: Client) -> HashMap<String, (f64, f64, f64)> 
     out
 }
 
+/// Fetch live per-node and per-pod Disk (ephemeral-storage), CPU, and Memory stats via
+/// kubelet `/api/v1/nodes/{node}/proxy/stats/summary` in parallel with a tight timeout.
+/// Silently skips nodes when RBAC forbids `nodes/proxy`.
+async fn fetch_kubelet_stats(
+    client: Client,
+    node_names: Vec<String>,
+) -> (
+    HashMap<(String, String), (f64, f64, f64)>,
+    HashMap<String, (f64, f64, f64)>,
+    HashMap<String, f64>,
+) {
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let futs = node_names.into_iter().take(16).map(|node_name| {
+        let client = client.clone();
+        async move {
+            let path = format!("/api/v1/nodes/{node_name}/proxy/stats/summary");
+            let Ok(req) = http::Request::get(path).body(Vec::new()) else {
+                return None;
+            };
+            let res = tokio::time::timeout(
+                Duration::from_secs(3),
+                client.request::<serde_json::Value>(req),
+            )
+            .await
+            .ok()?
+            .ok()?;
+            Some((node_name, res))
+        }
+    });
+
+    let results = futures::future::join_all(futs).await;
+    let mut pod_out = HashMap::new();
+    let mut node_out = HashMap::new();
+    let mut node_fs_cap = HashMap::new();
+
+    for item in results.into_iter().flatten() {
+        let (node_name, val) = item;
+        if let Some(n) = val.get("node") {
+            let cpu = n
+                .pointer("/cpu/usageNanoCores")
+                .and_then(|v| v.as_f64())
+                .map(|nc| nc / 1_000_000_000.0)
+                .unwrap_or(0.0);
+            let mem = n
+                .pointer("/memory/workingSetBytes")
+                .and_then(|v| v.as_f64())
+                .map(|b| b / GIB)
+                .unwrap_or(0.0);
+            let disk_used = n
+                .pointer("/fs/usedBytes")
+                .and_then(|v| v.as_f64())
+                .map(|b| b / GIB)
+                .unwrap_or(0.0);
+            let disk_cap = n
+                .pointer("/fs/capacityBytes")
+                .and_then(|v| v.as_f64())
+                .map(|b| b / GIB)
+                .unwrap_or(0.0);
+            node_out.insert(node_name.clone(), (cpu, disk_used, mem));
+            if disk_cap > 0.0 {
+                node_fs_cap.insert(node_name, disk_cap);
+            }
+        }
+        if let Some(pods) = val.get("pods").and_then(|v| v.as_array()) {
+            for p in pods {
+                let ns = p
+                    .pointer("/podRef/namespace")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("default")
+                    .to_string();
+                let name = p
+                    .pointer("/podRef/name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                if name.is_empty() {
+                    continue;
+                }
+                let cpu = p
+                    .pointer("/cpu/usageNanoCores")
+                    .and_then(|v| v.as_f64())
+                    .map(|nc| nc / 1_000_000_000.0)
+                    .unwrap_or(0.0);
+                let mem = p
+                    .pointer("/memory/workingSetBytes")
+                    .and_then(|v| v.as_f64())
+                    .map(|b| b / GIB)
+                    .unwrap_or(0.0);
+                let disk = p
+                    .pointer("/ephemeral-storage/usedBytes")
+                    .and_then(|v| v.as_f64())
+                    .map(|b| b / GIB)
+                    .unwrap_or(0.0);
+                pod_out.insert((ns, name), (cpu, disk, mem));
+            }
+        }
+    }
+
+    (pod_out, node_out, node_fs_cap)
+}
+
 // ---------- Resource Row Converters ----------
 
 fn map_to_vec(m: &Option<BTreeMap<String, String>>) -> Vec<(String, String)> {
@@ -807,6 +965,7 @@ fn meta_age(m: &kube::api::ObjectMeta) -> (String, i64) {
 fn row_from_node(
     n: &Node,
     node_metrics: &HashMap<String, (f64, f64, f64)>,
+    node_caps: &HashMap<String, (f64, f64, f64)>,
 ) -> ResourceRow {
     let name = n.metadata.name.clone().unwrap_or_default();
     let (age, ts) = meta_age(&n.metadata);
@@ -843,16 +1002,16 @@ fn row_from_node(
         .and_then(|c| c.get("memory"))
         .map(|q| parse_memory_gib(&q.0))
         .unwrap_or(0.0);
-    let cap_disk = st
-        .and_then(|s| s.capacity.as_ref())
-        .and_then(|c| c.get("ephemeral-storage"))
-        .map(|q| parse_memory_gib(&q.0))
-        .unwrap_or(0.0);
-    let alloc_disk = st
-        .and_then(|s| s.allocatable.as_ref())
-        .and_then(|c| c.get("ephemeral-storage"))
-        .map(|q| parse_memory_gib(&q.0))
-        .unwrap_or(cap_disk);
+    let cap_disk = node_caps
+        .get(&name)
+        .map(|c| c.1)
+        .filter(|&d| d > 0.0)
+        .unwrap_or_else(|| {
+            st.and_then(|s| s.capacity.as_ref())
+                .and_then(|c| c.get("ephemeral-storage"))
+                .map(|q| parse_memory_gib(&q.0))
+                .unwrap_or(0.0)
+        });
 
     let (u_cpu, u_disk, u_mem) = node_metrics.get(&name).copied().unwrap_or((0.0, 0.0, 0.0));
     let cpu_pct = if cap_cpu > 0.0 {
@@ -865,13 +1024,8 @@ fn row_from_node(
     } else {
         0.0
     };
-    let disk_pct = if cap_disk > 0.0 {
-        let used = if u_disk > 0.0 {
-            u_disk
-        } else {
-            (cap_disk - alloc_disk).max(0.0)
-        };
-        ((used / cap_disk) * 100.0).clamp(0.0, 100.0) as f32
+    let disk_pct = if cap_disk > 0.0 && u_disk > 0.0 {
+        ((u_disk / cap_disk) * 100.0).clamp(0.0, 100.0) as f32
     } else {
         0.0
     };
@@ -879,6 +1033,9 @@ fn row_from_node(
         cpu_pct,
         disk_pct,
         mem_pct,
+        cpu_cores: u_cpu as f32,
+        disk_gib: u_disk as f32,
+        mem_gib: u_mem as f32,
     };
     let usage_text = format!("{:.0}% / {:.0}% / {:.0}%", cpu_pct, disk_pct, mem_pct);
 
@@ -1106,44 +1263,55 @@ fn row_from_pod(
     let live = pod_metrics.get(&(ns.clone(), name.clone())).copied();
     let (node_cpu, node_disk, node_mem) = node_caps.get(&node).copied().unwrap_or((0.0, 0.0, 0.0));
 
-    let (cpu_pct, disk_pct, mem_pct) = if is_terminated && live.is_none() {
-        (0.0f32, 0.0f32, 0.0f32)
-    } else {
-        let (l_cpu, l_disk, l_mem) = live.unwrap_or((0.0, 0.0, 0.0));
-        let num_cpu = if live.is_some() { l_cpu } else { req_cpu };
-        let den_cpu = if lim_cpu > 0.0 {
-            lim_cpu
-        } else if node_cpu > 0.0 {
-            node_cpu
+    let (cpu_pct, disk_pct, mem_pct, live_cpu, live_disk, live_mem) =
+        if is_terminated && live.is_none() {
+            (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
         } else {
-            req_cpu.max(1.0)
+            let (l_cpu, l_disk, l_mem) = live.unwrap_or((0.0, 0.0, 0.0));
+            // Only use live metrics for usage (never fake 100% from req/lim when disk metrics haven't arrived yet)
+            let den_cpu = if lim_cpu > 0.0 {
+                lim_cpu
+            } else if req_cpu > 0.0 {
+                req_cpu
+            } else if node_cpu > 0.0 {
+                node_cpu
+            } else {
+                1.0
+            };
+            let den_disk = if lim_disk > 0.0 {
+                lim_disk
+            } else if req_disk > 0.0 {
+                req_disk
+            } else if node_disk > 0.0 {
+                node_disk
+            } else {
+                10.0
+            };
+            let den_mem = if lim_mem > 0.0 {
+                lim_mem
+            } else if req_mem > 0.0 {
+                req_mem
+            } else if node_mem > 0.0 {
+                node_mem
+            } else {
+                1.0
+            };
+            (
+                ((l_cpu / den_cpu) * 100.0).clamp(0.0, 999.0) as f32,
+                ((l_disk / den_disk) * 100.0).clamp(0.0, 999.0) as f32,
+                ((l_mem / den_mem) * 100.0).clamp(0.0, 999.0) as f32,
+                l_cpu as f32,
+                l_disk as f32,
+                l_mem as f32,
+            )
         };
-        let num_disk = if l_disk > 0.0 { l_disk } else { req_disk };
-        let den_disk = if lim_disk > 0.0 {
-            lim_disk
-        } else if node_disk > 0.0 {
-            node_disk
-        } else {
-            10.0
-        };
-        let num_mem = if live.is_some() { l_mem } else { req_mem };
-        let den_mem = if lim_mem > 0.0 {
-            lim_mem
-        } else if node_mem > 0.0 {
-            node_mem
-        } else {
-            req_mem.max(1.0)
-        };
-        (
-            ((num_cpu / den_cpu) * 100.0).clamp(0.0, 100.0) as f32,
-            ((num_disk / den_disk) * 100.0).clamp(0.0, 100.0) as f32,
-            ((num_mem / den_mem) * 100.0).clamp(0.0, 100.0) as f32,
-        )
-    };
     let usage = ResourceUsage {
         cpu_pct,
         disk_pct,
         mem_pct,
+        cpu_cores: live_cpu,
+        disk_gib: live_disk,
+        mem_gib: live_mem,
     };
     let usage_text = format!("{:.0}% / {:.0}% / {:.0}%", cpu_pct, disk_pct, mem_pct);
 

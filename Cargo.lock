@@ -4399,6 +4399,7 @@ dependencies = [
  "chrono",
  "flate2",
  "futures",
+ "http",
  "k8s-openapi",
  "kube",
  "rustls",
