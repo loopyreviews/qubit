@@ -1,16 +1,93 @@
 //! Blazing-fast virtualized Kubernetes resource table using GPUI `uniform_list`.
 //! Handles thousands of Pods/Events/CRDs at 120fps with Qubit pill filters, sorting, and status pills.
 
-use crate::workspace::{ActivePopover, GroupBy, InspectorTab, SortColumn, TableEntry, Workspace};
+use crate::workspace::{
+    ActivePopover, GroupBy, InspectorTab, SortColumn, TABLE_PAGE_SIZES, TableEntry, Workspace,
+    format_count,
+};
 use gpui::{
     ClipboardItem, Context, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString,
     Transformation, Window, div, prelude::*, radians, uniform_list,
 };
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
-    FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_pane, qubit_status_pill,
+    Ease, FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_pane, qubit_status_pill,
     spx as px, status_color, tween, tween_from,
 };
+
+fn hash_group_key(s: &str) -> usize {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h as usize
+}
+
+/// Render a vertical motion-blur slot label (14-tap 2D Gaussian + vertical directional smear kernel).
+fn render_motion_blur_label(
+    lbl: &'static str,
+    y_px: f32,
+    row_h: f32,
+    opacity_scale: f32,
+    blur_strength: f32,
+    t: &QubitTheme,
+) -> impl IntoElement {
+    let sharp_alpha = ((1.0 - blur_strength * 0.90) * opacity_scale).clamp(0.0, 1.0);
+    let mut slot = div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(y_px))
+        .h(px(row_h))
+        .flex()
+        .items_center();
+
+    if blur_strength > 0.02 && opacity_scale > 0.02 {
+        let taps: &[(f32, f32, f32)] = &[
+            (0.0, -6.5, 0.055),
+            (-1.0, -4.6, 0.075),
+            (1.0, -4.6, 0.075),
+            (-0.8, -2.8, 0.095),
+            (0.8, -2.8, 0.095),
+            (-1.2, -1.2, 0.105),
+            (1.2, -1.2, 0.105),
+            (-1.2, 1.2, 0.105),
+            (1.2, 1.2, 0.105),
+            (-0.8, 2.8, 0.095),
+            (0.8, 2.8, 0.095),
+            (-1.0, 4.6, 0.075),
+            (1.0, 4.6, 0.075),
+            (0.0, 6.5, 0.055),
+        ];
+        for &(dx, dy, weight) in taps {
+            slot = slot.child(
+                div()
+                    .absolute()
+                    .left(px(dx * blur_strength))
+                    .top(px(dy * blur_strength))
+                    .h(px(row_h))
+                    .flex()
+                    .items_center()
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(alpha(t.ink, weight * blur_strength * opacity_scale))
+                    .child(lbl),
+            );
+        }
+    }
+
+    if sharp_alpha > 0.02 {
+        slot = slot.child(
+            div()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(alpha(t.ink, sharp_alpha))
+                .child(lbl),
+        );
+    }
+    slot
+}
 
 impl Workspace {
     pub(crate) fn render_resource_table(
@@ -35,19 +112,60 @@ impl Workspace {
             Transition::MICRO,
             window,
         );
+        // Quick motion-blur reel transition for the Group By label when switching groups
+        let group_label_p = if self.group_by_change_gen > 0 {
+            tween_from(
+                ("group-by-blur", self.group_by_change_gen),
+                0.0,
+                1.0,
+                Transition::ms(300, Ease::SWIFT),
+                window,
+            )
+        } else {
+            1.0
+        };
+        // Smooth reorganization glide + directional blur when grouping, sorting, or flipping pages
+        let table_reorg_p = if self.table_reorg_gen > 0 {
+            tween_from(
+                ("table-reorg", self.table_reorg_gen),
+                0.0,
+                1.0,
+                Transition::ms(250, Ease::SWIFT),
+                window,
+            )
+        } else {
+            1.0
+        };
+        let expand_anim = self.last_expanded_group.as_ref().map(|(key, exp_gen)| {
+            let p = tween_from(
+                ("tbl-grp-open", *exp_gen as usize),
+                0.0,
+                1.0,
+                Transition::ms(220, Ease::SWIFT),
+                window,
+            );
+            (key.clone(), p)
+        });
+
         let kind = self.active_kind;
+        let active_group_by = self.group_by;
         let all_columns = kind.columns();
         let inspector_open = self.selected_uid.is_some();
         let hidden_for_kind = self.hidden_columns.get(&kind);
         let hidden_count = hidden_for_kind.map(|s| s.len()).unwrap_or(0);
-        // When the right inspector is open, keep the highest-signal columns visible;
-        // also exclude any columns the user hid via the header hover `×` button.
+        // Auto-hide whichever column we are currently grouping by (avoids repeating the group key on every row),
+        // exclude user-hidden columns, and trim to highest-signal columns when the inspector is open.
         let visible_cols: Vec<(usize, &'static str, f32)> = all_columns
             .iter()
             .enumerate()
             .filter(|(_ci, (name, _))| {
                 if hidden_for_kind.map(|s| s.contains(name)).unwrap_or(false) {
                     return false;
+                }
+                match active_group_by {
+                    GroupBy::Status if *name == "Status" => return false,
+                    GroupBy::Cell(_, grp_col) if *name == grp_col => return false,
+                    _ => {}
                 }
                 if !inspector_open {
                     true
@@ -64,18 +182,29 @@ impl Workspace {
                 (ci, *name, adj_w)
             })
             .collect();
-        let filtered: Vec<ResourceRow> = self.filtered_rows();
-        let table_entries: Vec<TableEntry> = self.build_table_entries(&filtered);
-        let active_group_by = self.group_by;
+
+        let show_inline_ns = active_group_by != GroupBy::Namespace;
         let total_all = self.snapshot.rows(kind).len();
-        let shown_count = filtered.len();
+        let shown_count = self.table_cache.filtered_count;
+        let total_pages = self.table_cache.total_pages;
+        let current_page = self.table_cache.current_page;
+        let page_row_start = self.table_cache.page_row_start;
+        let page_row_end = self.table_cache.page_row_end;
+        let page_size = self.table_page_size;
+        let paginated = total_pages > 1;
+        let page_entries = self.table_cache.page_entries.clone();
+
         let selected_uid = self.selected_uid.clone();
         let selected_uids = self.selected_uids.clone();
         let multi_rows: Vec<ResourceRow> = if selected_uids.len() > 1 {
-            filtered
+            let all_rows = self.snapshot.rows(kind);
+            self.table_cache
+                .filtered_indices
                 .iter()
-                .filter(|r| selected_uids.contains(&r.uid))
-                .cloned()
+                .filter_map(|&idx| {
+                    let r = all_rows.get(idx)?;
+                    selected_uids.contains(&r.uid).then(|| r.clone())
+                })
                 .collect()
         } else {
             Vec::new()
@@ -93,7 +222,7 @@ impl Workspace {
             .flex_col()
             .p(px(14.0))
             .gap(px(10.0))
-            // Header toolbar: Editorial title + pill filter input + sort pills
+            // Header toolbar: Editorial title + pill filter input + Group By pill
             .child(
                 div()
                     .flex()
@@ -121,9 +250,13 @@ impl Workspace {
                                     .text_size(px(12.5))
                                     .text_color(t.muted)
                                     .child(if shown_count == total_all {
-                                        format!("{total_all}")
+                                        format_count(total_all)
                                     } else {
-                                        format!("{shown_count} / {total_all}")
+                                        format!(
+                                            "{} / {}",
+                                            format_count(shown_count),
+                                            format_count(total_all)
+                                        )
                                     }),
                             )
                             .when_some(self.selected_namespace.clone(), |d, ns| {
@@ -256,13 +389,61 @@ impl Workspace {
                                                     .text_color(t.muted)
                                                     .child("Group by:"),
                                             )
-                                            .child(
-                                                div()
-                                                    .text_size(px(12.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(t.ink)
-                                                    .child(active_group_by.label()),
-                                            )
+                                            // Motion-blurred vertical reel swap for active Group By label
+                                            .child({
+                                                let cur_lbl = active_group_by.label();
+                                                let prev_lbl = self.prev_group_by_label;
+                                                let row_h = 18.0f32;
+                                                let anim_active = group_label_p < 0.995
+                                                    && cur_lbl != prev_lbl;
+                                                let blur = if anim_active {
+                                                    (1.0 - (2.0 * group_label_p - 1.0).abs())
+                                                        .powf(0.6)
+                                                } else {
+                                                    0.0
+                                                };
+                                                if anim_active {
+                                                    let est_w = ((cur_lbl
+                                                        .len()
+                                                        .max(prev_lbl.len())
+                                                        as f32)
+                                                        * 7.4
+                                                        + 4.0)
+                                                        .clamp(38.0, 120.0);
+                                                    div()
+                                                        .relative()
+                                                        .w(px(est_w))
+                                                        .h(px(row_h))
+                                                        .overflow_hidden()
+                                                        .child(render_motion_blur_label(
+                                                            prev_lbl,
+                                                            -group_label_p * row_h,
+                                                            row_h,
+                                                            (1.0 - group_label_p).powf(0.8),
+                                                            blur,
+                                                            &t,
+                                                        ))
+                                                        .child(render_motion_blur_label(
+                                                            cur_lbl,
+                                                            (1.0 - group_label_p) * row_h,
+                                                            row_h,
+                                                            group_label_p.powf(0.7),
+                                                            blur,
+                                                            &t,
+                                                        ))
+                                                        .into_any_element()
+                                                } else {
+                                                    div()
+                                                        .h(px(row_h))
+                                                        .flex()
+                                                        .items_center()
+                                                        .text_size(px(12.5))
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(t.ink)
+                                                        .child(cur_lbl)
+                                                        .into_any_element()
+                                                }
+                                            })
                                             .child(
                                                 qubit_icon("chevron-down", 12.0, t.muted)
                                                     .with_transformation(Transformation::rotate(
@@ -411,8 +592,8 @@ impl Workspace {
                                     )
                             })),
                     )
-                    // Virtualized Uniform List Body
-                    .child(if filtered.is_empty() {
+                    // Virtualized Uniform List Body (renders only active page; 0 clones on hover/scroll!)
+                    .child(if shown_count == 0 {
                         div()
                             .flex_1()
                             .flex()
@@ -440,15 +621,39 @@ impl Workspace {
                             )
                             .into_any_element()
                     } else {
-                        let entries = table_entries;
+                        let entries = page_entries;
                         let sel_uid = selected_uid;
                         let multi_set = selected_uids;
                         let view_entity = cx.entity().clone();
                         let cols_for_list = visible_cols.clone();
-                        uniform_list("resource-table-rows", entries.len(), move |range, _window, cx| {
+                        let expand_anim_for_list = expand_anim.clone();
+                        let reorg_p = table_reorg_p;
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .child(
+                        uniform_list("resource-table-rows", entries.len(), move |range, window, cx| {
                             let t = QubitTheme::of(cx);
                             range
-                                .map(|ix| match &entries[ix] {
+                                .map(|ix| {
+                                    // Smooth staggered reorganization glide + quick velocity motion-blur
+                                    let row_stagger = ((ix % 14) as f32) * 0.022;
+                                    let r_p = if reorg_p < 0.995 {
+                                        ((reorg_p - row_stagger) / (1.0 - row_stagger))
+                                            .clamp(0.0, 1.0)
+                                    } else {
+                                        1.0
+                                    };
+                                    let reorg_y = (1.0 - r_p) * 9.0;
+                                    let reorg_op = 0.25 + 0.75 * r_p;
+                                    let reorg_blur = if r_p < 0.995 {
+                                        (1.0 - (2.0 * r_p - 1.0).abs()).powf(0.7)
+                                    } else {
+                                        0.0
+                                    };
+
+                                    match &entries[ix] {
                                     TableEntry::GroupHeader {
                                         key,
                                         subtitle,
@@ -460,12 +665,19 @@ impl Workspace {
                                         let is_status_grp = active_group_by == GroupBy::Status
                                             || matches!(active_group_by, GroupBy::Cell(_, "Type"));
                                         let expanded = !*collapsed;
+                                        let chev_rot = tween(
+                                            ("tbl-grp-chev", hash_group_key(key)),
+                                            if expanded { 1.0 } else { 0.0 },
+                                            Transition::MICRO,
+                                            window,
+                                        );
                                         div()
                                             .w_full()
                                             .h(px(40.0))
                                             .px(px(8.0))
-                                            .pt(px(5.0))
+                                            .pt(px(5.0 + reorg_y * 0.5))
                                             .pb(px(1.5))
+                                            .opacity(reorg_op)
                                             .child(
                                                 div()
                                                     .id(("tbl-grp", ix))
@@ -499,11 +711,8 @@ impl Workspace {
                                                                 )
                                                                 .with_transformation(
                                                                     Transformation::rotate(radians(
-                                                                        if expanded {
-                                                                            std::f32::consts::FRAC_PI_2
-                                                                        } else {
-                                                                            0.0
-                                                                        },
+                                                                        chev_rot
+                                                                            * std::f32::consts::FRAC_PI_2,
                                                                     )),
                                                                 ),
                                                             )
@@ -556,7 +765,7 @@ impl Workspace {
                                                             .text_size(px(11.5))
                                                             .font_weight(FontWeight::MEDIUM)
                                                             .text_color(t.muted)
-                                                            .child(count.to_string()),
+                                                            .child(format_count(*count)),
                                                     ),
                                             )
                                             .into_any_element()
@@ -566,6 +775,8 @@ impl Workspace {
                                         flat_ix,
                                         grouped,
                                         is_last_in_group,
+                                        group_key,
+                                        pos_in_group,
                                     } => {
                                         let row_ix = *flat_ix;
                                         let is_grouped = *grouped;
@@ -584,13 +795,30 @@ impl Workspace {
 
                                         let row_usage = row.usage;
 
+                                        // Staggered expand glide when user expands this row's parent group
+                                        let (exp_op, exp_y) = match (&expand_anim_for_list, group_key)
+                                        {
+                                            (Some((exp_k, ep)), Some(gk))
+                                                if exp_k == gk && *ep < 0.995 =>
+                                            {
+                                                let d = ((*pos_in_group).min(10) as f32) * 0.028;
+                                                let p = ((*ep - d) / (1.0 - d)).clamp(0.0, 1.0);
+                                                (p, (1.0 - p) * -7.0)
+                                            }
+                                            _ => (1.0, 0.0),
+                                        };
+                                        let final_op = (reorg_op * exp_op).clamp(0.0, 1.0);
+                                        let slide_y = (reorg_y + exp_y).clamp(-8.0, 10.0);
+
                                         div()
                                             .relative()
                                             .w_full()
                                             .h(px(40.0))
                                             .pl(px(if is_grouped { 28.0 } else { 8.0 }))
                                             .pr(px(8.0))
-                                            .py(px(1.5))
+                                            .pt(px((1.5 + slide_y).max(0.0)))
+                                            .pb(px((1.5 - slide_y).max(0.0)))
+                                            .opacity(final_op)
                                             // Sidebar-matching vertical tree guide line for grouped child rows
                                             .when(is_grouped, |d| {
                                                 d.child(
@@ -671,16 +899,14 @@ impl Workspace {
                                                                         .unwrap_or(row_ix);
                                                                     let lo = anchor.min(row_ix);
                                                                     let hi = anchor.max(row_ix);
-                                                                    let cur =
-                                                                        this.visible_table_rows();
+                                                                    let uids = this
+                                                                        .visible_row_uids_range(
+                                                                            lo, hi,
+                                                                        );
                                                                     this.selected_uids.clear();
-                                                                    for r in cur
-                                                                        .iter()
-                                                                        .skip(lo)
-                                                                        .take(hi - lo + 1)
-                                                                    {
+                                                                    for u in uids {
                                                                         this.selected_uids
-                                                                            .insert(r.uid.clone());
+                                                                            .insert(u);
                                                                     }
                                                                     this.row_drag_active = false;
                                                                 } else {
@@ -711,16 +937,14 @@ impl Workspace {
                                                                     this.row_drag_moved = true;
                                                                     let lo = anchor.min(row_ix);
                                                                     let hi = anchor.max(row_ix);
-                                                                    let cur =
-                                                                        this.visible_table_rows();
+                                                                    let uids = this
+                                                                        .visible_row_uids_range(
+                                                                            lo, hi,
+                                                                        );
                                                                     this.selected_uids.clear();
-                                                                    for r in cur
-                                                                        .iter()
-                                                                        .skip(lo)
-                                                                        .take(hi - lo + 1)
-                                                                    {
+                                                                    for u in uids {
                                                                         this.selected_uids
-                                                                            .insert(r.uid.clone());
+                                                                            .insert(u);
                                                                     }
                                                                     this.selection_anchor =
                                                                         Some(anchor);
@@ -814,11 +1038,15 @@ impl Workspace {
                                                                     .gap(px(5.0))
                                                                     .overflow_hidden()
                                                                     .when_some(
-                                                                        row.namespace
-                                                                            .as_ref()
-                                                                            .filter(|s| {
-                                                                                !s.is_empty()
-                                                                            }),
+                                                                        if show_inline_ns {
+                                                                            row.namespace
+                                                                                .as_ref()
+                                                                                .filter(|s| {
+                                                                                    !s.is_empty()
+                                                                                })
+                                                                        } else {
+                                                                            None
+                                                                        },
                                                                         |d, ns| {
                                                                             d.child(
                                                                                 div()
@@ -863,24 +1091,105 @@ impl Workspace {
                                                                     )
                                                                     .child(
                                                                         div()
+                                                                            .relative()
                                                                             .flex_1()
                                                                             .min_w_0()
-                                                                            .font_family(FONT_SANS)
-                                                                            .font_weight(
-                                                                                if is_selected {
-                                                                                    FontWeight::MEDIUM
-                                                                                } else {
-                                                                                    FontWeight::NORMAL
+                                                                            .when(
+                                                                                reorg_blur > 0.06,
+                                                                                |d| {
+                                                                                    let name_s =
+                                                                                        SharedString::from(
+                                                                                            row.name
+                                                                                                .clone(),
+                                                                                        );
+                                                                                    d.child(
+                                                                                        div()
+                                                                                            .absolute()
+                                                                                            .left_0()
+                                                                                            .right_0()
+                                                                                            .top(px(
+                                                                                                -3.0 * reorg_blur,
+                                                                                            ))
+                                                                                            .font_family(
+                                                                                                FONT_SANS,
+                                                                                            )
+                                                                                            .text_size(
+                                                                                                px(13.0),
+                                                                                            )
+                                                                                            .text_color(
+                                                                                                alpha(
+                                                                                                    t.ink,
+                                                                                                    0.20 * reorg_blur,
+                                                                                                ),
+                                                                                            )
+                                                                                            .truncate()
+                                                                                            .child(
+                                                                                                name_s
+                                                                                                    .clone(),
+                                                                                            ),
+                                                                                    )
+                                                                                    .child(
+                                                                                        div()
+                                                                                            .absolute()
+                                                                                            .left_0()
+                                                                                            .right_0()
+                                                                                            .top(px(
+                                                                                                3.0 * reorg_blur,
+                                                                                            ))
+                                                                                            .font_family(
+                                                                                                FONT_SANS,
+                                                                                            )
+                                                                                            .text_size(
+                                                                                                px(13.0),
+                                                                                            )
+                                                                                            .text_color(
+                                                                                                alpha(
+                                                                                                    t.ink,
+                                                                                                    0.20 * reorg_blur,
+                                                                                                ),
+                                                                                            )
+                                                                                            .truncate()
+                                                                                            .child(
+                                                                                                name_s,
+                                                                                            ),
+                                                                                    )
                                                                                 },
                                                                             )
-                                                                            .text_size(px(13.0))
-                                                                            .text_color(t.ink)
-                                                                            .truncate()
                                                                             .child(
-                                                                                SharedString::from(
-                                                                                    row.name
-                                                                                        .clone(),
-                                                                                ),
+                                                                                div()
+                                                                                    .w_full()
+                                                                                    .font_family(
+                                                                                        FONT_SANS,
+                                                                                    )
+                                                                                    .font_weight(
+                                                                                        if is_selected
+                                                                                        {
+                                                                                            FontWeight::MEDIUM
+                                                                                        } else {
+                                                                                            FontWeight::NORMAL
+                                                                                        },
+                                                                                    )
+                                                                                    .text_size(px(
+                                                                                        13.0,
+                                                                                    ))
+                                                                                    .text_color(
+                                                                                        alpha(
+                                                                                            t.ink,
+                                                                                            (1.0 - reorg_blur
+                                                                                                * 0.35)
+                                                                                                .clamp(
+                                                                                                    0.55,
+                                                                                                    1.0,
+                                                                                                ),
+                                                                                        ),
+                                                                                    )
+                                                                                    .truncate()
+                                                                                    .child(
+                                                                                        SharedString::from(
+                                                                                            row.name
+                                                                                                .clone(),
+                                                                                        ),
+                                                                                    ),
                                                                             ),
                                                                     ),
                                                             ),
@@ -999,12 +1308,264 @@ impl Workspace {
                                             )
                                             .into_any_element()
                                     }
+                                    }
                                 })
                                 .collect()
                         })
                         .size_full()
-                        .track_scroll(self.table_scroll.clone())
-                        .into_any_element()
+                        .track_scroll(self.table_scroll.clone()),
+                            )
+                            .into_any_element()
+                    })
+                    // Floating Rounded Pill Pagination Bar (automatically shown when table exceeds 1 page, e.g. 13k Events)
+                    .when(paginated, |d| {
+                        let is_first = current_page == 0;
+                        let is_last = current_page + 1 >= total_pages;
+                        let range_text = if page_row_start > 0 && page_row_end >= page_row_start {
+                            format!(
+                                "Showing {}–{} of {}",
+                                format_count(page_row_start),
+                                format_count(page_row_end),
+                                format_count(shown_count)
+                            )
+                        } else {
+                            format!("{} items", format_count(shown_count))
+                        };
+
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(10.0))
+                                .h(px(38.0))
+                                .mx(px(8.0))
+                                .mt(px(4.0))
+                                .mb(px(8.0))
+                                .px(px(12.0))
+                                .rounded(px(999.0))
+                                .bg(t.pane)
+                                .flex_shrink_0()
+                                // Left: item range + page size switcher
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(10.0))
+                                        .child(
+                                            div()
+                                                .font_family(FONT_SANS)
+                                                .text_size(px(12.0))
+                                                .text_color(t.muted)
+                                                .child(range_text),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(2.0))
+                                                .p(px(2.0))
+                                                .rounded(px(999.0))
+                                                .bg(t.card)
+                                                .children(TABLE_PAGE_SIZES.into_iter().map(
+                                                    |sz| {
+                                                        let active = sz == page_size;
+                                                        div()
+                                                            .id(("page-sz", sz))
+                                                            .px(px(7.5))
+                                                            .py(px(2.0))
+                                                            .rounded(px(999.0))
+                                                            .bg(if active {
+                                                                t.pill_secondary_hover
+                                                            } else {
+                                                                gpui::transparent_black()
+                                                            })
+                                                            .font_family(FONT_SANS)
+                                                            .text_size(px(11.0))
+                                                            .font_weight(if active {
+                                                                FontWeight::MEDIUM
+                                                            } else {
+                                                                FontWeight::NORMAL
+                                                            })
+                                                            .text_color(if active {
+                                                                t.ink
+                                                            } else {
+                                                                t.muted
+                                                            })
+                                                            .cursor_pointer()
+                                                            .hover(|s| {
+                                                                s.bg(t.pill_secondary_hover)
+                                                                    .text_color(t.ink)
+                                                            })
+                                                            .on_click(cx.listener(
+                                                                move |this, _, _, cx| {
+                                                                    this.set_table_page_size(
+                                                                        sz, cx,
+                                                                    );
+                                                                },
+                                                            ))
+                                                            .child(format!("{sz}"))
+                                                    },
+                                                )),
+                                        ),
+                                )
+                                // Right: First / Prev / Page X of Y / Next / Last
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.0))
+                                        .child(
+                                            div()
+                                                .id("page-first-btn")
+                                                .h(px(26.0))
+                                                .px(px(8.0))
+                                                .rounded(px(999.0))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .font_family(FONT_SANS)
+                                                .text_size(px(11.5))
+                                                .text_color(if is_first {
+                                                    alpha(t.muted, 0.4)
+                                                } else {
+                                                    t.ink
+                                                })
+                                                .when(!is_first, |b| {
+                                                    b.cursor_pointer()
+                                                        .hover(|s| s.bg(t.hover))
+                                                        .on_click(cx.listener(|this, _, _, cx| {
+                                                            this.set_table_page(0, cx);
+                                                        }))
+                                                })
+                                                .child("First"),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("page-prev-btn")
+                                                .h(px(26.0))
+                                                .px(px(9.0))
+                                                .rounded(px(999.0))
+                                                .bg(t.card)
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(4.0))
+                                                .font_family(FONT_SANS)
+                                                .text_size(px(12.0))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(if is_first {
+                                                    alpha(t.muted, 0.4)
+                                                } else {
+                                                    t.ink
+                                                })
+                                                .when(!is_first, |b| {
+                                                    b.cursor_pointer()
+                                                        .hover(|s| s.bg(t.pill_secondary_hover))
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                this.set_table_page(
+                                                                    current_page.saturating_sub(1),
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        ))
+                                                })
+                                                .child(qubit_icon(
+                                                    "chevron-left",
+                                                    12.0,
+                                                    if is_first {
+                                                        alpha(t.muted, 0.4)
+                                                    } else {
+                                                        t.ink
+                                                    },
+                                                ))
+                                                .child("Prev"),
+                                        )
+                                        .child(
+                                            div()
+                                                .px(px(8.0))
+                                                .font_family(FONT_SANS)
+                                                .text_size(px(12.0))
+                                                .text_color(t.muted)
+                                                .child(format!(
+                                                    "Page {} of {}",
+                                                    format_count(current_page + 1),
+                                                    format_count(total_pages)
+                                                )),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("page-next-btn")
+                                                .h(px(26.0))
+                                                .px(px(9.0))
+                                                .rounded(px(999.0))
+                                                .bg(t.card)
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(4.0))
+                                                .font_family(FONT_SANS)
+                                                .text_size(px(12.0))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(if is_last {
+                                                    alpha(t.muted, 0.4)
+                                                } else {
+                                                    t.ink
+                                                })
+                                                .when(!is_last, |b| {
+                                                    b.cursor_pointer()
+                                                        .hover(|s| s.bg(t.pill_secondary_hover))
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                this.set_table_page(
+                                                                    current_page + 1,
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        ))
+                                                })
+                                                .child("Next")
+                                                .child(qubit_icon(
+                                                    "chevron-right",
+                                                    12.0,
+                                                    if is_last {
+                                                        alpha(t.muted, 0.4)
+                                                    } else {
+                                                        t.ink
+                                                    },
+                                                )),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("page-last-btn")
+                                                .h(px(26.0))
+                                                .px(px(8.0))
+                                                .rounded(px(999.0))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .font_family(FONT_SANS)
+                                                .text_size(px(11.5))
+                                                .text_color(if is_last {
+                                                    alpha(t.muted, 0.4)
+                                                } else {
+                                                    t.ink
+                                                })
+                                                .when(!is_last, |b| {
+                                                    b.cursor_pointer()
+                                                        .hover(|s| s.bg(t.hover))
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                this.set_table_page(
+                                                                    total_pages.saturating_sub(1),
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        ))
+                                                })
+                                                .child("Last"),
+                                        ),
+                                ),
+                        )
                     })
                     // Floating Bulk Action Bar when 2+ rows are drag- or Cmd/Shift-selected
                     .when(multi_count > 1, |d| {
@@ -1039,7 +1600,7 @@ impl Workspace {
                             div()
                                 .id("bulk-action-bar")
                                 .absolute()
-                                .bottom(px(14.0))
+                                .bottom(px(if paginated { 58.0 } else { 14.0 }))
                                 .left_0()
                                 .right_0()
                                 .flex()
@@ -1311,8 +1872,8 @@ impl Workspace {
         };
         let t = QubitTheme::of(cx);
         let p = tween_from("row-ctx-pop-in", 0.0, 1.0, Transition::OVERLAY, window);
-        let filtered = self.filtered_rows();
-        let selected_rows: Vec<ResourceRow> = filtered
+        let all_rows = self.snapshot.rows(self.active_kind);
+        let selected_rows: Vec<ResourceRow> = all_rows
             .iter()
             .filter(|r| self.selected_uids.contains(&r.uid))
             .cloned()
@@ -1320,7 +1881,7 @@ impl Workspace {
         let primary_row = self
             .context_menu_uid
             .as_deref()
-            .and_then(|u| filtered.iter().find(|r| r.uid == u).cloned())
+            .and_then(|u| all_rows.iter().find(|r| r.uid == u).cloned())
             .or_else(|| selected_rows.first().cloned());
         let Some(row) = primary_row else {
             return div().into_any_element();

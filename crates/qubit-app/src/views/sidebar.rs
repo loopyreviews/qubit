@@ -12,7 +12,6 @@ use qubit_ui::{
 impl Workspace {
     pub(crate) fn render_sidebar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
-        let ov = &self.snapshot.overview;
         let ns_filter = self.selected_namespace.as_deref();
 
         const ROW_H: f32 = 28.0;
@@ -209,32 +208,6 @@ impl Workspace {
                                 )
                             })
                     })),
-            )
-            // Floating Large Rounded Pill Footer (clean status pill, no Demo button)
-            .child(
-                div()
-                    .mx(px(8.0))
-                    .mt(px(6.0))
-                    .mb(px(8.0))
-                    .h(px(34.0))
-                    .px(px(12.0))
-                    .rounded(px(999.0))
-                    .bg(t.card)
-                    .flex()
-                    .items_center()
-                    .gap(px(7.0))
-                    .text_size(px(11.5))
-                    .text_color(t.muted)
-                    .child(
-                        div()
-                            .size(px(6.0))
-                            .rounded(px(999.0))
-                            .bg(if self.error.is_some() { t.err } else { t.ok }),
-                    )
-                    .child(format!(
-                        "{} pods · {} namespaces",
-                        ov.pods_total, ov.namespaces_total
-                    )),
             )
     }
 }

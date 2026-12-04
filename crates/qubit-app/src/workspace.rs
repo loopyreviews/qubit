@@ -5,8 +5,8 @@
 use crate::snapshot;
 use gpui::{
     App, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Render, ScrollHandle, Subscription, Task,
-    UniformListScrollHandle, Window, actions, div, prelude::*,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Render, ScrollHandle, ScrollStrategy,
+    Subscription, Task, UniformListScrollHandle, Window, actions, div, prelude::*,
 };
 use qubit_kube::{
     ClusterSnapshot, ExecSessionEvent, ExecSessionHandle, KubeContextInfo, ResourceGroup,
@@ -216,7 +216,75 @@ pub enum TableEntry {
         flat_ix: usize,
         grouped: bool,
         is_last_in_group: bool,
+        group_key: Option<String>,
+        pos_in_group: usize,
     },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TableCacheKey {
+    snapshot_gen: u64,
+    kind: ResourceKind,
+    namespace: Option<String>,
+    filter_query: String,
+    sort_col: SortColumn,
+    sort_asc: bool,
+    group_by: GroupBy,
+    collapsed_gen: u64,
+}
+
+#[derive(Clone, Debug)]
+enum CachedTableEntry {
+    GroupHeader {
+        key: String,
+        subtitle: Option<&'static str>,
+        count: usize,
+        collapsed: bool,
+    },
+    Row {
+        row_idx: usize,
+        flat_ix: usize,
+        grouped: bool,
+        is_last_in_group: bool,
+        group_key: Option<String>,
+        pos_in_group: usize,
+    },
+}
+
+/// Zero-clone cached view of the active table: filters & sorts indices once per state change
+/// and materializes only the current page (e.g. 100 rows) as an `Arc<Vec<TableEntry>>`.
+#[derive(Default)]
+pub struct TableViewCache {
+    key: Option<TableCacheKey>,
+    entries_gen: u64,
+    page_key: Option<(u64, usize, usize)>,
+    pub filtered_count: usize,
+    pub filtered_indices: Vec<usize>,
+    entries: Vec<CachedTableEntry>,
+    pub visible_row_indices: Vec<usize>,
+    pub page_entries: Arc<Vec<TableEntry>>,
+    pub total_entries: usize,
+    pub total_pages: usize,
+    pub current_page: usize,
+    pub page_row_start: usize,
+    pub page_row_end: usize,
+}
+
+pub const DEFAULT_TABLE_PAGE_SIZE: usize = 100;
+pub const TABLE_PAGE_SIZES: [usize; 3] = [100, 250, 500];
+
+/// Format integers with thousands commas (e.g. `13412` -> `"13,412"`).
+pub fn format_count(n: usize) -> String {
+    let s = n.to_string();
+    let bytes = s.as_bytes();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, &b) in bytes.iter().enumerate() {
+        if i > 0 && (bytes.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(b as char);
+    }
+    out
 }
 
 /// Extract clean workload group key & kind subtitle from a resource's owner reference.
@@ -327,7 +395,16 @@ pub struct Workspace {
     pub sort_col: SortColumn,
     pub sort_asc: bool,
     pub group_by: GroupBy,
+    pub prev_group_by_label: &'static str,
+    pub group_by_change_gen: usize,
+    pub table_reorg_gen: usize,
+    pub last_expanded_group: Option<(String, u64)>,
     pub collapsed_table_groups: HashSet<String>,
+    pub collapsed_groups_gen: u64,
+    pub table_page: usize,
+    pub table_page_size: usize,
+    pub snapshot_gen: u64,
+    pub table_cache: TableViewCache,
     pub table_scroll: UniformListScrollHandle,
     pub selected_uids: HashSet<String>,
     pub selection_anchor: Option<usize>,
@@ -525,10 +602,23 @@ impl Workspace {
             selected_namespace: None,
             filter_query: String::new(),
             filter_input,
-            sort_col: SortColumn::Name,
+            sort_col: if active_kind == ResourceKind::Events {
+                SortColumn::Age
+            } else {
+                SortColumn::Name
+            },
             sort_asc: true,
             group_by,
+            prev_group_by_label: group_by.label(),
+            group_by_change_gen: 0,
+            table_reorg_gen: 0,
+            last_expanded_group: None,
             collapsed_table_groups: HashSet::new(),
+            collapsed_groups_gen: 0,
+            table_page: 0,
+            table_page_size: DEFAULT_TABLE_PAGE_SIZE,
+            snapshot_gen: 1,
+            table_cache: TableViewCache::default(),
             table_scroll: UniformListScrollHandle::new(),
             selected_uids: HashSet::new(),
             selection_anchor: None,
@@ -724,14 +814,24 @@ impl Workspace {
             self.log_task = None;
             self.log_streaming = false;
             self.stop_exec_session();
-            if matches!(self.sort_col, SortColumn::Cell(..)) {
+            if kind == ResourceKind::Events {
+                self.sort_col = SortColumn::Age;
+                self.sort_asc = true;
+            } else if matches!(self.sort_col, SortColumn::Cell(..))
+                || self.sort_col == SortColumn::Age
+            {
                 self.sort_col = SortColumn::Name;
                 self.sort_asc = true;
             }
             if !GroupBy::available_for(kind).contains(&self.group_by) {
                 self.group_by = GroupBy::None;
+                self.prev_group_by_label = self.group_by.label();
             }
+            self.last_expanded_group = None;
             self.collapsed_table_groups.clear();
+            self.collapsed_groups_gen = self.collapsed_groups_gen.wrapping_add(1);
+            self.table_page = 0;
+            self.table_scroll.scroll_to_item(0, ScrollStrategy::Top);
             self.popover = ActivePopover::None;
             cx.notify();
         }
@@ -759,6 +859,7 @@ impl Workspace {
         };
         if ctx_info.is_demo {
             self.snapshot = demo_snapshot();
+            self.snapshot_gen = self.snapshot_gen.wrapping_add(1);
             self.loading = false;
             self.error = None;
             self.record_telemetry_sample(true);
@@ -804,6 +905,7 @@ impl Workspace {
                         match res {
                             Ok(snap) => {
                                 ws.snapshot = snap;
+                                ws.snapshot_gen = ws.snapshot_gen.wrapping_add(1);
                                 ws.error = None;
                                 ws.record_telemetry_sample(!replace_last);
                             }
@@ -917,102 +1019,299 @@ impl Workspace {
             self.sort_asc = !default_desc;
             self.sort_col = col;
         }
+        self.table_page = 0;
+        self.table_reorg_gen = self.table_reorg_gen.wrapping_add(1);
+        self.table_scroll.scroll_to_item(0, ScrollStrategy::Top);
         cx.notify();
     }
 
     pub fn set_group_by(&mut self, group_by: GroupBy, cx: &mut Context<Self>) {
         if self.group_by != group_by {
+            self.prev_group_by_label = self.group_by.label();
             self.group_by = group_by;
+            self.group_by_change_gen = self.group_by_change_gen.wrapping_add(1);
+            self.table_reorg_gen = self.table_reorg_gen.wrapping_add(1);
+            self.last_expanded_group = None;
             self.collapsed_table_groups.clear();
+            self.collapsed_groups_gen = self.collapsed_groups_gen.wrapping_add(1);
             self.selection_anchor = None;
+            self.table_page = 0;
+            self.table_scroll.scroll_to_item(0, ScrollStrategy::Top);
         }
         self.popover = ActivePopover::None;
         cx.notify();
     }
 
     pub fn toggle_table_group(&mut self, key: &str, cx: &mut Context<Self>) {
-        if !self.collapsed_table_groups.remove(key) {
+        self.collapsed_groups_gen = self.collapsed_groups_gen.wrapping_add(1);
+        if self.collapsed_table_groups.remove(key) {
+            // Expanding: animate this group's child rows gliding in
+            self.last_expanded_group = Some((key.to_string(), self.collapsed_groups_gen));
+        } else {
+            // Collapsing: smoothly settle the list
             self.collapsed_table_groups.insert(key.to_string());
+            self.last_expanded_group = None;
+            self.table_reorg_gen = self.table_reorg_gen.wrapping_add(1);
         }
         cx.notify();
     }
 
-    /// Build flat or hierarchically grouped table entries (preserving sort order inside each group).
-    pub fn build_table_entries(&self, filtered: &[ResourceRow]) -> Vec<TableEntry> {
-        if self.group_by == GroupBy::None {
-            return filtered
-                .iter()
-                .enumerate()
-                .map(|(ix, row)| TableEntry::Row {
-                    row: row.clone(),
-                    flat_ix: ix,
-                    grouped: false,
-                    is_last_in_group: false,
-                })
-                .collect();
+    pub fn set_table_page(&mut self, page: usize, cx: &mut Context<Self>) {
+        let max_page = self.table_cache.total_pages.saturating_sub(1);
+        let next = page.min(max_page);
+        if self.table_page != next {
+            self.table_page = next;
+            self.table_reorg_gen = self.table_reorg_gen.wrapping_add(1);
+            self.last_expanded_group = None;
+            self.table_scroll.scroll_to_item(0, ScrollStrategy::Top);
+            cx.notify();
         }
-
-        let mut groups: std::collections::BTreeMap<String, (Option<&'static str>, Vec<ResourceRow>)> =
-            std::collections::BTreeMap::new();
-        for row in filtered {
-            let (key, subtitle) = group_key_for(row, self.group_by);
-            let entry = groups.entry(key).or_insert_with(|| (subtitle, Vec::new()));
-            if entry.0.is_none() {
-                entry.0 = subtitle;
-            }
-            entry.1.push(row.clone());
-        }
-
-        // Keep "Standalone" / "Unassigned" cleanly at the bottom of the list
-        let mut ordered: Vec<(String, Option<&'static str>, Vec<ResourceRow>)> = groups
-            .into_iter()
-            .map(|(k, (sub, rows))| (k, sub, rows))
-            .collect();
-        ordered.sort_by(|a, b| {
-            let tail = |k: &str| matches!(k, "Standalone" | "Unassigned" | "Unknown");
-            tail(&a.0)
-                .cmp(&tail(&b.0))
-                .then_with(|| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()))
-        });
-
-        let mut out = Vec::with_capacity(filtered.len() + ordered.len());
-        let mut visible_row_ix = 0usize;
-        for (key, subtitle, rows) in ordered {
-            let collapsed = self.collapsed_table_groups.contains(&key);
-            let count = rows.len();
-            out.push(TableEntry::GroupHeader {
-                key,
-                subtitle,
-                count,
-                collapsed,
-            });
-            if !collapsed {
-                for (i, row) in rows.into_iter().enumerate() {
-                    out.push(TableEntry::Row {
-                        row,
-                        flat_ix: visible_row_ix,
-                        grouped: true,
-                        is_last_in_group: i + 1 == count,
-                    });
-                    visible_row_ix += 1;
-                }
-            }
-        }
-        out
     }
 
-    /// Visible resource rows in exact top-to-bottom table display order (matches Shift/drag selection & arrow keys).
-    pub fn visible_table_rows(&self) -> Vec<ResourceRow> {
-        let filtered = self.filtered_rows();
-        if self.group_by == GroupBy::None {
-            return filtered;
+    pub fn set_table_page_size(&mut self, size: usize, cx: &mut Context<Self>) {
+        if self.table_page_size != size {
+            self.table_page_size = size.max(1);
+            self.table_page = 0;
+            self.table_reorg_gen = self.table_reorg_gen.wrapping_add(1);
+            self.last_expanded_group = None;
+            self.table_scroll.scroll_to_item(0, ScrollStrategy::Top);
+            cx.notify();
         }
-        self.build_table_entries(&filtered)
-            .into_iter()
-            .filter_map(|e| match e {
-                TableEntry::Row { row, .. } => Some(row),
-                TableEntry::GroupHeader { .. } => None,
-            })
+    }
+
+    /// Ensure `self.table_cache` is fresh for the current view/filter/sort/group/page.
+    /// Zero `ResourceRow` clones on cache hit; sorts only `usize` indices on cache miss;
+    /// materializes at most `table_page_size` rows per page so 13,000+ Events stay 120Hz.
+    pub fn ensure_table_cache(&mut self) {
+        if self.active_kind == ResourceKind::Overview {
+            return;
+        }
+        let next_key = TableCacheKey {
+            snapshot_gen: self.snapshot_gen,
+            kind: self.active_kind,
+            namespace: self.selected_namespace.clone(),
+            filter_query: self.filter_query.clone(),
+            sort_col: self.sort_col,
+            sort_asc: self.sort_asc,
+            group_by: self.group_by,
+            collapsed_gen: self.collapsed_groups_gen,
+        };
+
+        if self.table_cache.key.as_ref() != Some(&next_key) {
+            // Reset to page 0 when user changes view/filter/sort/group (preserve page on live refresh/collapse)
+            if let Some(prev) = &self.table_cache.key {
+                if prev.kind != next_key.kind
+                    || prev.namespace != next_key.namespace
+                    || prev.filter_query != next_key.filter_query
+                    || prev.sort_col != next_key.sort_col
+                    || prev.sort_asc != next_key.sort_asc
+                    || prev.group_by != next_key.group_by
+                {
+                    self.table_page = 0;
+                    self.table_scroll.scroll_to_item(0, ScrollStrategy::Top);
+                }
+            }
+
+            let all_rows = self.snapshot.rows(self.active_kind);
+            let ns = self.selected_namespace.as_deref();
+            let q = self.filter_query.trim();
+
+            // 1. Filter by index (ZERO ResourceRow clones!)
+            let mut indices: Vec<usize> = all_rows
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.matches_filter(q, ns))
+                .map(|(i, _)| i)
+                .collect();
+
+            // 2. Sort indices comparing &ResourceRow references in-place
+            let sort_col = self.sort_col;
+            let sort_asc = self.sort_asc;
+            indices.sort_by(|&ia, &ib| {
+                let a = &all_rows[ia];
+                let b = &all_rows[ib];
+                let ord = match sort_col {
+                    SortColumn::Name => a.name.cmp(&b.name),
+                    SortColumn::Status => a.status.cmp(&b.status).then_with(|| a.name.cmp(&b.name)),
+                    SortColumn::Age => b.created_ts.cmp(&a.created_ts),
+                    SortColumn::Cell(_, "Usage") => {
+                        let peak = |r: &ResourceRow| {
+                            r.usage
+                                .map(|u| u.mem_pct.max(u.cpu_pct).max(u.disk_pct))
+                                .unwrap_or(-1.0)
+                        };
+                        peak(a)
+                            .total_cmp(&peak(b))
+                            .then_with(|| a.name.cmp(&b.name))
+                    }
+                    SortColumn::Cell(ci, _) => {
+                        let va = a.cells.get(ci).map(|s| s.as_str()).unwrap_or("");
+                        let vb = b.cells.get(ci).map(|s| s.as_str()).unwrap_or("");
+                        let na = va.split('/').next().and_then(|s| s.trim().parse::<i64>().ok());
+                        let nb = vb.split('/').next().and_then(|s| s.trim().parse::<i64>().ok());
+                        match (na, nb) {
+                            (Some(x), Some(y)) => x.cmp(&y),
+                            _ => va.to_ascii_lowercase().cmp(&vb.to_ascii_lowercase()),
+                        }
+                        .then_with(|| a.name.cmp(&b.name))
+                    }
+                };
+                if sort_asc { ord } else { ord.reverse() }
+            });
+
+            // 3. Build lightweight flat or grouped CachedTableEntry list (only usize indices!)
+            let mut entries = Vec::new();
+            let mut visible_row_indices = Vec::new();
+            if self.group_by == GroupBy::None {
+                entries.reserve(indices.len());
+                visible_row_indices.reserve(indices.len());
+                for (flat_ix, &row_idx) in indices.iter().enumerate() {
+                    entries.push(CachedTableEntry::Row {
+                        row_idx,
+                        flat_ix,
+                        grouped: false,
+                        is_last_in_group: false,
+                        group_key: None,
+                        pos_in_group: flat_ix,
+                    });
+                    visible_row_indices.push(row_idx);
+                }
+            } else {
+                let mut groups: std::collections::BTreeMap<
+                    String,
+                    (Option<&'static str>, Vec<usize>),
+                > = std::collections::BTreeMap::new();
+                for &row_idx in &indices {
+                    let (key, subtitle) = group_key_for(&all_rows[row_idx], self.group_by);
+                    let entry = groups.entry(key).or_insert_with(|| (subtitle, Vec::new()));
+                    if entry.0.is_none() {
+                        entry.0 = subtitle;
+                    }
+                    entry.1.push(row_idx);
+                }
+                let mut ordered: Vec<(String, Option<&'static str>, Vec<usize>)> = groups
+                    .into_iter()
+                    .map(|(k, (sub, idxs))| (k, sub, idxs))
+                    .collect();
+                ordered.sort_by(|a, b| {
+                    let tail = |k: &str| matches!(k, "Standalone" | "Unassigned" | "Unknown");
+                    tail(&a.0)
+                        .cmp(&tail(&b.0))
+                        .then_with(|| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()))
+                });
+
+                entries.reserve(indices.len() + ordered.len());
+                let mut flat_ix = 0usize;
+                for (key, subtitle, row_idxs) in ordered {
+                    let collapsed = self.collapsed_table_groups.contains(&key);
+                    let count = row_idxs.len();
+                    entries.push(CachedTableEntry::GroupHeader {
+                        key: key.clone(),
+                        subtitle,
+                        count,
+                        collapsed,
+                    });
+                    if !collapsed {
+                        for (i, row_idx) in row_idxs.into_iter().enumerate() {
+                            entries.push(CachedTableEntry::Row {
+                                row_idx,
+                                flat_ix,
+                                grouped: true,
+                                is_last_in_group: i + 1 == count,
+                                group_key: Some(key.clone()),
+                                pos_in_group: i,
+                            });
+                            visible_row_indices.push(row_idx);
+                            flat_ix += 1;
+                        }
+                    }
+                }
+            }
+
+            self.table_cache.filtered_count = indices.len();
+            self.table_cache.filtered_indices = indices;
+            self.table_cache.total_entries = entries.len();
+            self.table_cache.entries = entries;
+            self.table_cache.visible_row_indices = visible_row_indices;
+            self.table_cache.key = Some(next_key);
+            self.table_cache.entries_gen = self.table_cache.entries_gen.wrapping_add(1);
+            self.table_cache.page_key = None;
+        }
+
+        // 4. Materialize ONLY the active page slice (<= page_size entries)
+        let page_size = self.table_page_size.max(1);
+        let total_entries = self.table_cache.total_entries;
+        let total_pages = total_entries.div_ceil(page_size).max(1);
+        let page = self.table_page.min(total_pages - 1);
+        self.table_page = page;
+        self.table_cache.total_pages = total_pages;
+        self.table_cache.current_page = page;
+
+        let desired_page_key = (self.table_cache.entries_gen, page, page_size);
+        if self.table_cache.page_key != Some(desired_page_key) {
+            let all_rows = self.snapshot.rows(self.active_kind);
+            let start = page * page_size;
+            let end = (start + page_size).min(total_entries);
+            let mut page_entries = Vec::with_capacity(end.saturating_sub(start));
+            let mut first_row_ix: Option<usize> = None;
+            let mut last_row_ix: Option<usize> = None;
+
+            for e in &self.table_cache.entries[start..end] {
+                match e {
+                    CachedTableEntry::GroupHeader {
+                        key,
+                        subtitle,
+                        count,
+                        collapsed,
+                    } => {
+                        page_entries.push(TableEntry::GroupHeader {
+                            key: key.clone(),
+                            subtitle: *subtitle,
+                            count: *count,
+                            collapsed: *collapsed,
+                        });
+                    }
+                    CachedTableEntry::Row {
+                        row_idx,
+                        flat_ix,
+                        grouped,
+                        is_last_in_group,
+                        group_key,
+                        pos_in_group,
+                    } => {
+                        if first_row_ix.is_none() {
+                            first_row_ix = Some(*flat_ix);
+                        }
+                        last_row_ix = Some(*flat_ix);
+                        page_entries.push(TableEntry::Row {
+                            row: all_rows[*row_idx].clone(),
+                            flat_ix: *flat_ix,
+                            grouped: *grouped,
+                            is_last_in_group: *is_last_in_group,
+                            group_key: group_key.clone(),
+                            pos_in_group: *pos_in_group,
+                        });
+                    }
+                }
+            }
+
+            self.table_cache.page_entries = Arc::new(page_entries);
+            self.table_cache.page_row_start = first_row_ix.map(|i| i + 1).unwrap_or(0);
+            self.table_cache.page_row_end = last_row_ix.map(|i| i + 1).unwrap_or(0);
+            self.table_cache.page_key = Some(desired_page_key);
+        }
+    }
+
+    /// Collect UIDs in `[lo..=hi]` of visible table rows without cloning any `ResourceRow`s.
+    pub fn visible_row_uids_range(&mut self, lo: usize, hi: usize) -> Vec<String> {
+        self.ensure_table_cache();
+        let all_rows = self.snapshot.rows(self.active_kind);
+        self.table_cache
+            .visible_row_indices
+            .iter()
+            .skip(lo)
+            .take(hi.saturating_sub(lo) + 1)
+            .filter_map(|&idx| all_rows.get(idx).map(|r| r.uid.clone()))
             .collect()
     }
 
@@ -1829,18 +2128,21 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let rows = self.visible_table_rows();
-        if rows.is_empty() {
+        self.ensure_table_cache();
+        let vis = &self.table_cache.visible_row_indices;
+        if vis.is_empty() {
             return;
         }
+        let all_rows = self.snapshot.rows(self.active_kind);
         let cur = self
             .selected_uid
             .as_deref()
-            .and_then(|u| rows.iter().position(|r| r.uid == u))
+            .and_then(|u| vis.iter().position(|&idx| all_rows[idx].uid == u))
             .unwrap_or(0);
         let next = cur.saturating_sub(1);
-        if let Some(r) = rows.get(next) {
-            self.select_resource_by_uid(&r.uid, window, cx);
+        if let Some(&idx) = vis.get(next) {
+            let uid = all_rows[idx].uid.clone();
+            self.select_resource_by_uid(&uid, window, cx);
         }
     }
 
@@ -1851,18 +2153,21 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let rows = self.visible_table_rows();
-        if rows.is_empty() {
+        self.ensure_table_cache();
+        let vis = &self.table_cache.visible_row_indices;
+        if vis.is_empty() {
             return;
         }
+        let all_rows = self.snapshot.rows(self.active_kind);
         let cur = self
             .selected_uid
             .as_deref()
-            .and_then(|u| rows.iter().position(|r| r.uid == u))
-            .map(|i| (i + 1).min(rows.len() - 1))
+            .and_then(|u| vis.iter().position(|&idx| all_rows[idx].uid == u))
+            .map(|i| (i + 1).min(vis.len() - 1))
             .unwrap_or(0);
-        if let Some(r) = rows.get(cur) {
-            self.select_resource_by_uid(&r.uid, window, cx);
+        if let Some(&idx) = vis.get(cur) {
+            let uid = all_rows[idx].uid.clone();
+            self.select_resource_by_uid(&uid, window, cx);
         }
     }
 
@@ -1884,6 +2189,7 @@ impl Focusable for Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_table_cache();
         let anim_zoom = tween("app-zoom", self.zoom, Transition::MICRO, window);
         window.set_rem_size(gpui::px(16.0 * anim_zoom));
 
@@ -2283,5 +2589,14 @@ mod tests {
         assert!(!node_opts.contains(&GroupBy::Deployment));
         assert!(node_opts.contains(&GroupBy::Status));
         assert!(node_opts.iter().any(|g| g.label() == "Roles"));
+    }
+
+    #[test]
+    fn formats_large_counts_with_commas() {
+        assert_eq!(format_count(0), "0");
+        assert_eq!(format_count(999), "999");
+        assert_eq!(format_count(1_000), "1,000");
+        assert_eq!(format_count(13_412), "13,412");
+        assert_eq!(format_count(1_234_567), "1,234,567");
     }
 }
