@@ -121,8 +121,8 @@ impl SshWorkspace {
                                 d.child(
                                     div()
                                         .relative()
-                                        .ml(px(13.0))
-                                        .pl(px(8.0))
+                                        .ml(px(9.0))
+                                        .pl(px(3.0))
                                         .opacity(fade)
                                         .border_l_1()
                                         .border_color(alpha(t.ink, 0.09))
@@ -130,7 +130,7 @@ impl SshWorkspace {
                                         .flex_col()
                                         .gap(px(ROW_GAP))
                                         .when_some(pill, |d, (y, op)| {
-                                            d.child(div().absolute().left(px(8.0)).right_0().top(px(y)).h(px(ROW_H)).rounded(px(999.0)).bg(t.card).opacity(op))
+                                            d.child(div().absolute().left(px(3.0)).right_0().top(px(y)).h(px(ROW_H)).rounded(px(999.0)).bg(t.card).opacity(op))
                                         })
                                         .children(views.iter().copied().map(|v| {
                                             let active = v == active_view;
@@ -142,7 +142,7 @@ impl SshWorkspace {
                                                 .items_center()
                                                 .justify_between()
                                                 .h(px(ROW_H))
-                                                .px(px(10.0))
+                                                .px(px(8.0))
                                                 .rounded(px(999.0))
                                                 .cursor_pointer()
                                                 .text_size(px(12.5))

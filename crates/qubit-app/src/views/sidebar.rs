@@ -130,8 +130,8 @@ impl Workspace {
                                 d.child(
                                     div()
                                         .relative()
-                                        .ml(px(13.0))
-                                        .pl(px(8.0))
+                                        .ml(px(9.0))
+                                        .pl(px(3.0))
                                         .opacity(fade)
                                         .border_l_1()
                                         .border_color(alpha(t.ink, 0.09))
@@ -143,7 +143,7 @@ impl Workspace {
                                             d.child(
                                                 div()
                                                     .absolute()
-                                                    .left(px(8.0))
+                                                    .left(px(3.0))
                                                     .right_0()
                                                     .top(px(pill_y))
                                                     .h(px(ROW_H))
@@ -164,7 +164,7 @@ impl Workspace {
                                                 .items_center()
                                                 .justify_between()
                                                 .h(px(ROW_H))
-                                                .px(px(10.0))
+                                                .px(px(8.0))
                                                 .rounded(px(999.0))
                                                 .cursor_pointer()
                                                 .text_size(px(12.5))
