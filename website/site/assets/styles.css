@@ -283,7 +283,14 @@ main {
   padding: 0 clamp(28px, 3vw, 46px) clamp(48px, 8vh, 96px);
 }
 
-.app-icon { width: 92px; height: 92px; margin: 0 0 24px -8px; }
+/* The wordmark set in the headline: its baseline sits 2245 of 3353 units down, so the
+   q's descender hangs below the line and the x-height matches Inter's. */
+.hero-mark {
+  width: calc(1.5em * 7433 / 3353);
+  height: 1.5em;
+  margin-left: 0.04em;
+  vertical-align: calc(-1.5em * 1108 / 3353);
+}
 
 .hero h1 {
   font-size: clamp(28px, 2.3vw, 33px);
