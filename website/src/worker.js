@@ -12,7 +12,8 @@ const SECURITY_HEADERS = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
   "Content-Security-Policy": [
     "default-src 'none'",
-    "img-src 'self'",
+    "img-src 'self' data:",
+    "script-src 'self'",
     "style-src 'self'",
     "font-src 'self'",
     "base-uri 'none'",

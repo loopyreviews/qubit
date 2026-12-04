@@ -3,29 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Qubit · The native Kubernetes IDE for macOS</title>
-<meta name="description" content="A fast, native Kubernetes IDE for macOS, built in Rust on a GPU-rendered UI. SSH, port forwarding, SFTP and an end-to-end encrypted team vault are on the way.">
+<title>Qubit · Kubernetes and SSH for macOS</title>
+<meta name="description" content="A fast, native Mac app for Kubernetes and SSH: every cluster resource, logs and exec, plus hosts, keys, SFTP and an end-to-end encrypted, post-quantum team vault. Self-host the sync server or use Qubit Cloud.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://usequbit.app/">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/assets/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/shot-overview-light.webp" as="image" media="(prefers-color-scheme: light)">
+<link rel="preload" href="/assets/shot-overview-dark.webp" as="image" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="/assets/styles.css">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Qubit">
 <meta property="og:url" content="https://usequbit.app/">
-<meta property="og:title" content="Qubit · The native Kubernetes IDE for macOS">
-<meta property="og:description" content="A fast, native Kubernetes IDE for macOS, built in Rust on a GPU-rendered UI. SSH and an end-to-end encrypted team vault are on the way.">
+<meta property="og:title" content="Qubit · Kubernetes and SSH for macOS">
+<meta property="og:description" content="A fast, native Mac app for Kubernetes and SSH: every cluster resource, logs and exec, plus hosts, keys, SFTP and an end-to-end encrypted, post-quantum team vault. Self-host the sync server or use Qubit Cloud.">
 <meta property="og:image" content="https://usequbit.app/assets/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Meet qubit. The native, modern Kubernetes IDE.">
+<meta property="og:image:alt" content="Qubit's cluster overview on a pink and lavender gradient.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Qubit · The native Kubernetes IDE for macOS">
-<meta name="twitter:description" content="A fast, native Kubernetes IDE for macOS, built in Rust on a GPU-rendered UI. SSH and an end-to-end encrypted team vault are on the way.">
+<meta name="twitter:title" content="Qubit · Kubernetes and SSH for macOS">
+<meta name="twitter:description" content="A fast, native Mac app for Kubernetes and SSH: every cluster resource, logs and exec, plus hosts, keys, SFTP and an end-to-end encrypted, post-quantum team vault. Self-host the sync server or use Qubit Cloud.">
 <meta name="twitter:image" content="https://usequbit.app/assets/og.jpg">
 </head>
 <body>
@@ -53,115 +55,250 @@
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3a12 12 0 0 0 8.5 3A12 12 0 0 1 12 21 12 12 0 0 1 3.5 6 12 12 0 0 0 12 3"/></symbol>
     <symbol id="i-history" viewBox="0 0 24 24"><path d="M12 8v4l2 2M3.05 11a9 9 0 1 1 .5 4m-.5 5v-5h5"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M17 7 7 17M8 7h9v9"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   </g>
 </svg>
 
-<header class="top wrap">
+<header class="top" id="top">
   <a class="brand" href="/" aria-label="Qubit home"><svg class="wordmark" aria-hidden="true"><use href="#wordmark"/></svg></a>
-  <nav class="nav" aria-label="Sections">
-    <a href="#kubernetes">Kubernetes</a>
-    <a href="#ssh">SSH</a>
-    <a href="#teams">Teams</a>
-    <a href="#self-host">Self-host</a>
+  <nav class="nav" aria-label="Links">
+    <a class="ext" href="https://github.com/loopyreviews/qubit/blob/main/docs/self-hosting.md">Self-host</a>
+    <a class="ext" href="https://cloud.usequbit.app">Cloud</a>
+    <a class="ext" href="https://github.com/loopyreviews/qubit">GitHub</a>
+    <a class="btn btn-sm btn-mac" href="https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg">Download</a>
   </nav>
-  <a class="btn btn-github btn-sm" href="https://github.com/loopyreviews/qubit"><svg class="ico" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
 </header>
 
 <main>
-  <section class="hero wrap" aria-labelledby="hero-title">
-    <div class="pane hero-copy">
-      <h1 id="hero-title"><span class="line">Meet <svg class="wordmark-inline" role="img" aria-label="qubit"><use href="#wordmark"/></svg>.</span> <span class="line muted">The native Kubernetes IDE for macOS.</span></h1>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="tile hero-copy">
+      <img class="app-icon" src="/assets/icon.webp" width="92" height="92" alt="">
+      <h1 id="hero-title">Meet Qubit. <span class="muted">Kubernetes and SSH, in one native app.</span></h1>
       <div class="cta">
-        <a class="btn btn-mac" href="https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg"><svg class="ico" aria-hidden="true"><use href="#i-apple"/></svg>Download for macOS (Apple Silicon)</a>
-        <a class="soon-link" href="#ssh"><span class="badge badge-soon">SOON</span>SSH, SFTP and a team vault<svg class="chev" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <a class="btn btn-mac" href="https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg"><svg class="ico" aria-hidden="true"><use href="#i-apple"/></svg>Download for macOS</a>
+        <a class="btn btn-grey" href="https://github.com/loopyreviews/qubit">GitHub</a>
+      </div>
+      <p class="hero-note">Apple Silicon, macOS 13 or later</p>
+    </div>
+    <div class="tile pearl hero-stage">
+      <picture>
+        <source srcset="/assets/shot-overview-dark.webp" media="(prefers-color-scheme: dark)">
+        <img class="shot rise" src="/assets/shot-overview-light.webp" width="1800" height="1100" alt="Qubit's cluster overview: memory, disk and CPU over time, node utilization, pods by namespace, workloads needing attention and the live event stream." fetchpriority="high">
+      </picture>
+    </div>
+    <div class="tile pearl warm hero-side">
+      <picture>
+        <source srcset="/assets/shot-inspector-dark.webp" media="(prefers-color-scheme: dark)">
+        <img class="shot rise d1" src="/assets/shot-inspector-light.webp" width="760" height="1215" alt="A shell open inside a pod's container, in the pod inspector.">
+      </picture>
+    </div>
+  </section>
+
+  <section class="tile dark intro" aria-label="About Qubit">
+    <div class="intro-copy">
+      <p class="lede"><b>Qubit is a native Mac app for the clusters and servers you run.</b> Browse every Kubernetes resource, stream logs and open a shell in any container. Then switch to SSH for your hosts, keys and files without leaving the window.</p>
+      <p class="lede">All rendered on the GPU, and as fast as it looks.</p>
+    </div>
+    <div class="tilt" aria-hidden="true">
+      <img src="/assets/shot-pods-dark.webp" width="2000" height="1225" alt="" loading="lazy">
+    </div>
+  </section>
+
+  <section class="row" id="kubernetes" aria-labelledby="pitch-title">
+    <div class="tile split zoom">
+      <picture>
+        <source srcset="/assets/shot-palette-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="/assets/shot-palette-light.webp" width="1400" height="955" alt="The ⌘K command palette, listing every view and a switch to SSH." loading="lazy">
+      </picture>
+    </div>
+    <div class="tile split pitch">
+      <h2 class="title" id="pitch-title">Every cluster and every server, one keystroke away.</h2>
+      <p class="lede">Qubit reads your kubeconfig and your vault, so <kbd>⌘K</kbd> reaches any context, namespace, pod or host.</p>
+      <div class="pair">
+        <div>
+          <svg class="ico ico-line" aria-hidden="true"><use href="#i-helm"/></svg>
+          <h3>Kubernetes</h3>
+          <p>27 resource views, Helm releases and CRDs, live logs, YAML and exec across every context.</p>
+        </div>
+        <div id="ssh">
+          <svg class="ico ico-line" aria-hidden="true"><use href="#i-terminal"/></svg>
+          <h3>SSH</h3>
+          <p>Hosts, keys, snippets, SFTP and port forwarding on a Ghostty-powered terminal.</p>
+        </div>
+      </div>
+      <p class="foot-note">Press <kbd>⌘⇧M</kbd> to switch between Kubernetes and SSH.</p>
+    </div>
+  </section>
+
+  <section class="tile dark selfhost" id="self-host" aria-labelledby="host-title">
+    <div>
+      <h2 class="title" id="host-title">Your vault, on your server.</h2>
+      <p class="lede gap">The sync server is one small container on SQLite or Postgres. Run it yourself, or let Qubit Cloud run it for you.</p>
+      <div class="steps" data-steps>
+        <button class="step-btn" type="button" aria-expanded="true" aria-controls="step-docker" data-term="docker"><svg class="chev ico-line" aria-hidden="true"><use href="#i-chev"/></svg>Docker</button>
+        <div class="step-body" id="step-docker"><div><p>One container. Data stays in a volume, the root filesystem is read-only.</p></div></div>
+        <button class="step-btn" type="button" aria-expanded="false" aria-controls="step-compose" data-term="compose"><svg class="chev ico-line" aria-hidden="true"><use href="#i-chev"/></svg>Docker Compose</button>
+        <div class="step-body" id="step-compose"><div><p>SQLite by default, or add the Postgres file for several replicas.</p></div></div>
+        <button class="step-btn" type="button" aria-expanded="false" aria-controls="step-helm" data-term="helm"><svg class="chev ico-line" aria-hidden="true"><use href="#i-chev"/></svg>Kubernetes</button>
+        <div class="step-body" id="step-helm"><div><p>A Helm chart with SQLite or Postgres, ingress and a ServiceMonitor.</p></div></div>
+        <button class="step-btn" type="button" aria-expanded="false" aria-controls="step-cloud" data-term="cloud"><svg class="chev ico-line" aria-hidden="true"><use href="#i-chev"/></svg>Qubit Cloud</button>
+        <div class="step-body" id="step-cloud"><div><p>Nothing to run. Sign up from the app, which uses Qubit Cloud by default.</p></div></div>
+      </div>
+      <div class="links">
+        <a class="btn btn-sm btn-ghost" href="https://github.com/loopyreviews/qubit/blob/main/docs/self-hosting.md">Self-hosting guide<svg class="ico ico-line" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="btn btn-sm btn-ghost" href="https://cloud.usequbit.app">Qubit Cloud<svg class="ico ico-line" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
     </div>
-    <picture class="hero-shot">
-      <source type="image/avif" srcset="/assets/app-dark.avif" media="(prefers-color-scheme: dark)">
-      <source type="image/webp" srcset="/assets/app-dark.webp" media="(prefers-color-scheme: dark)">
-      <source type="image/avif" srcset="/assets/app-light.avif">
-      <img src="/assets/app-light.webp" width="978" height="1212" alt="Qubit showing a cluster overview: resource sidebar, memory, disk and CPU chart, node utilization, and workloads needing attention." fetchpriority="high">
-    </picture>
+    <div class="term" aria-live="polite">
+      <div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span id="term-title">docker</span></div>
+<pre id="term-docker"><span class="p">$</span> docker run -d --name qubit \
+    -p 8787:8787 -v qubit-data:/data \
+    -e QUBIT_SECRET_KEY="$(openssl rand -base64 32)" \
+    -e QUBIT_PUBLIC_URL=https://qubit.example.com \
+    --read-only ghcr.io/loopyreviews/qubit-server
+
+<span class="p">$</span> curl https://qubit.example.com/readyz
+<span class="ok">ready</span></pre>
+<pre id="term-compose" hidden><span class="p">$</span> cat deploy/.env
+QUBIT_SECRET_KEY=…
+QUBIT_PUBLIC_URL=https://qubit.example.com
+
+<span class="c"># SQLite</span>
+<span class="p">$</span> docker compose -f deploy/docker-compose.yml up -d
+
+<span class="c"># or PostgreSQL</span>
+<span class="p">$</span> docker compose -f deploy/docker-compose.yml \
+    -f deploy/docker-compose.postgres.yml up -d</pre>
+<pre id="term-helm" hidden><span class="p">$</span> kubectl create secret generic qubit-secret-key \
+    --from-literal=secret-key="$(openssl rand -base64 32)"
+
+<span class="p">$</span> helm install qubit deploy/helm/qubit-server \
+    --set publicUrl=https://qubit.example.com \
+    --set secretKey.existingSecret=qubit-secret-key \
+    --set ingress.enabled=true \
+    --set 'ingress.hosts[0].host=qubit.example.com'</pre>
+<pre id="term-cloud" hidden><span class="p">$</span> curl https://cloud.usequbit.app/readyz
+<span class="ok">ready</span>
+
+<span class="c"># In Qubit: SSH, then Sign up.</span>
+<span class="c"># Server: https://cloud.usequbit.app</span></pre>
+    </div>
   </section>
 
-  <section id="kubernetes" class="section wrap" aria-labelledby="k8s-title">
-    <div class="section-head">
-      <h2 id="k8s-title">Kubernetes IDE</h2>
+  <section class="row gallery" id="teams" aria-label="Screenshots">
+    <div class="tile">
+      <figure>
+        <picture>
+          <source srcset="/assets/shot-hosts-dark.webp" media="(prefers-color-scheme: dark)">
+          <img class="shot fit" src="/assets/shot-hosts-light.webp" width="1600" height="980" alt="The SSH hosts list, grouped into production, staging and databases." loading="lazy">
+        </picture>
+      </figure>
+      <figcaption><p class="lede"><b>Every server, in one list.</b> Hosts, groups, identities and jump hosts, synced to every Mac you sign in on.</p></figcaption>
     </div>
-    <ul class="grid grid-3">
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-bolt"/></svg><h3>Native GPU UI</h3><p>Rust and GPUI at 120Hz, with virtualized tables and light and dark themes.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-stack"/></svg><h3>27 resource views</h3><p>Cluster, workloads, network, config, storage and access control.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-helm"/></svg><h3>Helm and CRDs</h3><p>Helm v3 releases decoded natively, and live custom resources with an instance browser.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-terminal"/></svg><h3>Exec terminal</h3><p>A Ghostty-powered shell in any container, with vim, top, paste and scrollback.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-activity"/></svg><h3>Live telemetry</h3><p>CPU, memory and disk charts, node utilization and per-pod usage.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-command"/></svg><h3>Command palette</h3><p><kbd>⌘K</kbd> across clusters, namespaces, views, resources and actions.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-file-code"/></svg><h3>Logs and YAML</h3><p>Streaming container logs with search, and syntax-highlighted YAML.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-rocket"/></svg><h3>Direct actions</h3><p>Scale, rollout restart, reveal Secrets, copy <code>kubectl</code> and delete.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-cube"/></svg><h3>Fast loading</h3><p>Parallel HTTP/2 snapshots with kubeconfig context discovery.</p></li>
-    </ul>
+    <div class="tile">
+      <figure class="fade">
+        <picture>
+          <source srcset="/assets/shot-nodes-dark.webp" media="(prefers-color-scheme: dark)">
+          <img class="shot bleed" src="/assets/shot-nodes-light.webp" width="1600" height="980" alt="The nodes view with CPU, memory and pod usage bars for each node." loading="lazy">
+        </picture>
+      </figure>
+      <figcaption><p class="lede"><b>Live cluster telemetry.</b> CPU, memory and pods for every node, updated as it happens.</p></figcaption>
+    </div>
+    <div class="tile">
+      <figure class="fade">
+        <picture>
+          <source srcset="/assets/shot-members-dark.webp" media="(prefers-color-scheme: dark)">
+          <img class="shot bleed" src="/assets/shot-members-light.webp" width="1600" height="980" alt="An organization's members with their roles and key fingerprints." loading="lazy">
+        </picture>
+      </figure>
+      <figcaption><p class="lede"><b>Teams with real roles.</b> Invite people, check their key fingerprint, then decide who can see and change what.</p></figcaption>
+    </div>
+    <div class="tile">
+      <figure>
+        <picture>
+          <source srcset="/assets/shot-sftp-dark.webp" media="(prefers-color-scheme: dark)">
+          <img class="shot fit" src="/assets/shot-sftp-light.webp" width="1600" height="980" alt="The SFTP browser on a connected host, with an upload in progress." loading="lazy">
+        </picture>
+      </figure>
+      <figcaption><p class="lede"><b>Files over SFTP.</b> Browse, upload and download on the host you're connected to, right next to its terminal.</p></figcaption>
+    </div>
   </section>
 
-  <section id="ssh" class="section wrap" aria-labelledby="ssh-title">
-    <div class="section-head">
-      <h2 id="ssh-title">SSH</h2><span class="badge badge-soon">COMING SOON</span>
-    </div>
-    <ul class="grid grid-3">
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-server"/></svg><h3>Hosts and groups</h3><p>All your servers, organised into groups.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-key"/></svg><h3>Keychain</h3><p>Keys and passwords stored once and reused across hosts.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-snippet"/></svg><h3>Snippets</h3><p>Saved commands, ready in any session.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-route"/></svg><h3>Port forwarding</h3><p class="chips"><code class="chip">-L</code><code class="chip">-R</code><code class="chip">-D</code>Local, remote and dynamic.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-folder"/></svg><h3>SFTP</h3><p>Browse and move files on the host you are connected to.</p></li>
-      <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-terminal"/></svg><h3>Native terminal</h3><p>GPU-rendered and built for speed, like the rest of the app.</p></li>
-    </ul>
-  </section>
-
-  <section id="teams" class="section wrap" aria-labelledby="teams-title">
-    <div class="section-head">
-      <h2 id="teams-title">Teams</h2><span class="badge badge-soon">COMING SOON</span>
-    </div>
-    <div class="teams">
-      <div class="pane card vault">
-        <svg class="ico-lg" aria-hidden="true"><use href="#i-lock"/></svg>
-        <h3>End-to-end encrypted vault</h3>
-        <p>Hosts, keys and snippets are encrypted on your Mac. The sync server only ever stores ciphertext.</p>
-        <dl class="spec" aria-label="Cryptography">
-          <div><dt>Key exchange</dt><dd>X25519 <span class="op">+</span> ML-KEM-768</dd></div>
-          <div><dt>Signatures</dt><dd>Ed25519 <span class="op">+</span> ML-DSA-65</dd></div>
-          <div><dt>Encryption</dt><dd>XChaCha20-Poly1305</dd></div>
-          <div><dt>Key derivation</dt><dd>Argon2id</dd></div>
-        </dl>
-        <p class="note">Hybrid post-quantum: classical and post-quantum algorithms together, so both would have to break.</p>
+  <section class="tile dark vault" aria-labelledby="vault-title">
+    <div class="vault-copy">
+      <p class="lede" id="vault-title"><b>Post-quantum, end to end.</b> Your vault is encrypted on your Mac before it syncs, with classical and post-quantum algorithms together. The server only ever stores ciphertext.</p>
+      <p class="spec"><code>X25519 + ML-KEM-768</code><code>Ed25519 + ML-DSA-65</code><code>XChaCha20-Poly1305</code><code>Argon2id</code></p>
+      <div class="pair">
+        <div>
+          <svg class="ico ico-line" aria-hidden="true"><use href="#i-shield"/></svg>
+          <h3>Certificate authority</h3>
+          <p>Short-lived SSH certificates from your organization's CA, granted by access policy.</p>
+        </div>
+        <div>
+          <svg class="ico ico-line" aria-hidden="true"><use href="#i-history"/></svg>
+          <h3>Audit log</h3>
+          <p>Invites, role changes and certificates, all on record.</p>
+        </div>
       </div>
-      <ul class="teams-side">
-        <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-org"/></svg><h3>Organizations and roles</h3><p>Invite your team and decide who can see and change what.</p></li>
-        <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-shield"/></svg><h3>SSH certificate authority</h3><p>Certificates signed by your organization's CA, granted by access policy.</p></li>
-        <li class="pane card"><svg class="ico-lg" aria-hidden="true"><use href="#i-history"/></svg><h3>Audit log</h3><p>A record of what happens across your organization.</p></li>
+    </div>
+    <div class="caps" aria-hidden="true">
+      <ul>
+        <li class="cap off"></li>
+        <li class="cap c-rose"><svg class="ico-line"><use href="#i-key"/></svg></li>
+        <li class="cap c-mint"><svg class="ico-line"><use href="#i-terminal"/></svg></li>
+        <li class="cap c-glass"><svg class="ico-line"><use href="#i-cube"/></svg></li>
+        <li class="cap c-peach"><svg class="ico-line"><use href="#i-route"/></svg></li>
+        <li class="cap c-violet"><svg class="ico-line"><use href="#i-lock"/></svg></li>
+        <li class="cap c-blue"><svg class="ico-line"><use href="#i-server"/></svg></li>
+        <li class="cap c-rose"><svg class="ico-line"><use href="#i-helm"/></svg></li>
+        <li class="cap c-mint"><svg class="ico-line"><use href="#i-shield"/></svg></li>
+        <li class="cap c-blue"><svg class="ico-line"><use href="#i-folder"/></svg></li>
+        <li class="cap c-peach"><svg class="ico-line"><use href="#i-snippet"/></svg></li>
+        <li class="cap c-glass"><svg class="ico-line"><use href="#i-org"/></svg></li>
+        <li class="cap c-violet"><svg class="ico-line"><use href="#i-command"/></svg></li>
+        <li class="cap c-rose"><svg class="ico-line"><use href="#i-activity"/></svg></li>
+        <li class="cap c-mint"><svg class="ico-line"><use href="#i-history"/></svg></li>
+        <li class="cap c-blue"><svg class="ico-line"><use href="#i-bolt"/></svg></li>
+        <li class="cap c-violet"><svg class="ico-line"><use href="#i-stack"/></svg></li>
+        <li class="cap c-peach"><svg class="ico-line"><use href="#i-file-code"/></svg></li>
+        <li class="cap c-glass"><svg class="ico-line"><use href="#i-key"/></svg></li>
+        <li class="cap c-rose"><svg class="ico-line"><use href="#i-lock"/></svg></li>
       </ul>
     </div>
   </section>
 
-  <section id="self-host" class="section wrap" aria-labelledby="sync-title">
-    <div class="pane sync">
-      <div class="sync-copy">
-        <h2 id="sync-title">Sync server</h2>
-        <p>Open source. Run it yourself, or use Qubit Cloud.</p>
-        <p class="chips"><code class="chip">Docker</code><code class="chip">docker-compose</code><code class="chip">Helm</code></p>
-      </div>
-      <div class="sync-actions">
-        <a class="btn btn-github" href="https://github.com/loopyreviews/qubit/blob/main/docs/self-hosting.md"><svg class="ico" aria-hidden="true"><use href="#i-github"/></svg>Self-hosting guide</a>
-        <a class="btn btn-grey" href="https://cloud.usequbit.app">Qubit Cloud<svg class="ico ico-line" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-      </div>
+  <section class="tile features" aria-label="Features">
+    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-bolt"/></svg><h3>Native</h3><p>Rust and GPUI, drawn on the GPU at 120Hz.</p></div>
+    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-command"/></svg><h3>Keyboard first</h3><p>Every view and host, one shortcut away.</p></div>
+    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-stack"/></svg><h3>Every resource</h3><p>Workloads, network, config, storage and RBAC.</p></div>
+    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-helm"/></svg><h3>Helm and CRDs</h3><p>Releases decoded natively, custom resources live.</p></div>
+    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-route"/></svg><h3>Port forwarding</h3><p>Local, remote and dynamic, saved per host.</p></div>
+    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-snippet"/></svg><h3>Snippets</h3><p>Saved commands, ready in any session.</p></div>
+    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-key"/></svg><h3>Keychain</h3><p>Keys and passwords stored once, used everywhere.</p></div>
+    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-server"/></svg><h3>Self-hostable</h3><p>Run the sync server yourself, or use Qubit Cloud.</p></div>
+  </section>
+
+  <section class="download" aria-labelledby="dl-title">
+    <img src="/assets/icon.webp" width="52" height="52" alt="">
+    <h2 id="dl-title">Download Qubit for your Mac</h2>
+    <div class="cta">
+      <a class="btn btn-grey" href="https://github.com/loopyreviews/qubit/blob/main/docs/self-hosting.md">Self-host</a>
+      <a class="btn btn-mac" href="https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg"><svg class="ico" aria-hidden="true"><use href="#i-apple"/></svg>Download for macOS</a>
     </div>
   </section>
 </main>
 
-<footer class="foot wrap">
+<footer class="foot">
   <a class="brand" href="/" aria-label="Qubit home"><svg class="wordmark" aria-hidden="true"><use href="#wordmark"/></svg></a>
-  <nav class="foot-links" aria-label="Links">
+  <hr>
+  <nav aria-label="Footer">
     <a href="https://github.com/loopyreviews/qubit">GitHub</a>
     <a href="https://github.com/loopyreviews/qubit/blob/main/docs/self-hosting.md">Self-hosting</a>
-    <a href="https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg">Download</a>
+    <a href="https://cloud.usequbit.app">Qubit Cloud</a>
+    <span>© 2026</span>
   </nav>
 </footer>
+
+<script src="/assets/site.js" defer></script>
 </body>
 </html>
