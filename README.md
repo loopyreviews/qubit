@@ -1,3 +1,13 @@
+<p align="center">
+  <a href="https://qubit.tryloopy.app">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.png" />
+      <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.png" />
+      <img alt="Meet Qubit — The native, modern Kubernetes IDE for macOS" src="assets/banner-light.png" width="100%" />
+    </picture>
+  </a>
+</p>
+
 # Qubit
 
 A fast, native macOS Kubernetes IDE built in Rust with [GPUI](https://www.gpui.rs/), [Ghostty VT](https://ghostty.org/), and [kube-rs](https://kube.rs/).
