@@ -1000,9 +1000,8 @@ impl Workspace {
                         div()
                             .absolute()
                             .inset_0()
-                            .pt(px(10.0))
+                            .pt(px(8.0))
                             .flex()
-                            .flex_col()
                             .items_center()
                             .justify_center()
                             .child(
@@ -1013,13 +1012,22 @@ impl Workspace {
                                     .line_height(px(20.0))
                                     .text_color(color)
                                     .child(value),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(9.5))
-                                    .text_color(t.muted)
-                                    .child(subtitle),
                             ),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .pt(px(2.0))
+                    .child(
+                        div()
+                            .text_size(px(10.0))
+                            .line_height(px(12.0))
+                            .text_color(t.muted)
+                            .truncate()
+                            .child(subtitle),
                     ),
             )
     }
