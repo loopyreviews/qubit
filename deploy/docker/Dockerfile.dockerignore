@@ -1,0 +1,8 @@
+# The build context is the repository root; send only what the server build needs.
+*
+!Cargo.toml
+!Cargo.lock
+!crates/qubit-model/**
+!crates/qubit-vault/**
+!crates/qubit-server/**
+**/target
