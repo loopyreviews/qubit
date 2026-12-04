@@ -24,10 +24,12 @@
   --obsidian-muted: #8d8d93;
   --obsidian-rule: rgba(255, 255, 255, 0.1);
   /* Native download button: black in light, white in dark. */
-  --mac-bg: #000000;
+  --mac-bg: #141513;
   --mac-ink: #ffffff;
-  --grey-bg: #e3e3e0;
-  --grey-ink: #181d16;
+  --grey-bg: rgba(24, 29, 22, 0.07);
+  --grey-ink: #5f665b;
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-rule: rgba(24, 29, 22, 0.08);
   --focus: #5269e0;
   --shot-ring: rgba(24, 29, 22, 0.12);
   --shot-shadow: 0 1px 2px rgba(20, 16, 40, 0.08), 0 18px 50px -12px rgba(30, 45, 80, 0.28);
@@ -56,10 +58,12 @@
     --rule: rgba(240, 240, 242, 0.1);
     --chip: rgba(240, 240, 242, 0.08);
     --obsidian: #0d0d0e;
-    --mac-bg: #ffffff;
-    --mac-ink: #000000;
-    --grey-bg: #2a2a2d;
-    --grey-ink: #f0f0f2;
+    --mac-bg: #ececea;
+    --mac-ink: #111211;
+    --grey-bg: rgba(255, 255, 255, 0.09);
+    --grey-ink: #9d9d9a;
+    --glass: rgba(22, 22, 24, 0.55);
+    --glass-rule: rgba(255, 255, 255, 0.09);
     --focus: #8f9fff;
     --shot-ring: rgba(255, 255, 255, 0.12);
     --shot-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 22px 60px -14px rgba(0, 0, 0, 0.7);
@@ -129,25 +133,30 @@ kbd {
 
 /* ---------------------------------------------------------------- Header */
 
+/* A floating frosted pill, centred, that drops in once the hero is scrolled past. */
 .top {
   position: fixed;
-  inset: 0 0 auto;
+  top: 12px;
+  left: 50%;
   z-index: 50;
   display: flex;
   align-items: center;
   gap: 24px;
-  height: 54px;
-  padding: 0 max(16px, 5vw);
-  background: color-mix(in srgb, var(--page) 74%, transparent);
-  -webkit-backdrop-filter: saturate(1.6) blur(18px);
-  backdrop-filter: saturate(1.6) blur(18px);
-  box-shadow: 0 1px 0 var(--rule);
-  transform: translateY(-100%);
+  width: min(1120px, calc(100% - 24px));
+  height: 58px;
+  padding: 0 8px 0 24px;
+  border: 1px solid var(--glass-rule);
+  border-radius: 999px;
+  background: var(--glass);
+  -webkit-backdrop-filter: saturate(1.8) blur(22px);
+  backdrop-filter: saturate(1.8) blur(22px);
+  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.25);
+  transform: translate(-50%, calc(-100% - 60px));
   transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .top.shown,
-.top:focus-within { transform: none; }
+.top:focus-within { transform: translate(-50%, 0); }
 
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); }
 .wordmark { width: 62px; height: 28px; }
@@ -155,14 +164,14 @@ kbd {
 .nav {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   margin-left: auto;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .nav a:not(.btn) {
-  padding: 6px 10px;
-  border-radius: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
   color: var(--ink);
   transition: background-color 0.15s ease;
 }
@@ -176,21 +185,27 @@ kbd {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 42px;
-  padding: 0 18px;
+  height: 44px;
+  padding: 0 21px;
   border-radius: 999px;
   font-weight: 500;
-  font-size: 15px;
+  font-size: 19px;
+  letter-spacing: -0.012em;
   white-space: nowrap;
   transition: opacity 0.15s ease;
 }
 .btn:hover { opacity: 0.84; }
-.btn-sm { height: 30px; padding: 0 13px; font-size: 13px; gap: 6px; }
-.btn-mac { background: var(--mac-bg); color: var(--mac-ink); }
+.btn-sm { height: 40px; padding: 0 18px; font-size: 16px; gap: 6px; }
+.btn-mac { background: var(--mac-bg); color: var(--mac-ink); font-weight: 600; }
+/* The download arrow sits tighter to its edge, like the reference pill. */
+.btn:has(.ico-down) { padding-left: 15px; }
 .btn-grey { background: var(--grey-bg); color: var(--grey-ink); }
 .btn-ghost { background: rgba(255, 255, 255, 0.1); color: var(--obsidian-ink); }
 .btn .ico { width: 17px; height: 17px; margin-top: -2px; }
 .btn-sm .ico { width: 14px; height: 14px; }
+.btn .ico-down { width: 21px; height: 21px; margin: 0; stroke-width: 2.6; }
+.btn-sm .ico-down { width: 18px; height: 18px; }
+.btn-sm:has(.ico-down) { padding-left: 13px; }
 
 /* ---------------------------------------------------------------- Tiles */
 
@@ -677,7 +692,8 @@ main {
 
 @media (max-width: 760px) {
   :root { --radius: 14px; }
-  .top { padding: 0 16px; }
+  .top { padding: 0 6px 0 18px; height: 54px; }
+  .nav .btn-grey { display: none; }
   .nav a:not(.btn) { display: none; }
   .hero { grid-template-columns: 1fr; height: auto; }
   .hero-copy { padding: 120px 20px 36px; }
