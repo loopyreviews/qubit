@@ -384,7 +384,14 @@ fn make_pod(name: &str, ns: &str, ready: &str, restarts: i32, node: &str, ip: &s
         subtitle: image.into(),
         age: age.into(),
         created_ts: ts,
-        cells: vec![ns.into(), ready.into(), restarts.to_string(), node.into(), usage_text, status.into(), age.into()],
+        cells: vec![
+            ns.into(),
+            restarts.to_string(),
+            node.into(),
+            usage_text,
+            format!("{status} | {ready}"),
+            age.into(),
+        ],
         usage: Some(usage),
         labels: vec![
             ("app.kubernetes.io/name".into(), name.split('-').next().unwrap_or(name).into()),

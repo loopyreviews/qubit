@@ -139,6 +139,18 @@ pub enum SortColumn {
     Name,
     Status,
     Age,
+    Cell(usize, &'static str),
+}
+
+impl SortColumn {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Name => "Name",
+            Self::Status => "Status",
+            Self::Age => "Age",
+            Self::Cell(_, label) => label,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -564,6 +576,10 @@ impl Workspace {
             self.log_task = None;
             self.log_streaming = false;
             self.stop_exec_session();
+            if matches!(self.sort_col, SortColumn::Cell(..)) {
+                self.sort_col = SortColumn::Name;
+                self.sort_asc = true;
+            }
             self.popover = ActivePopover::None;
             cx.notify();
         }
@@ -737,6 +753,31 @@ impl Workspace {
         self.telemetry_history.push_back(sample);
     }
 
+    /// Sort the active table by clicking a column header (re-clicking flips direction).
+    pub fn sort_by_column(&mut self, col: SortColumn, cx: &mut Context<Self>) {
+        if self.sort_col == col {
+            self.sort_asc = !self.sort_asc;
+        } else {
+            let default_desc = matches!(
+                col,
+                SortColumn::Cell(_, "Usage" | "Restarts" | "Count" | "Active")
+            );
+            self.sort_asc = !default_desc;
+            if let Some(target_idx) = match col {
+                SortColumn::Name => Some(0usize),
+                SortColumn::Status => Some(1usize),
+                SortColumn::Age => Some(2usize),
+                SortColumn::Cell(..) => None,
+            } {
+                let cur_idx = self.sort_spin_step % 3;
+                let delta = (target_idx + 3 - cur_idx) % 3;
+                self.sort_spin_step += delta;
+            }
+            self.sort_col = col;
+        }
+        cx.notify();
+    }
+
     pub fn filtered_rows(&self) -> Vec<ResourceRow> {
         let ns = self.selected_namespace.as_deref();
         let q = self.filter_query.trim();
@@ -753,6 +794,27 @@ impl Workspace {
                 SortColumn::Name => a.name.cmp(&b.name),
                 SortColumn::Status => a.status.cmp(&b.status).then_with(|| a.name.cmp(&b.name)),
                 SortColumn::Age => b.created_ts.cmp(&a.created_ts),
+                SortColumn::Cell(_, "Usage") => {
+                    let peak = |r: &ResourceRow| {
+                        r.usage
+                            .map(|u| u.mem_pct.max(u.cpu_pct).max(u.disk_pct))
+                            .unwrap_or(-1.0)
+                    };
+                    peak(a)
+                        .total_cmp(&peak(b))
+                        .then_with(|| a.name.cmp(&b.name))
+                }
+                SortColumn::Cell(ci, _) => {
+                    let va = a.cells.get(ci).map(|s| s.as_str()).unwrap_or("");
+                    let vb = b.cells.get(ci).map(|s| s.as_str()).unwrap_or("");
+                    let na = va.split('/').next().and_then(|s| s.trim().parse::<i64>().ok());
+                    let nb = vb.split('/').next().and_then(|s| s.trim().parse::<i64>().ok());
+                    match (na, nb) {
+                        (Some(x), Some(y)) => x.cmp(&y),
+                        _ => va.to_ascii_lowercase().cmp(&vb.to_ascii_lowercase()),
+                    }
+                    .then_with(|| a.name.cmp(&b.name))
+                }
             };
             if self.sort_asc { ord } else { ord.reverse() }
         });

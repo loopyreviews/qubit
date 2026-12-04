@@ -280,11 +280,20 @@ impl Workspace {
                                             .cursor_pointer()
                                             .hover(|s| s.bg(t.pill_secondary_hover))
                                             .on_click(cx.listener(|this, _, _, cx| {
-                                                this.sort_spin_step += 1;
                                                 this.sort_col = match this.sort_col {
-                                                    SortColumn::Name => SortColumn::Status,
-                                                    SortColumn::Status => SortColumn::Age,
-                                                    SortColumn::Age => SortColumn::Name,
+                                                    SortColumn::Name => {
+                                                        this.sort_spin_step += 1;
+                                                        SortColumn::Status
+                                                    }
+                                                    SortColumn::Status => {
+                                                        this.sort_spin_step += 1;
+                                                        SortColumn::Age
+                                                    }
+                                                    SortColumn::Age | SortColumn::Cell(..) => {
+                                                        this.sort_spin_step =
+                                                            ((this.sort_spin_step / 3) + 1) * 3;
+                                                        SortColumn::Name
+                                                    }
                                                 };
                                                 cx.notify();
                                             }))
@@ -294,9 +303,18 @@ impl Workspace {
                                                     .text_color(t.muted)
                                                     .child("Sort:"),
                                             )
-                                            // Clipped casino reel viewport
-                                            .child(
-                                                div()
+                                            // Clipped casino reel viewport (or active custom column label)
+                                            .child(match self.sort_col {
+                                                SortColumn::Cell(_, custom_lbl) => div()
+                                                    .h(px(row_h))
+                                                    .flex()
+                                                    .items_center()
+                                                    .text_size(px(12.5))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(t.ink)
+                                                    .child(custom_lbl)
+                                                    .into_any_element(),
+                                                _ => div()
                                                     .relative()
                                                     .w(px(42.0))
                                                     .h(px(row_h))
@@ -312,8 +330,9 @@ impl Workspace {
                                                     .child(render_reel_item(
                                                         next_lbl,
                                                         (1.0 - frac) * row_h,
-                                                    )),
-                                            ),
+                                                    ))
+                                                    .into_any_element(),
+                                            }),
                                     )
                                     .child(
                                         div()
@@ -387,18 +406,43 @@ impl Workspace {
                             .rounded(px(999.0))
                             .bg(t.pane)
                             .gap(px(10.0))
-                            .child(
+                            .child({
+                                let name_active = self.sort_col == SortColumn::Name;
                                 div()
+                                    .id("col-hdr-name")
                                     .flex_1()
                                     .min_w_0()
                                     .overflow_hidden()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .cursor_pointer()
                                     .text_size(px(11.0))
                                     .font_weight(FontWeight::MEDIUM)
-                                    .text_color(t.muted)
-                                    .child("NAME"),
-                            )
+                                    .text_color(if name_active { t.ink } else { t.muted })
+                                    .hover(|s| s.text_color(t.ink))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.sort_by_column(SortColumn::Name, cx);
+                                    }))
+                                    .child("NAME")
+                                    .when(name_active, |d| {
+                                        d.child(
+                                            qubit_icon("arrow-up", 10.0, t.ink)
+                                                .with_transformation(Transformation::rotate(
+                                                    radians(sort_dir_rot * std::f32::consts::PI),
+                                                )),
+                                        )
+                                    })
+                            })
                             .children(visible_cols.iter().map(|(ci, label, width)| {
                                 let col_label = *label;
+                                let col_idx = *ci;
+                                let target_sort = match col_label {
+                                    "Status" => SortColumn::Status,
+                                    "Age" => SortColumn::Age,
+                                    _ => SortColumn::Cell(col_idx, col_label),
+                                };
+                                let is_sorted = self.sort_col == target_sort;
                                 let grp: SharedString = format!("col-hdr-{ci}").into();
                                 div()
                                     .id(("col-hdr", *ci))
@@ -408,14 +452,27 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .gap(px(4.0))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.sort_by_column(target_sort, cx);
+                                    }))
                                     .child(
                                         div()
                                             .text_size(px(11.0))
                                             .font_weight(FontWeight::MEDIUM)
-                                            .text_color(t.muted)
+                                            .text_color(if is_sorted { t.ink } else { t.muted })
+                                            .hover(|s| s.text_color(t.ink))
                                             .truncate()
                                             .child(col_label.to_ascii_uppercase()),
                                     )
+                                    .when(is_sorted, |d| {
+                                        d.child(
+                                            qubit_icon("arrow-up", 10.0, t.ink)
+                                                .with_transformation(Transformation::rotate(
+                                                    radians(sort_dir_rot * std::f32::consts::PI),
+                                                )),
+                                        )
+                                    })
                                     .child(
                                         div()
                                             .id(("col-hide-btn", *ci))
@@ -429,7 +486,11 @@ impl Workspace {
                                             .opacity(0.0)
                                             .group_hover(grp, |s| s.opacity(1.0))
                                             .hover(|s| s.bg(t.pill_secondary_hover))
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                cx.stop_propagation();
+                                            })
                                             .on_click(cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
                                                 this.hidden_columns
                                                     .entry(kind)
                                                     .or_default()
@@ -721,12 +782,65 @@ impl Workspace {
                                                                 && !val.is_empty()
                                                                 && val != "—"
                                                             {
-                                                                qubit_status_pill(
-                                                                    val.clone(),
-                                                                    status_color(&val, &t),
-                                                                    &t,
-                                                                )
-                                                                .into_any_element()
+                                                                if let Some((st_part, cnt_part)) =
+                                                                    val.split_once(" | ")
+                                                                {
+                                                                    let dot_col =
+                                                                        status_color(st_part, &t);
+                                                                    div()
+                                                                        .flex()
+                                                                        .items_center()
+                                                                        .gap(px(6.0))
+                                                                        .px(px(9.0))
+                                                                        .py(px(3.0))
+                                                                        .rounded(px(999.0))
+                                                                        .bg(t.pill_secondary)
+                                                                        .font_family(FONT_SANS)
+                                                                        .font_weight(
+                                                                            FontWeight::MEDIUM,
+                                                                        )
+                                                                        .text_size(px(11.5))
+                                                                        .line_height(px(15.0))
+                                                                        .flex_shrink_0()
+                                                                        .child(
+                                                                            div()
+                                                                                .size(px(6.0))
+                                                                                .rounded(px(999.0))
+                                                                                .bg(dot_col)
+                                                                                .flex_shrink_0(),
+                                                                        )
+                                                                        .child(
+                                                                            div()
+                                                                                .text_color(t.ink)
+                                                                                .child(
+                                                                                    st_part
+                                                                                        .to_string(),
+                                                                                ),
+                                                                        )
+                                                                        .child(
+                                                                            div()
+                                                                                .text_color(alpha(
+                                                                                    t.muted, 0.5,
+                                                                                ))
+                                                                                .child("|"),
+                                                                        )
+                                                                        .child(
+                                                                            div()
+                                                                                .text_color(t.muted)
+                                                                                .child(
+                                                                                    cnt_part
+                                                                                        .to_string(),
+                                                                                ),
+                                                                        )
+                                                                        .into_any_element()
+                                                                } else {
+                                                                    qubit_status_pill(
+                                                                        val.clone(),
+                                                                        status_color(&val, &t),
+                                                                        &t,
+                                                                    )
+                                                                    .into_any_element()
+                                                                }
                                                             } else {
                                                                 div()
                                                                     .w_full()

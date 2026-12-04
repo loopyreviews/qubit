@@ -277,11 +277,10 @@ impl ResourceKind {
         match self {
             Self::Pods => &[
                 ("Namespace", 130.0),
-                ("Containers", 92.0),
                 ("Restarts", 74.0),
                 ("Node", 156.0),
                 ("Usage", 162.0),
-                ("Status", 132.0),
+                ("Status", 156.0),
                 ("Age", 64.0),
             ],
             Self::Deployments => &[
