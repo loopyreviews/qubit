@@ -78,10 +78,6 @@ impl Sheet {
         self.primary = Some((label.into(), tone, enabled));
         self
     }
-    pub fn cancel(mut self, label: impl Into<SharedString>) -> Self {
-        self.cancel = label.into();
-        self
-    }
     pub fn width(mut self, w: f32) -> Self {
         self.width = w;
         self

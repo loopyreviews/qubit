@@ -23,6 +23,7 @@ pub mod sftp;
 pub mod sidebar;
 pub mod snippets;
 pub mod terminal;
+pub mod topbar;
 pub mod validate;
 pub mod widgets;
 
@@ -31,7 +32,7 @@ use account::Onboarding;
 use editor::{HostDraft, SaveState};
 use forwarding::ForwardRuntime;
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, Focusable, FontWeight, Render, ScrollHandle, Subscription,
+    AnyElement, App, Context, Entity, EventEmitter, Focusable, Render, Subscription,
     Task, Window, div, prelude::*,
 };
 use modal::Modal;
@@ -369,7 +370,6 @@ pub enum Dropdown {
     FontSize,
     Keepalive,
     AutoLock,
-    SnippetRun(ItemId),
     MemberMenu(qubit_model::UserId),
     TerminalSnippets,
 }
@@ -396,7 +396,6 @@ pub struct SshWorkspace {
     pub view_gen: usize,
     pub filter: String,
     pub reorg_gen: usize,
-    pub list_scroll: ScrollHandle,
     pub host_scroll: gpui::UniformListScrollHandle,
 
     // Account
@@ -539,7 +538,6 @@ impl SshWorkspace {
             view_gen: 0,
             filter: String::new(),
             reorg_gen: 0,
-            list_scroll: ScrollHandle::new(),
             host_scroll: gpui::UniformListScrollHandle::new(),
             onboarding: Onboarding::default(),
             recovery_kit: None,
@@ -1072,9 +1070,6 @@ impl SshWorkspace {
         }
     }
 
-    pub fn has_overlay(&self) -> bool {
-        self.modal.is_some() || self.dropdown.is_some() || self.context_menu.is_some()
-    }
 }
 
 impl Render for SshWorkspace {
@@ -1168,5 +1163,3 @@ pub fn save_mark(state: &SaveState, window: &Window, cx: &mut App, t: &QubitThem
     }
 }
 
-/// Label weight used for list row names.
-pub const NAME_WEIGHT: FontWeight = FontWeight::MEDIUM;

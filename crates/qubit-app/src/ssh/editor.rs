@@ -29,17 +29,6 @@ pub enum SaveState {
     Error(String),
 }
 
-const HOST_FIELDS: [F; 9] = [
-    F::HLabel,
-    F::HAddress,
-    F::HPort,
-    F::HUsername,
-    F::HPassword,
-    F::HEnv,
-    F::HKeepalive,
-    F::HTags,
-    F::HNotes,
-];
 
 impl SshWorkspace {
     pub fn open_editor(&mut self, id: Option<ItemId>, cx: &mut Context<Self>) {
