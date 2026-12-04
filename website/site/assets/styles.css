@@ -314,8 +314,10 @@ main {
 }
 
 .hero-side { display: grid; place-items: center; }
+/* The picture is the grid item, so it carries the width; the image fills it. */
+.hero-side picture { width: min(74%, 380px); }
 .hero-side .shot {
-  width: min(74%, 380px);
+  width: 100%;
   border-radius: 16px;
 }
 
