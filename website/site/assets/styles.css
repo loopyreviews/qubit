@@ -30,14 +30,14 @@
   --grey-ink: #181d16;
   --focus: #5269e0;
   --shot-ring: rgba(24, 29, 22, 0.12);
-  --shot-shadow: 0 1px 2px rgba(20, 16, 40, 0.08), 0 18px 50px -12px rgba(40, 20, 70, 0.32);
+  --shot-shadow: 0 1px 2px rgba(20, 16, 40, 0.08), 0 18px 50px -12px rgba(30, 45, 80, 0.28);
 
-  /* Pearl gradient: lavender, pink and peach, from the icon's orb and tile. */
-  --g1: #b8c0ff;
-  --g2: #f4a9da;
-  --g3: #ff9db4;
-  --g4: #ffbf8f;
-  --g-base: #e7c9f2;
+  /* Pastel gradient: sky, mint, lilac and butter on a pale blue base. */
+  --g1: #b6d6ff;
+  --g2: #bdeedb;
+  --g3: #d6c9ff;
+  --g4: #ffe6b0;
+  --g-base: #e2ebf8;
 
   --radius: 18px;
   --gap: 6px;
@@ -63,11 +63,11 @@
     --focus: #8f9fff;
     --shot-ring: rgba(255, 255, 255, 0.12);
     --shot-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 22px 60px -14px rgba(0, 0, 0, 0.7);
-    --g1: #6f67d9;
-    --g2: #c25aa6;
-    --g3: #d9577f;
-    --g4: #e48557;
-    --g-base: #5b3f86;
+    --g1: #4a6fa3;
+    --g2: #3f8a76;
+    --g3: #6a5aa6;
+    --g4: #a08453;
+    --g-base: #2b3550;
   }
 }
 

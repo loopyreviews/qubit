@@ -40,11 +40,11 @@ for name, (src, stem, box, width) in SHOTS.items():
         im.save(path, quality=84, method=6)
         print(f"{path.name}: {width}x{h}, {path.stat().st_size // 1024} KB")
 
-# Open Graph card (1200x630): the overview window on the pearl gradient.
+# Open Graph card (1200x630): the overview window on the pastel gradient.
 W, H = 1200, 630
-card = Image.new("RGB", (W, H), (231, 201, 242))
-for (cx, cy), colour, r in [((0.12, 0.08), (184, 192, 255), 0.6), ((0.9, 0.12), (244, 169, 218), 0.6),
-                            ((0.18, 1.0), (255, 157, 180), 0.7), ((1.0, 0.95), (255, 191, 143), 0.65)]:
+card = Image.new("RGB", (W, H), (226, 235, 248))
+for (cx, cy), colour, r in [((0.12, 0.08), (182, 214, 255), 0.6), ((0.9, 0.12), (189, 238, 219), 0.6),
+                            ((0.18, 1.0), (214, 201, 255), 0.7), ((1.0, 0.95), (255, 230, 176), 0.65)]:
     m = Image.new("L", (W, H), 0)
     R = int(r * W * 0.55)
     ImageDraw.Draw(m).ellipse((cx * W - R, cy * H - R, cx * W + R, cy * H + R), fill=255)
@@ -57,7 +57,7 @@ ImageDraw.Draw(mask).rounded_rectangle((0, 0, shot.width - 1, shot.height - 1), 
 shot.putalpha(mask)
 x, y = 150, 90
 shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-ImageDraw.Draw(shadow).rounded_rectangle((x, y + 20, x + sw, y + shot.height + 20), 14, fill=(60, 20, 80, 90))
+ImageDraw.Draw(shadow).rounded_rectangle((x, y + 20, x + sw, y + shot.height + 20), 14, fill=(30, 45, 80, 80))
 card = card.convert("RGBA")
 card.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(28)))
 card.alpha_composite(shot, (x, y))
