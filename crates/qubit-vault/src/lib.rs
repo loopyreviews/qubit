@@ -11,6 +11,10 @@
 //! uses `workspace::tokio_rt()`). Every state change bumps the `changes()` counter so the UI can
 //! re-render.
 
+pub mod proto;
+#[cfg(feature = "crypto")]
+pub mod crypto;
+
 use anyhow::{Result, anyhow, bail};
 use chrono::Utc;
 use qubit_model::*;
