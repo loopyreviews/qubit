@@ -597,12 +597,34 @@ fn render_usage_bars(u: qubit_kube::ResourceUsage, t: &QubitTheme) -> impl IntoE
             .child(label)
     };
 
+    let name_lbl = |text: &'static str| {
+        div()
+            .font_family(FONT_SANS)
+            .text_size(px(9.5))
+            .line_height(px(10.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(t.muted)
+            .child(text)
+    };
+
     div()
         .w_full()
         .flex()
         .items_center()
-        .gap(px(7.0))
-        // Left: 3 tightly stacked colored bars (pitch = 3.5 + 7.0 = 10.5px)
+        .gap(px(6.0))
+        // Left: Memory / Disk / CPU labels aligned 1:1 with each bar (pitch = 10.5px)
+        .child(
+            div()
+                .w(px(38.0))
+                .flex_shrink_0()
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(name_lbl("Memory"))
+                .child(name_lbl("Disk"))
+                .child(name_lbl("CPU")),
+        )
+        // Middle: 3 tightly stacked colored bars (pitch = 3.5 + 7.0 = 10.5px)
         .child(
             div()
                 .flex_1()
@@ -610,9 +632,9 @@ fn render_usage_bars(u: qubit_kube::ResourceUsage, t: &QubitTheme) -> impl IntoE
                 .flex()
                 .flex_col()
                 .gap(px(7.0))
-                .child(bar(u.cpu_pct, cpu_col))
+                .child(bar(u.mem_pct, mem_col))
                 .child(bar(u.disk_pct, disk_col))
-                .child(bar(u.mem_pct, mem_col)),
+                .child(bar(u.cpu_pct, cpu_col)),
         )
         // Right: 3 stacked percentages aligned 1:1 with each bar (pitch = 10.5px)
         .child(
@@ -622,8 +644,8 @@ fn render_usage_bars(u: qubit_kube::ResourceUsage, t: &QubitTheme) -> impl IntoE
                 .flex()
                 .flex_col()
                 .items_end()
-                .child(pct_lbl(u.cpu_pct, cpu_col))
+                .child(pct_lbl(u.mem_pct, mem_col))
                 .child(pct_lbl(u.disk_pct, disk_col))
-                .child(pct_lbl(u.mem_pct, mem_col)),
+                .child(pct_lbl(u.cpu_pct, cpu_col)),
         )
 }
