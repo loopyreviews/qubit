@@ -125,10 +125,12 @@ impl AssetSource for Assets {
     }
 }
 
-/// Embedded Suisse Intl fonts for GPUI's text system (monospace uses macOS system Menlo).
+/// Embedded Suisse Intl & Macintosh Skeletal Filled fonts for GPUI's text system
+/// (monospace uses macOS system Menlo).
 pub fn fonts() -> Vec<Cow<'static, [u8]>> {
     vec![
         Cow::Borrowed(include_bytes!("../assets/fonts/SuisseIntl-Regular.ttf").as_slice()),
         Cow::Borrowed(include_bytes!("../assets/fonts/SuisseIntl-Medium.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/MacintoshSkeletalFilled.otf").as_slice()),
     ]
 }

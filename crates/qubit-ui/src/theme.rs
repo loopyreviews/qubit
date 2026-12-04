@@ -27,6 +27,9 @@ pub const FONT_SANS: &str = "Suisse Intl";
 /// Menlo — native macOS monospace code/terminal typeface.
 pub const FONT_MONO: &str = "Menlo";
 
+/// Macintosh Skeletal Filled — cursive "hello" script wordmark typeface.
+pub const FONT_BRAND: &str = "Macintosh Skeletal Filled";
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Mode {
     Light,

@@ -8,7 +8,7 @@ use gpui::{
     radians,
 };
 use qubit_ui::{
-    FONT_SANS, Mode, QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button,
+    FONT_BRAND, FONT_SANS, Mode, QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button,
     qubit_kbd, qubit_orb, qubit_spinner, spx as px, tween, tween_from,
 };
 
@@ -75,11 +75,13 @@ impl Workspace {
                             .child(qubit_orb(22.0))
                             .child(
                                 div()
-                                    .font_family(FONT_SANS)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_size(px(15.5))
+                                    .font_family(FONT_BRAND)
+                                    .text_size(px(23.0))
+                                    .line_height(px(28.0))
+                                    .pt(px(1.0))
+                                    .pr(px(2.0))
                                     .text_color(t.ink)
-                                    .child("Qubit"),
+                                    .child("qubit"),
                             ),
                     )
                     // Cluster Context Switcher Pill
