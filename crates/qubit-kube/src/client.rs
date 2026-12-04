@@ -24,7 +24,7 @@ use kube::config::{KubeConfigOptions, Kubeconfig};
 use kube::discovery::ApiResource;
 use kube::{Api, Client, Config};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 
@@ -105,14 +105,16 @@ pub async fn fetch_cluster_progressive(
         }
     }
 
-    // ---- STAGE 1: Fast core cluster path (~200-350ms) ----
-    let (nodes_r, ns_r, pods_r, deploys_r, svcs_r, evts_r) = tokio::join!(
+    // ---- STAGE 1: Fast core cluster path + live metrics.k8s.io (~200-350ms) ----
+    let (nodes_r, ns_r, pods_r, deploys_r, svcs_r, evts_r, pod_metrics, node_metrics) = tokio::join!(
         list_all::<Node>(client.clone()),
         list_all::<Namespace>(client.clone()),
         list_all::<Pod>(client.clone()),
         list_all::<Deployment>(client.clone()),
         list_all::<Service>(client.clone()),
         list_all::<Event>(client.clone()),
+        fetch_pod_metrics(client.clone()),
+        fetch_node_metrics(client.clone()),
     );
 
     let mut warnings = Vec::new();
@@ -126,8 +128,20 @@ pub async fn fetch_cluster_progressive(
     let mut cpu_cores = 0.0;
     let mut mem_gib = 0.0;
     let mut nodes_ready = 0;
+    let mut node_caps: HashMap<String, (f64, f64, f64)> = HashMap::new();
     for n in &nodes_items {
+        let n_name = n.metadata.name.clone().unwrap_or_default();
         if let Some(st) = &n.status {
+            let alloc = st.allocatable.as_ref().or(st.capacity.as_ref());
+            if let Some(a) = alloc {
+                let nc = a.get("cpu").map(|q| parse_cpu_cores(&q.0)).unwrap_or(0.0);
+                let nd = a
+                    .get("ephemeral-storage")
+                    .map(|q| parse_memory_gib(&q.0))
+                    .unwrap_or(0.0);
+                let nm = a.get("memory").map(|q| parse_memory_gib(&q.0)).unwrap_or(0.0);
+                node_caps.insert(n_name, (nc, nd, nm));
+            }
             if let Some(cap) = &st.capacity {
                 if let Some(c) = cap.get("cpu") {
                     cpu_cores += parse_cpu_cores(&c.0);
@@ -147,9 +161,15 @@ pub async fn fetch_cluster_progressive(
         }
     }
 
-    let node_rows: Vec<ResourceRow> = nodes_items.iter().map(row_from_node).collect();
+    let node_rows: Vec<ResourceRow> = nodes_items
+        .iter()
+        .map(|n| row_from_node(n, &node_metrics))
+        .collect();
     let ns_rows: Vec<ResourceRow> = ns_items.iter().map(row_from_namespace).collect();
-    let pod_rows: Vec<ResourceRow> = pods_items.iter().map(row_from_pod).collect();
+    let pod_rows: Vec<ResourceRow> = pods_items
+        .iter()
+        .map(|p| row_from_pod(p, &pod_metrics, &node_caps))
+        .collect();
     let deploy_rows: Vec<ResourceRow> = deploys_items.iter().map(row_from_deployment).collect();
     let svc_rows: Vec<ResourceRow> = svcs_items.iter().map(row_from_service).collect();
     let mut evt_rows: Vec<ResourceRow> = evts_items.iter().map(row_from_event).collect();
@@ -678,6 +698,90 @@ pub async fn list_crd_instances(
     Ok(out)
 }
 
+/// Fetch live pod CPU, Disk (ephemeral-storage), and Memory usage from `metrics.k8s.io/v1beta1`.
+/// Returns an empty map gracefully when `metrics-server` is not installed in the cluster.
+async fn fetch_pod_metrics(client: Client) -> HashMap<(String, String), (f64, f64, f64)> {
+    let ar = ApiResource {
+        group: "metrics.k8s.io".into(),
+        version: "v1beta1".into(),
+        api_version: "metrics.k8s.io/v1beta1".into(),
+        kind: "PodMetrics".into(),
+        plural: "pods".into(),
+    };
+    let api: Api<DynamicObject> = Api::all_with(client, &ar);
+    let Ok(list) = api.list(&ListParams::default()).await else {
+        return HashMap::new();
+    };
+    let mut out = HashMap::new();
+    for item in list.items {
+        let ns = item.metadata.namespace.unwrap_or_else(|| "default".into());
+        let name = item.metadata.name.unwrap_or_default();
+        let mut cpu = 0.0;
+        let mut disk = 0.0;
+        let mut mem = 0.0;
+        if let Some(ctrs) = item.data.get("containers").and_then(|v| v.as_array()) {
+            for c in ctrs {
+                if let Some(u) = c.get("usage").and_then(|v| v.as_object()) {
+                    if let Some(s) = u.get("cpu").and_then(|v| v.as_str()) {
+                        cpu += parse_cpu_cores(s);
+                    }
+                    if let Some(s) = u
+                        .get("ephemeral-storage")
+                        .or_else(|| u.get("storage"))
+                        .and_then(|v| v.as_str())
+                    {
+                        disk += parse_memory_gib(s);
+                    }
+                    if let Some(s) = u.get("memory").and_then(|v| v.as_str()) {
+                        mem += parse_memory_gib(s);
+                    }
+                }
+            }
+        }
+        out.insert((ns, name), (cpu, disk, mem));
+    }
+    out
+}
+
+/// Fetch live node CPU, Disk, and Memory usage from `metrics.k8s.io/v1beta1`.
+async fn fetch_node_metrics(client: Client) -> HashMap<String, (f64, f64, f64)> {
+    let ar = ApiResource {
+        group: "metrics.k8s.io".into(),
+        version: "v1beta1".into(),
+        api_version: "metrics.k8s.io/v1beta1".into(),
+        kind: "NodeMetrics".into(),
+        plural: "nodes".into(),
+    };
+    let api: Api<DynamicObject> = Api::all_with(client, &ar);
+    let Ok(list) = api.list(&ListParams::default()).await else {
+        return HashMap::new();
+    };
+    let mut out = HashMap::new();
+    for item in list.items {
+        let name = item.metadata.name.unwrap_or_default();
+        if let Some(u) = item.data.get("usage").and_then(|v| v.as_object()) {
+            let cpu = u
+                .get("cpu")
+                .and_then(|v| v.as_str())
+                .map(parse_cpu_cores)
+                .unwrap_or(0.0);
+            let disk = u
+                .get("ephemeral-storage")
+                .or_else(|| u.get("storage"))
+                .and_then(|v| v.as_str())
+                .map(parse_memory_gib)
+                .unwrap_or(0.0);
+            let mem = u
+                .get("memory")
+                .and_then(|v| v.as_str())
+                .map(parse_memory_gib)
+                .unwrap_or(0.0);
+            out.insert(name, (cpu, disk, mem));
+        }
+    }
+    out
+}
+
 // ---------- Resource Row Converters ----------
 
 fn map_to_vec(m: &Option<BTreeMap<String, String>>) -> Vec<(String, String)> {
@@ -700,7 +804,10 @@ fn meta_age(m: &kube::api::ObjectMeta) -> (String, i64) {
     format_age(m.creation_timestamp.as_ref().map(|t| t.0))
 }
 
-fn row_from_node(n: &Node) -> ResourceRow {
+fn row_from_node(
+    n: &Node,
+    node_metrics: &HashMap<String, (f64, f64, f64)>,
+) -> ResourceRow {
     let name = n.metadata.name.clone().unwrap_or_default();
     let (age, ts) = meta_age(&n.metadata);
     let labels = map_to_vec(&n.metadata.labels);
@@ -726,11 +833,55 @@ fn row_from_node(n: &Node) -> ResourceRow {
         .and_then(|c| c.get("memory"))
         .map(|q| format!("{:.0} GiB", parse_memory_gib(&q.0)))
         .unwrap_or_else(|| "—".into());
-    let ip = st
-        .and_then(|s| s.addresses.as_ref())
-        .and_then(|a| a.iter().find(|x| x.type_ == "InternalIP"))
-        .map(|a| a.address.clone())
-        .unwrap_or_else(|| "—".into());
+    let cap_cpu = st
+        .and_then(|s| s.allocatable.as_ref().or(s.capacity.as_ref()))
+        .and_then(|c| c.get("cpu"))
+        .map(|q| parse_cpu_cores(&q.0))
+        .unwrap_or(0.0);
+    let cap_mem = st
+        .and_then(|s| s.allocatable.as_ref().or(s.capacity.as_ref()))
+        .and_then(|c| c.get("memory"))
+        .map(|q| parse_memory_gib(&q.0))
+        .unwrap_or(0.0);
+    let cap_disk = st
+        .and_then(|s| s.capacity.as_ref())
+        .and_then(|c| c.get("ephemeral-storage"))
+        .map(|q| parse_memory_gib(&q.0))
+        .unwrap_or(0.0);
+    let alloc_disk = st
+        .and_then(|s| s.allocatable.as_ref())
+        .and_then(|c| c.get("ephemeral-storage"))
+        .map(|q| parse_memory_gib(&q.0))
+        .unwrap_or(cap_disk);
+
+    let (u_cpu, u_disk, u_mem) = node_metrics.get(&name).copied().unwrap_or((0.0, 0.0, 0.0));
+    let cpu_pct = if cap_cpu > 0.0 {
+        ((u_cpu / cap_cpu) * 100.0).clamp(0.0, 100.0) as f32
+    } else {
+        0.0
+    };
+    let mem_pct = if cap_mem > 0.0 {
+        ((u_mem / cap_mem) * 100.0).clamp(0.0, 100.0) as f32
+    } else {
+        0.0
+    };
+    let disk_pct = if cap_disk > 0.0 {
+        let used = if u_disk > 0.0 {
+            u_disk
+        } else {
+            (cap_disk - alloc_disk).max(0.0)
+        };
+        ((used / cap_disk) * 100.0).clamp(0.0, 100.0) as f32
+    } else {
+        0.0
+    };
+    let usage = ResourceUsage {
+        cpu_pct,
+        disk_pct,
+        mem_pct,
+    };
+    let usage_text = format!("{:.0}% / {:.0}% / {:.0}%", cpu_pct, disk_pct, mem_pct);
+
     let conditions: Vec<ConditionSummary> = st
         .and_then(|s| s.conditions.as_ref())
         .map(|cs| {
@@ -758,7 +909,8 @@ fn row_from_node(n: &Node) -> ResourceRow {
         subtitle: ver.clone(),
         age: age.clone(),
         created_ts: ts,
-        cells: vec![roles.join(","), ver, cpu, mem, ip, status, age],
+        cells: vec![roles.join(","), ver, cpu, mem, usage_text, status, age],
+        usage: Some(usage),
         labels,
         annotations: map_to_vec(&n.metadata.annotations),
         containers: vec![],
@@ -800,6 +952,7 @@ fn row_from_namespace(n: &Namespace) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![status, if label_preview.is_empty() { "—".into() } else { label_preview }, age],
+        usage: None,
         labels,
         annotations: map_to_vec(&n.metadata.annotations),
         containers: vec![],
@@ -815,7 +968,11 @@ fn row_from_namespace(n: &Namespace) -> ResourceRow {
     }
 }
 
-fn row_from_pod(p: &Pod) -> ResourceRow {
+fn row_from_pod(
+    p: &Pod,
+    pod_metrics: &HashMap<(String, String), (f64, f64, f64)>,
+    node_caps: &HashMap<String, (f64, f64, f64)>,
+) -> ResourceRow {
     let name = p.metadata.name.clone().unwrap_or_default();
     let ns = p.metadata.namespace.clone().unwrap_or_else(|| "default".into());
     let (age, ts) = meta_age(&p.metadata);
@@ -858,9 +1015,13 @@ fn row_from_pod(p: &Pod) -> ResourceRow {
     let node = spec
         .and_then(|s| s.node_name.clone())
         .unwrap_or_else(|| "—".into());
-    let ip = st
-        .and_then(|s| s.pod_ip.clone())
-        .unwrap_or_else(|| "—".into());
+
+    let mut req_cpu = 0.0;
+    let mut lim_cpu = 0.0;
+    let mut req_disk = 0.0;
+    let mut lim_disk = 0.0;
+    let mut req_mem = 0.0;
+    let mut lim_mem = 0.0;
 
     let mut containers = Vec::new();
     if let Some(spec) = spec {
@@ -880,6 +1041,28 @@ fn row_from_pod(p: &Pod) -> ResourceRow {
             };
             let req = c.resources.as_ref().and_then(|r| r.requests.as_ref());
             let lim = c.resources.as_ref().and_then(|r| r.limits.as_ref());
+            if let Some(m) = req {
+                if let Some(q) = m.get("cpu") {
+                    req_cpu += parse_cpu_cores(&q.0);
+                }
+                if let Some(q) = m.get("ephemeral-storage") {
+                    req_disk += parse_memory_gib(&q.0);
+                }
+                if let Some(q) = m.get("memory") {
+                    req_mem += parse_memory_gib(&q.0);
+                }
+            }
+            if let Some(m) = lim {
+                if let Some(q) = m.get("cpu") {
+                    lim_cpu += parse_cpu_cores(&q.0);
+                }
+                if let Some(q) = m.get("ephemeral-storage") {
+                    lim_disk += parse_memory_gib(&q.0);
+                }
+                if let Some(q) = m.get("memory") {
+                    lim_mem += parse_memory_gib(&q.0);
+                }
+            }
             containers.push(ContainerSummary {
                 name: c.name.clone(),
                 image: c.image.clone().unwrap_or_default(),
@@ -902,7 +1085,67 @@ fn row_from_pod(p: &Pod) -> ResourceRow {
                     .unwrap_or_default(),
             });
         }
+        if let Some(vols) = &spec.volumes {
+            for v in vols {
+                if let Some(ed) = &v.empty_dir {
+                    if let Some(sz) = &ed.size_limit {
+                        let g = parse_memory_gib(&sz.0);
+                        if lim_disk <= 0.0 {
+                            lim_disk += g;
+                        }
+                    }
+                }
+            }
+        }
     }
+
+    let is_terminated = matches!(
+        status.as_str(),
+        "Completed" | "Succeeded" | "Error" | "Failed" | "Evicted" | "OOMKilled"
+    );
+    let live = pod_metrics.get(&(ns.clone(), name.clone())).copied();
+    let (node_cpu, node_disk, node_mem) = node_caps.get(&node).copied().unwrap_or((0.0, 0.0, 0.0));
+
+    let (cpu_pct, disk_pct, mem_pct) = if is_terminated && live.is_none() {
+        (0.0f32, 0.0f32, 0.0f32)
+    } else {
+        let (l_cpu, l_disk, l_mem) = live.unwrap_or((0.0, 0.0, 0.0));
+        let num_cpu = if live.is_some() { l_cpu } else { req_cpu };
+        let den_cpu = if lim_cpu > 0.0 {
+            lim_cpu
+        } else if node_cpu > 0.0 {
+            node_cpu
+        } else {
+            req_cpu.max(1.0)
+        };
+        let num_disk = if l_disk > 0.0 { l_disk } else { req_disk };
+        let den_disk = if lim_disk > 0.0 {
+            lim_disk
+        } else if node_disk > 0.0 {
+            node_disk
+        } else {
+            10.0
+        };
+        let num_mem = if live.is_some() { l_mem } else { req_mem };
+        let den_mem = if lim_mem > 0.0 {
+            lim_mem
+        } else if node_mem > 0.0 {
+            node_mem
+        } else {
+            req_mem.max(1.0)
+        };
+        (
+            ((num_cpu / den_cpu) * 100.0).clamp(0.0, 100.0) as f32,
+            ((num_disk / den_disk) * 100.0).clamp(0.0, 100.0) as f32,
+            ((num_mem / den_mem) * 100.0).clamp(0.0, 100.0) as f32,
+        )
+    };
+    let usage = ResourceUsage {
+        cpu_pct,
+        disk_pct,
+        mem_pct,
+    };
+    let usage_text = format!("{:.0}% / {:.0}% / {:.0}%", cpu_pct, disk_pct, mem_pct);
 
     let conditions: Vec<ConditionSummary> = st
         .and_then(|s| s.conditions.as_ref())
@@ -935,7 +1178,8 @@ fn row_from_pod(p: &Pod) -> ResourceRow {
         subtitle: image,
         age: age.clone(),
         created_ts: ts,
-        cells: vec![ns, format!("{ready_c}/{total_c}"), restarts.to_string(), node, ip, status, age],
+        cells: vec![ns, format!("{ready_c}/{total_c}"), restarts.to_string(), node, usage_text, status, age],
+        usage: Some(usage),
         labels: map_to_vec(&p.metadata.labels),
         annotations: map_to_vec(&p.metadata.annotations),
         containers,
@@ -1020,6 +1264,7 @@ fn row_from_deployment(d: &Deployment) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, format!("{ready}/{desired}"), updated.to_string(), avail.to_string(), strategy, status, age],
+        usage: None,
         labels: map_to_vec(&d.metadata.labels),
         annotations: map_to_vec(&d.metadata.annotations),
         containers,
@@ -1055,6 +1300,7 @@ fn row_from_daemonset(d: &DaemonSet) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, desired.to_string(), current.to_string(), ready.to_string(), status, age],
+        usage: None,
         labels: map_to_vec(&d.metadata.labels),
         annotations: map_to_vec(&d.metadata.annotations),
         containers: vec![],
@@ -1093,6 +1339,7 @@ fn row_from_statefulset(s: &StatefulSet) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, format!("{ready}/{desired}"), svc, status, age],
+        usage: None,
         labels: map_to_vec(&s.metadata.labels),
         annotations: map_to_vec(&s.metadata.annotations),
         containers: vec![],
@@ -1134,6 +1381,7 @@ fn row_from_replicaset(r: &ReplicaSet) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, desired.to_string(), current.to_string(), ready.to_string(), status, age],
+        usage: None,
         labels: map_to_vec(&r.metadata.labels),
         annotations: map_to_vec(&r.metadata.annotations),
         containers: vec![],
@@ -1182,6 +1430,7 @@ fn row_from_job(j: &Job) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, format!("{succeeded}/{desired}"), dur, status, age],
+        usage: None,
         labels: map_to_vec(&j.metadata.labels),
         annotations: map_to_vec(&j.metadata.annotations),
         containers: vec![],
@@ -1217,6 +1466,7 @@ fn row_from_cronjob(c: &CronJob) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, sched, active.to_string(), last_run, status, age],
+        usage: None,
         labels: map_to_vec(&c.metadata.labels),
         annotations: map_to_vec(&c.metadata.annotations),
         containers: vec![],
@@ -1268,6 +1518,7 @@ fn row_from_service(s: &Service) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, ty, cip, eip, ports, age],
+        usage: None,
         labels: map_to_vec(&s.metadata.labels),
         annotations: map_to_vec(&s.metadata.annotations),
         containers: vec![],
@@ -1323,6 +1574,7 @@ fn row_from_ingress(i: &Ingress) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, class, hosts, addr, age],
+        usage: None,
         labels: map_to_vec(&i.metadata.labels),
         annotations: map_to_vec(&i.metadata.annotations),
         containers: vec![],
@@ -1365,6 +1617,7 @@ fn row_from_endpoints(e: &Endpoints) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, addr_str, status, age],
+        usage: None,
         labels: map_to_vec(&e.metadata.labels),
         annotations: map_to_vec(&e.metadata.annotations),
         containers: vec![],
@@ -1408,6 +1661,7 @@ fn row_from_netpol(np: &NetworkPolicy) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, sel, types, age],
+        usage: None,
         labels: map_to_vec(&np.metadata.labels),
         annotations: map_to_vec(&np.metadata.annotations),
         containers: vec![],
@@ -1440,6 +1694,7 @@ fn row_from_configmap(c: &ConfigMap) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, format!("{count} keys"), age],
+        usage: None,
         labels: map_to_vec(&c.metadata.labels),
         annotations: map_to_vec(&c.metadata.annotations),
         containers: vec![],
@@ -1485,6 +1740,7 @@ fn row_from_secret(s: &Secret) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, ty, count.to_string(), age],
+        usage: None,
         labels: map_to_vec(&s.metadata.labels),
         annotations: map_to_vec(&s.metadata.annotations),
         containers: vec![],
@@ -1524,6 +1780,7 @@ fn row_from_hpa(h: &HorizontalPodAutoscaler) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, target, format!("{min_r} / {max_r}"), cur.to_string(), status, age],
+        usage: None,
         labels: map_to_vec(&h.metadata.labels),
         annotations: map_to_vec(&h.metadata.annotations),
         containers: vec![],
@@ -1564,6 +1821,7 @@ fn row_from_pvc(p: &PersistentVolumeClaim) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, vol, cap, sc, status, age],
+        usage: None,
         labels: map_to_vec(&p.metadata.labels),
         annotations: map_to_vec(&p.metadata.annotations),
         containers: vec![],
@@ -1618,6 +1876,7 @@ fn row_from_pv(p: &PersistentVolume) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![cap, access, reclaim, claim, status, age],
+        usage: None,
         labels: map_to_vec(&p.metadata.labels),
         annotations: map_to_vec(&p.metadata.annotations),
         containers: vec![],
@@ -1650,6 +1909,7 @@ fn row_from_storageclass(sc: &StorageClass) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![prov, reclaim, binding, age],
+        usage: None,
         labels: map_to_vec(&sc.metadata.labels),
         annotations: map_to_vec(&sc.metadata.annotations),
         containers: vec![],
@@ -1681,6 +1941,7 @@ fn row_from_sa(sa: &ServiceAccount) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, secrets.to_string(), age],
+        usage: None,
         labels: map_to_vec(&sa.metadata.labels),
         annotations: map_to_vec(&sa.metadata.annotations),
         containers: vec![],
@@ -1711,6 +1972,7 @@ fn row_from_role(r: &Role) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, format!("{rules} rules"), age],
+        usage: None,
         labels: map_to_vec(&r.metadata.labels),
         annotations: map_to_vec(&r.metadata.annotations),
         containers: vec![],
@@ -1740,6 +2002,7 @@ fn row_from_clusterrole(r: &ClusterRole) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec!["cluster".into(), format!("{rules} rules"), age],
+        usage: None,
         labels: map_to_vec(&r.metadata.labels),
         annotations: map_to_vec(&r.metadata.annotations),
         containers: vec![],
@@ -1771,6 +2034,7 @@ fn row_from_rolebinding(r: &RoleBinding) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, role_ref, subs.to_string(), age],
+        usage: None,
         labels: map_to_vec(&r.metadata.labels),
         annotations: map_to_vec(&r.metadata.annotations),
         containers: vec![],
@@ -1801,6 +2065,7 @@ fn row_from_clusterrolebinding(r: &ClusterRoleBinding) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec!["cluster".into(), role_ref, subs.to_string(), age],
+        usage: None,
         labels: map_to_vec(&r.metadata.labels),
         annotations: map_to_vec(&r.metadata.annotations),
         containers: vec![],
@@ -1844,6 +2109,7 @@ fn row_from_event(e: &Event) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![ns, reason, obj, count.to_string(), ty, age],
+        usage: None,
         labels: map_to_vec(&e.metadata.labels),
         annotations: map_to_vec(&e.metadata.annotations),
         containers: vec![],
@@ -1886,6 +2152,7 @@ fn row_from_crd(c: &CustomResourceDefinition) -> ResourceRow {
         age: age.clone(),
         created_ts: ts,
         cells: vec![group.clone(), kind.clone(), scope, ver.clone(), age],
+        usage: None,
         labels: map_to_vec(&c.metadata.labels),
         annotations: map_to_vec(&c.metadata.annotations),
         containers: vec![],

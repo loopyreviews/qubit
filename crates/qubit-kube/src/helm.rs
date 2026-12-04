@@ -138,6 +138,7 @@ pub fn extract_helm_releases(secrets: &[Secret]) -> Vec<ResourceRow> {
                 age: age.clone(),
                 created_ts: ts,
                 cells: vec![ns, chart_label, app_ver, rev.to_string(), status, age],
+                usage: None,
                 labels: sec
                     .metadata
                     .labels

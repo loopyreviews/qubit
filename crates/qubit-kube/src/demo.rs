@@ -40,6 +40,7 @@ pub fn demo_snapshot() -> ClusterSnapshot {
             age: format!("{}d", 42 - i * 3),
             created_ts: now - (42 - i as i64 * 3) * 86400,
             cells: vec!["Active".into(), format!("env={n}, managed-by=terraform"), format!("{}d", 42 - i * 3)],
+            usage: None,
             labels: vec![("kubernetes.io/metadata.name".into(), (*n).into()), ("managed-by".into(), "terraform".into())],
             annotations: vec![],
             containers: vec![],
@@ -116,6 +117,7 @@ pub fn demo_snapshot() -> ClusterSnapshot {
             age: "28d".into(),
             created_ts: now - 28 * 86400,
             cells: vec!["production".into(), "nginx".into(), "api.qubit.dev, console.qubit.dev".into(), "a8f4c1.elb.amazonaws.com".into(), "28d".into()],
+            usage: None,
             labels: vec![("app".into(), "api-gateway".into())],
             annotations: vec![("cert-manager.io/cluster-issuer".into(), "letsencrypt-prod".into())],
             containers: vec![],
@@ -148,6 +150,7 @@ pub fn demo_snapshot() -> ClusterSnapshot {
             age: "18d".into(),
             created_ts: now - 18 * 86400,
             cells: vec!["production".into(), "4 keys".into(), "18d".into()],
+            usage: None,
             labels: vec![("app".into(), "api-gateway".into())],
             annotations: vec![],
             containers: vec![],
@@ -184,6 +187,7 @@ pub fn demo_snapshot() -> ClusterSnapshot {
             age: "21d".into(),
             created_ts: now - 21 * 86400,
             cells: vec!["data-platform".into(), "Opaque".into(), "3".into(), "21d".into()],
+            usage: None,
             labels: vec![("app".into(), "postgres".into())],
             annotations: vec![],
             containers: vec![],
@@ -302,7 +306,14 @@ pub fn demo_logs_for_pod(pod: &str) -> Vec<String> {
     ]
 }
 
-fn make_node(name: &str, roles: &str, ver: &str, cpu: &str, mem: &str, ip: &str, status: &str, age: &str, ts: i64) -> ResourceRow {
+fn make_node(name: &str, roles: &str, ver: &str, cpu: &str, mem: &str, _ip: &str, status: &str, age: &str, ts: i64) -> ResourceRow {
+    let seed = name.bytes().fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
+    let usage = ResourceUsage {
+        cpu_pct: (24 + (seed % 52)) as f32,
+        disk_pct: (31 + ((seed / 7) % 44)) as f32,
+        mem_pct: (38 + ((seed / 13) % 48)) as f32,
+    };
+    let usage_text = format!("{:.0}% / {:.0}% / {:.0}%", usage.cpu_pct, usage.disk_pct, usage.mem_pct);
     ResourceRow {
         uid: format!("node-{name}"),
         kind: ResourceKind::Nodes,
@@ -312,7 +323,8 @@ fn make_node(name: &str, roles: &str, ver: &str, cpu: &str, mem: &str, ip: &str,
         subtitle: ver.into(),
         age: age.into(),
         created_ts: ts,
-        cells: vec![roles.into(), ver.into(), format!("{cpu} vCPU"), mem.into(), ip.into(), status.into(), age.into()],
+        cells: vec![roles.into(), ver.into(), format!("{cpu} vCPU"), mem.into(), usage_text, status.into(), age.into()],
+        usage: Some(usage),
         labels: vec![
             ("kubernetes.io/arch".into(), "arm64".into()),
             ("kubernetes.io/os".into(), "linux".into()),
@@ -346,6 +358,17 @@ fn make_node(name: &str, roles: &str, ver: &str, cpu: &str, mem: &str, ip: &str,
 
 fn make_pod(name: &str, ns: &str, ready: &str, restarts: i32, node: &str, ip: &str, status: &str, age: &str, image: &str, ts: i64) -> ResourceRow {
     let is_ready = ready.starts_with('1') || ready.starts_with('2');
+    let seed = name.bytes().fold(0usize, |acc, b| acc.wrapping_mul(37).wrapping_add(b as usize));
+    let usage = if status == "Running" {
+        ResourceUsage {
+            cpu_pct: (8 + (seed % 64)) as f32,
+            disk_pct: (5 + ((seed / 5) % 48)) as f32,
+            mem_pct: (18 + ((seed / 11) % 62)) as f32,
+        }
+    } else {
+        ResourceUsage::default()
+    };
+    let usage_text = format!("{:.0}% / {:.0}% / {:.0}%", usage.cpu_pct, usage.disk_pct, usage.mem_pct);
     ResourceRow {
         uid: format!("pod-{ns}-{name}"),
         kind: ResourceKind::Pods,
@@ -355,7 +378,8 @@ fn make_pod(name: &str, ns: &str, ready: &str, restarts: i32, node: &str, ip: &s
         subtitle: image.into(),
         age: age.into(),
         created_ts: ts,
-        cells: vec![ns.into(), ready.into(), restarts.to_string(), node.into(), ip.into(), status.into(), age.into()],
+        cells: vec![ns.into(), ready.into(), restarts.to_string(), node.into(), usage_text, status.into(), age.into()],
+        usage: Some(usage),
         labels: vec![
             ("app.kubernetes.io/name".into(), name.split('-').next().unwrap_or(name).into()),
             ("app.kubernetes.io/part-of".into(), "qubit".into()),
@@ -427,6 +451,7 @@ fn make_deploy(name: &str, ns: &str, desired: i32, ready: i32, strategy: &str, a
         age: age.into(),
         created_ts: ts,
         cells: vec![ns.into(), format!("{ready}/{desired}"), desired.to_string(), ready.to_string(), strategy.into(), status.into(), age.into()],
+        usage: None,
         labels: vec![("app".into(), name.into())],
         annotations: vec![("deployment.kubernetes.io/revision".into(), "14".into())],
         containers: vec![ContainerSummary { name: name.into(), image: image.into(), ready: ready == desired, restarts: 0, state: status.into(), ..Default::default() }],
@@ -460,6 +485,7 @@ fn make_sts(name: &str, ns: &str, desired: i32, ready: i32, svc: &str, age: &str
         age: age.into(),
         created_ts: ts,
         cells: vec![ns.into(), format!("{ready}/{desired}"), svc.into(), status.into(), age.into()],
+        usage: None,
         labels: vec![("app".into(), name.into())],
         annotations: vec![],
         containers: vec![],
@@ -491,6 +517,7 @@ fn make_service(name: &str, ns: &str, ty: &str, cip: &str, eip: &str, ports: &st
         age: age.into(),
         created_ts: ts,
         cells: vec![ns.into(), ty.into(), cip.into(), eip.into(), ports.into(), age.into()],
+        usage: None,
         labels: vec![("app".into(), name.into())],
         annotations: vec![],
         containers: vec![],
@@ -522,6 +549,7 @@ fn make_helm(name: &str, ns: &str, chart: &str, app_ver: &str, rev: &str, status
         age: age.into(),
         created_ts: ts,
         cells: vec![ns.into(), chart.into(), app_ver.into(), rev.into(), status.into(), age.into()],
+        usage: None,
         labels: vec![("owner".into(), "helm".into())],
         annotations: vec![],
         containers: vec![],
@@ -554,6 +582,7 @@ fn make_crd(name: &str, group: &str, kind: &str, plural: &str, ver: &str, namesp
         age: age.into(),
         created_ts: ts,
         cells: vec![group.into(), kind.into(), if namespaced { "Namespaced" } else { "Cluster" }.into(), ver.into(), age.into()],
+        usage: None,
         labels: vec![],
         annotations: vec![],
         containers: vec![],
@@ -585,6 +614,7 @@ fn make_event(ns: &str, reason: &str, obj: &str, count: i32, ty: &str, age: &str
         age: age.into(),
         created_ts: ts,
         cells: vec![ns.into(), reason.into(), obj.into(), count.to_string(), ty.into(), age.into()],
+        usage: None,
         labels: vec![],
         annotations: vec![],
         containers: vec![],

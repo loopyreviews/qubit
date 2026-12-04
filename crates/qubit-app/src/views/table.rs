@@ -403,103 +403,134 @@ impl Workspace {
                                     let uid = row.uid.clone();
                                     let ent = view_entity.clone();
 
+                                    let row_usage = row.usage;
+
                                     div()
-                                        .id(("tbl-row", ix))
                                         .w_full()
-                                        .flex()
-                                        .items_center()
                                         .h(px(40.0))
-                                        .px(px(22.0))
-                                        .gap(px(10.0))
-                                        .border_b_1()
-                                        .border_color(alpha(t.rule, 0.55))
-                                        .bg(if is_selected {
-                                            alpha(t.violet, if t.is_dark() { 0.14 } else { 0.08 })
-                                        } else {
-                                            gpui::transparent_black()
-                                        })
-                                        .cursor_pointer()
-                                        .hover(|s| {
-                                            s.bg(if is_selected {
-                                                alpha(t.violet, 0.16)
-                                            } else {
-                                                t.hover
-                                            })
-                                        })
-                                        .on_click(move |_, window, cx| {
-                                            ent.update(cx, |this, cx| {
-                                                this.select_resource_by_uid(&uid, window, cx);
-                                            });
-                                        })
-                                        // Name cell (strict min_w_0 + flex_1 so columns align to the exact pixel!)
+                                        .px(px(8.0))
+                                        .py(px(1.5))
                                         .child(
                                             div()
-                                                .flex_1()
-                                                .min_w_0()
+                                                .id(("tbl-row", ix))
+                                                .w_full()
+                                                .h_full()
                                                 .flex()
                                                 .items_center()
-                                                .gap(px(8.0))
-                                                .overflow_hidden()
-                                                .child(
-                                                    div()
-                                                        .size(px(6.5))
-                                                        .rounded(px(999.0))
-                                                        .bg(status_color(&row.status, &t))
-                                                        .flex_shrink_0(),
-                                                )
+                                                .px(px(14.0))
+                                                .gap(px(10.0))
+                                                .rounded(px(9.0))
+                                                .bg(if is_selected {
+                                                    alpha(
+                                                        t.violet,
+                                                        if t.is_dark() { 0.14 } else { 0.08 },
+                                                    )
+                                                } else {
+                                                    gpui::transparent_black()
+                                                })
+                                                .cursor_pointer()
+                                                .hover(|s| {
+                                                    s.bg(if is_selected {
+                                                        alpha(t.violet, 0.16)
+                                                    } else {
+                                                        t.hover
+                                                    })
+                                                })
+                                                .on_click(move |_, window, cx| {
+                                                    ent.update(cx, |this, cx| {
+                                                        this.select_resource_by_uid(
+                                                            &uid, window, cx,
+                                                        );
+                                                    });
+                                                })
+                                                // Name cell (strict min_w_0 + flex_1 so columns align to the exact pixel!)
                                                 .child(
                                                     div()
                                                         .flex_1()
                                                         .min_w_0()
-                                                        .font_family(FONT_SANS)
-                                                        .font_weight(if is_selected {
-                                                            FontWeight::MEDIUM
-                                                        } else {
-                                                            FontWeight::NORMAL
-                                                        })
-                                                        .text_size(px(13.0))
-                                                        .text_color(t.ink)
-                                                        .truncate()
-                                                        .child(SharedString::from(row.name.clone())),
-                                                ),
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap(px(8.0))
+                                                        .overflow_hidden()
+                                                        .child(
+                                                            div()
+                                                                .size(px(6.5))
+                                                                .rounded(px(999.0))
+                                                                .bg(status_color(&row.status, &t))
+                                                                .flex_shrink_0(),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .flex_1()
+                                                                .min_w_0()
+                                                                .font_family(FONT_SANS)
+                                                                .font_weight(if is_selected {
+                                                                    FontWeight::MEDIUM
+                                                                } else {
+                                                                    FontWeight::NORMAL
+                                                                })
+                                                                .text_size(px(13.0))
+                                                                .text_color(t.ink)
+                                                                .truncate()
+                                                                .child(SharedString::from(
+                                                                    row.name.clone(),
+                                                                )),
+                                                        ),
+                                                )
+                                                // Dynamic columns for this ResourceKind
+                                                .children(cols_for_list.iter().map(
+                                                    |(ci, col_name, width)| {
+                                                        let val = row
+                                                            .cells
+                                                            .get(*ci)
+                                                            .cloned()
+                                                            .unwrap_or_else(|| "—".into());
+                                                        let is_status_col = *col_name == "Status"
+                                                            || *col_name == "Type";
+                                                        let is_usage_col = *col_name == "Usage";
+                                                        div()
+                                                            .w(px(*width))
+                                                            .flex_shrink_0()
+                                                            .overflow_hidden()
+                                                            .flex()
+                                                            .items_center()
+                                                            .child(if is_usage_col {
+                                                                let u =
+                                                                    row_usage.unwrap_or_default();
+                                                                render_usage_bars(u, &t)
+                                                                    .into_any_element()
+                                                            } else if is_status_col
+                                                                && !val.is_empty()
+                                                                && val != "—"
+                                                            {
+                                                                qubit_status_pill(
+                                                                    val.clone(),
+                                                                    status_color(&val, &t),
+                                                                    &t,
+                                                                )
+                                                                .into_any_element()
+                                                            } else {
+                                                                div()
+                                                                    .w_full()
+                                                                    .font_family(FONT_SANS)
+                                                                    .text_size(px(12.5))
+                                                                    .text_color(
+                                                                        if *ci == 0
+                                                                            && *col_name
+                                                                                == "Namespace"
+                                                                        {
+                                                                            t.ink_soft
+                                                                        } else {
+                                                                            t.muted
+                                                                        },
+                                                                    )
+                                                                    .truncate()
+                                                                    .child(val)
+                                                                    .into_any_element()
+                                                            })
+                                                    },
+                                                )),
                                         )
-                                        // Dynamic columns for this ResourceKind
-                                        .children(cols_for_list.iter().map(|(ci, col_name, width)| {
-                                            let val = row
-                                                .cells
-                                                .get(*ci)
-                                                .cloned()
-                                                .unwrap_or_else(|| "—".into());
-                                            let is_status_col =
-                                                *col_name == "Status" || *col_name == "Type";
-                                            div()
-                                                .w(px(*width))
-                                                .flex_shrink_0()
-                                                .overflow_hidden()
-                                                .flex()
-                                                .items_center()
-                                                .child(if is_status_col && !val.is_empty() && val != "—" {
-                                                    qubit_status_pill(
-                                                        val.clone(),
-                                                        status_color(&val, &t),
-                                                        &t,
-                                                    )
-                                                    .into_any_element()
-                                                } else {
-                                                    div()
-                                                        .w_full()
-                                                        .font_family(FONT_SANS)
-                                                        .text_size(px(12.5))
-                                                        .text_color(if *ci == 0 && *col_name == "Namespace" {
-                                                            t.ink_soft
-                                                        } else {
-                                                            t.muted
-                                                        })
-                                                        .truncate()
-                                                        .child(val)
-                                                        .into_any_element()
-                                                })
-                                        }))
                                 })
                                 .collect()
                         })
@@ -509,4 +540,81 @@ impl Workspace {
                     }),
             )
     }
+}
+
+/// Three tightly packed stacked colored micro-bars (CPU, Disk, Memory) with aligned percentages.
+fn render_usage_bars(u: qubit_kube::ResourceUsage, t: &QubitTheme) -> impl IntoElement {
+    let cpu_col = if u.cpu_pct >= 88.0 { t.err } else { t.blue };
+    let disk_col = if u.disk_pct >= 88.0 { t.err } else { t.amber };
+    let mem_col = if u.mem_pct >= 88.0 { t.err } else { t.violet };
+
+    let bar = |pct: f32, col: gpui::Hsla| {
+        let ratio = if pct <= 0.05 {
+            0.0
+        } else {
+            (pct / 100.0).clamp(0.06, 1.0)
+        };
+        div()
+            .w_full()
+            .h(px(3.5))
+            .rounded(px(999.0))
+            .bg(t.pill_secondary)
+            .overflow_hidden()
+            .when(ratio > 0.0, |d| {
+                d.child(
+                    div()
+                        .h_full()
+                        .w(gpui::relative(ratio))
+                        .rounded(px(999.0))
+                        .bg(col),
+                )
+            })
+    };
+
+    let pct_lbl = |pct: f32, col: gpui::Hsla| {
+        let txt_col = if pct <= 0.05 {
+            alpha(t.muted, 0.55)
+        } else if pct >= 88.0 {
+            col
+        } else {
+            t.muted
+        };
+        div()
+            .font_family(FONT_SANS)
+            .text_size(px(9.5))
+            .line_height(px(10.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(txt_col)
+            .child(format!("{:.0}%", pct))
+    };
+
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(7.0))
+        // Left: 3 tightly stacked colored bars (pitch = 3.5 + 7.0 = 10.5px)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(7.0))
+                .child(bar(u.cpu_pct, cpu_col))
+                .child(bar(u.disk_pct, disk_col))
+                .child(bar(u.mem_pct, mem_col)),
+        )
+        // Right: 3 stacked percentages aligned 1:1 with each bar (pitch = 10.5px)
+        .child(
+            div()
+                .w(px(28.0))
+                .flex_shrink_0()
+                .flex()
+                .flex_col()
+                .items_end()
+                .child(pct_lbl(u.cpu_pct, cpu_col))
+                .child(pct_lbl(u.disk_pct, disk_col))
+                .child(pct_lbl(u.mem_pct, mem_col)),
+        )
 }

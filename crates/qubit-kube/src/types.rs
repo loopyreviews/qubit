@@ -280,7 +280,7 @@ impl ResourceKind {
                 ("Containers", 92.0),
                 ("Restarts", 74.0),
                 ("Node", 180.0),
-                ("IP", 112.0),
+                ("Usage", 116.0),
                 ("Status", 132.0),
                 ("Age", 64.0),
             ],
@@ -336,7 +336,7 @@ impl ResourceKind {
                 ("Version", 150.0),
                 ("CPU", 80.0),
                 ("Memory", 96.0),
-                ("Internal IP", 124.0),
+                ("Usage", 116.0),
                 ("Status", 110.0),
                 ("Age", 64.0),
             ],
@@ -492,6 +492,16 @@ pub struct CrdMeta {
     pub namespaced: bool,
 }
 
+#[derive(Copy, Clone, Debug, Default)]
+pub struct ResourceUsage {
+    /// CPU utilization percentage (`0.0..=100.0`).
+    pub cpu_pct: f32,
+    /// Disk / ephemeral-storage utilization percentage (`0.0..=100.0`).
+    pub disk_pct: f32,
+    /// Memory utilization percentage (`0.0..=100.0`).
+    pub mem_pct: f32,
+}
+
 #[derive(Clone, Debug)]
 pub struct ResourceRow {
     pub uid: String,
@@ -503,6 +513,7 @@ pub struct ResourceRow {
     pub age: String,
     pub created_ts: i64,
     pub cells: Vec<String>,
+    pub usage: Option<ResourceUsage>,
     pub labels: Vec<(String, String)>,
     pub annotations: Vec<(String, String)>,
     pub containers: Vec<ContainerSummary>,
@@ -659,11 +670,13 @@ pub fn format_age(ts: Option<DateTime<Utc>>) -> (String, i64) {
     (label, t.timestamp())
 }
 
-/// Parse Kubernetes CPU quantity strings (`4`, `8000m`, `500m`) into cores.
+/// Parse Kubernetes CPU quantity strings (`4`, `8000m`, `500u`, `123456n`) into cores.
 pub fn parse_cpu_cores(s: &str) -> f64 {
     let s = s.trim();
     if let Some(m) = s.strip_suffix('m') {
         m.parse::<f64>().unwrap_or(0.0) / 1000.0
+    } else if let Some(u) = s.strip_suffix('u') {
+        u.parse::<f64>().unwrap_or(0.0) / 1_000_000.0
     } else if let Some(n) = s.strip_suffix('n') {
         n.parse::<f64>().unwrap_or(0.0) / 1_000_000_000.0
     } else {
