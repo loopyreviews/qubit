@@ -47,8 +47,12 @@ smtp:
   # Secret holding QUBIT_SMTP_URL, e.g. smtps://user:pass@smtp.example.com:465
   existingSecret: ""
   urlKey: smtp-url
+  # Amazon SES: smtps://<pct-encoded user>:<pct-encoded pass>@email-smtp.us-east-1.amazonaws.com:465
+  # STARTTLS:   smtp://user:pass@smtp.example.com:587?tls=required
   # e.g. "Qubit <noreply@example.com>"
   from: ""
+  # EHLO name; defaults to the host of publicUrl.
+  helo: ""
 
 logLevel: info
 

@@ -100,6 +100,10 @@ spec:
                   key: {{ .Values.smtp.urlKey }}
             - name: QUBIT_SMTP_FROM
               value: {{ required "smtp.from is required with smtp.existingSecret" .Values.smtp.from | quote }}
+            {{- with .Values.smtp.helo }}
+            - name: QUBIT_SMTP_HELO
+              value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             - name: RUST_LOG
               value: {{ .Values.logLevel | quote }}
