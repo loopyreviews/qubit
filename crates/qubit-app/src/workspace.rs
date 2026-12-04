@@ -541,6 +541,7 @@ impl Workspace {
             Some("events") => ResourceKind::Events,
             Some("helm") => ResourceKind::HelmReleases,
             Some("crds") => ResourceKind::Crds,
+            Some("argo") => ResourceKind::ArgoApps,
             Some("secrets") => ResourceKind::Secrets,
             _ => ResourceKind::Overview,
         };
@@ -1159,7 +1160,7 @@ impl Workspace {
     /// Zero `ResourceRow` clones on cache hit; sorts only `usize` indices on cache miss;
     /// materializes at most `table_page_size` rows per page so 13,000+ Events stay 120Hz.
     pub fn ensure_table_cache(&mut self) {
-        if self.active_kind == ResourceKind::Overview {
+        if matches!(self.active_kind, ResourceKind::Overview | ResourceKind::ArgoApps) {
             return;
         }
         let next_key = TableCacheKey {
@@ -2020,6 +2021,7 @@ impl Workspace {
         for k in ResourceKind::ALL_TABLE_KINDS {
             all.push(PaletteItem::OpenKind(k));
         }
+        all.push(PaletteItem::OpenKind(ResourceKind::ArgoApps));
 
         // Actions
         all.push(PaletteItem::ToggleTheme);
@@ -2642,6 +2644,8 @@ impl Render for Workspace {
                                 self.ssh.clone().into_any_element()
                             } else if self.active_kind == ResourceKind::Overview {
                                 self.render_overview(window, cx).into_any_element()
+                            } else if self.active_kind == ResourceKind::ArgoApps {
+                                self.render_argo(window, cx).into_any_element()
                             } else {
                                 self.render_resource_table(window, cx).into_any_element()
                             }),

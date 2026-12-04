@@ -1,3 +1,4 @@
+pub mod argo;
 pub mod inspector;
 pub mod overview;
 pub mod palette;

@@ -793,14 +793,19 @@ impl Workspace {
                                 .flex_wrap()
                                 .gap(px(6.0))
                                 .children(row.conditions.iter().map(|c| {
-                                    let ok = c.status == "True"
-                                        && !c.type_.contains("Pressure")
-                                        || (c.status == "False" && c.type_.contains("Pressure"));
-                                    qubit_status_pill(
-                                        format!("{}={}", c.type_, c.status),
-                                        if ok { t.ok } else { t.warn },
-                                        &t,
-                                    )
+                                    // A "True" Pressure/Error/Warning condition is bad news; values
+                                    // other than True/False (Argo's Synced, Degraded…) use their colour.
+                                    let bad_when_true = c.type_.contains("Pressure")
+                                        || c.type_.ends_with("Error")
+                                        || c.type_.ends_with("Warning");
+                                    let color = match c.status.as_str() {
+                                        "True" if bad_when_true => t.warn,
+                                        "True" => t.ok,
+                                        "False" if bad_when_true => t.ok,
+                                        "False" => t.warn,
+                                        other => status_color(other, &t),
+                                    };
+                                    qubit_status_pill(format!("{}={}", c.type_, c.status), color, &t)
                                 })),
                         ),
                 )

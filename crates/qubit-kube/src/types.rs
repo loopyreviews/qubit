@@ -13,10 +13,11 @@ pub enum ResourceGroup {
     Storage,
     Access,
     Extensions,
+    GitOps,
 }
 
 impl ResourceGroup {
-    pub const ALL: [ResourceGroup; 7] = [
+    pub const ALL: [ResourceGroup; 8] = [
         ResourceGroup::Cluster,
         ResourceGroup::Workloads,
         ResourceGroup::Network,
@@ -24,6 +25,7 @@ impl ResourceGroup {
         ResourceGroup::Storage,
         ResourceGroup::Access,
         ResourceGroup::Extensions,
+        ResourceGroup::GitOps,
     ];
 
     pub fn label(self) -> &'static str {
@@ -35,6 +37,7 @@ impl ResourceGroup {
             Self::Storage => "Storage",
             Self::Access => "Access Control",
             Self::Extensions => "Helm & CRDs",
+            Self::GitOps => "GitOps",
         }
     }
 
@@ -79,6 +82,7 @@ impl ResourceGroup {
                 ResourceKind::ClusterRoleBindings,
             ],
             Self::Extensions => &[ResourceKind::HelmReleases, ResourceKind::Crds],
+            Self::GitOps => &[ResourceKind::ArgoApps],
         }
     }
 }
@@ -113,6 +117,7 @@ pub enum ResourceKind {
     ClusterRoleBindings,
     HelmReleases,
     Crds,
+    ArgoApps,
 }
 
 impl ResourceKind {
@@ -176,6 +181,7 @@ impl ResourceKind {
             Self::ClusterRoleBindings => "Cluster Role Bindings",
             Self::HelmReleases => "Helm Releases",
             Self::Crds => "Custom Resources",
+            Self::ArgoApps => "Argo CD",
         }
     }
 
@@ -209,6 +215,7 @@ impl ResourceKind {
             Self::ClusterRoleBindings => "clusterrolebindings",
             Self::HelmReleases => "secrets",
             Self::Crds => "crd",
+            Self::ArgoApps => "applications.argoproj.io",
         }
     }
 
@@ -240,6 +247,7 @@ impl ResourceKind {
             Self::RoleBindings | Self::ClusterRoleBindings => "link",
             Self::HelmReleases => "helm",
             Self::Crds => "grid-dots",
+            Self::ArgoApps => "hierarchy-2",
         }
     }
 
@@ -424,6 +432,14 @@ impl ResourceKind {
                 ("Version", 90.0),
                 ("Age", 64.0),
             ],
+            Self::ArgoApps => &[
+                ("Project", 120.0),
+                ("Sync", 96.0),
+                ("Health", 104.0),
+                ("Revision", 96.0),
+                ("Destination", 170.0),
+                ("Age", 64.0),
+            ],
             Self::Overview => &[],
         }
     }
@@ -515,9 +531,17 @@ pub struct ResourceRow {
 }
 
 impl ResourceRow {
+    /// Whether the row lives in `ns`. An Argo CD app also counts as in the namespace it deploys to.
+    pub fn in_namespace(&self, ns: &str) -> bool {
+        self.namespace.as_deref() == Some(ns)
+            || (self.kind == ResourceKind::ArgoApps
+                && self.raw_json.pointer("/spec/destination/namespace").and_then(|v| v.as_str())
+                    == Some(ns))
+    }
+
     pub fn matches_filter(&self, query: &str, namespace: Option<&str>) -> bool {
         if let Some(ns) = namespace {
-            if self.kind.is_namespaced() && self.namespace.as_deref() != Some(ns) {
+            if self.kind.is_namespaced() && !self.in_namespace(ns) {
                 return false;
             }
         }
@@ -636,7 +660,7 @@ impl ClusterSnapshot {
         match namespace {
             Some(ns) if kind.is_namespaced() => rows
                 .iter()
-                .filter(|r| r.namespace.as_deref() == Some(ns))
+                .filter(|r| r.in_namespace(ns))
                 .count(),
             _ => rows.len(),
         }

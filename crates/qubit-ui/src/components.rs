@@ -261,6 +261,13 @@ pub fn qubit_tag_pill(label: impl Into<SharedString>, t: &QubitTheme) -> Div {
 /// Status color mapping for Kubernetes resource phases/states.
 pub fn status_color(status: &str, t: &QubitTheme) -> Hsla {
     let s = status.to_ascii_lowercase();
+    // Argo CD health and sync words; exact matches so "unhealthy" still reads as an error.
+    match s.as_str() {
+        "healthy" | "synced" => return t.ok,
+        "degraded" | "missing" => return t.err,
+        "progressing" | "outofsync" => return t.warn,
+        _ => {}
+    }
     if s.contains("running")
         || s.contains("ready")
         || s.contains("active")

@@ -2,6 +2,7 @@
 //! Fetches all core, apps, batch, networking, storage, rbac, events, Helm, and CRD resources
 //! concurrently in a single parallel batch, plus live streaming logs, pod exec, scale, restart, delete, and apply.
 
+use crate::argo;
 use crate::demo;
 use crate::helm::extract_helm_releases;
 use crate::types::*;
@@ -293,6 +294,7 @@ pub async fn fetch_cluster_progressive(
         rbs_r,
         crbs_r,
         crds_r,
+        argo_r,
         kubelet_stats,
     ) = tokio::join!(
         list_all::<DaemonSet>(client.clone()),
@@ -315,6 +317,7 @@ pub async fn fetch_cluster_progressive(
         list_all::<RoleBinding>(client.clone()),
         list_all::<ClusterRoleBinding>(client.clone()),
         list_all::<CustomResourceDefinition>(client.clone()),
+        list_argo_apps(client.clone()),
         fetch_kubelet_stats(client.clone(), node_names),
     );
 
@@ -388,6 +391,20 @@ pub async fn fetch_cluster_progressive(
     let rbs_items = take_list(&mut warnings, "RoleBindings", rbs_r);
     let crbs_items = take_list(&mut warnings, "ClusterRoleBindings", crbs_r);
     let crds_items = take_list(&mut warnings, "CRDs", crds_r);
+    // A 404 means Argo CD is not installed, which is not worth a warning.
+    let argo_rows: Vec<ResourceRow> = match argo_r {
+        Ok(items) => items.into_iter().map(argo::row_from_app).collect(),
+        Err(kube::Error::Api(e)) if e.code == 404 => Vec::new(),
+        Err(e) => {
+            if crds_items
+                .iter()
+                .any(|c| c.metadata.name.as_deref() == Some(argo::APPLICATIONS_CRD))
+            {
+                warnings.push(format!("Argo CD Applications: {e}"));
+            }
+            Vec::new()
+        }
+    };
 
     let helm_rows = extract_helm_releases(&secs_items);
     let ds_rows: Vec<ResourceRow> = ds_items.iter().map(row_from_daemonset).collect();
@@ -440,6 +457,7 @@ pub async fn fetch_cluster_progressive(
     resources.insert(ResourceKind::ClusterRoleBindings, crb_rows);
     resources.insert(ResourceKind::HelmReleases, helm_rows);
     resources.insert(ResourceKind::Crds, crd_rows);
+    resources.insert(ResourceKind::ArgoApps, argo_rows);
 
     let _ = tx.send(Ok(ClusterSnapshot {
         overview,
@@ -1171,6 +1189,24 @@ pub async fn delete_resource(
         _ => bail!("deletion not enabled for {}", kind.label()),
     }
     Ok(())
+}
+
+/// Lists Argo CD Applications in every namespace as raw JSON.
+async fn list_argo_apps(client: Client) -> kube::Result<Vec<serde_json::Value>> {
+    let ar = ApiResource {
+        group: "argoproj.io".into(),
+        version: "v1alpha1".into(),
+        api_version: "argoproj.io/v1alpha1".into(),
+        kind: "Application".into(),
+        plural: "applications".into(),
+    };
+    let api: Api<DynamicObject> = Api::all_with(client, &ar);
+    let list = api.list(&ListParams::default()).await?;
+    Ok(list
+        .items
+        .into_iter()
+        .filter_map(|obj| serde_json::to_value(&obj).ok())
+        .collect())
 }
 
 /// List live instances of any CustomResourceDefinition dynamically via `Api<DynamicObject>`.

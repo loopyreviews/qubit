@@ -1,0 +1,552 @@
+//! Argo CD view: every Application is a glossy keycap block coloured by its state, enclosed in a
+//! rounded group (ApplicationSet, app-of-apps children, or project). Dashed lines run from a parent
+//! app to the groups it manages. Clicking a block opens it in the inspector.
+
+use crate::workspace::Workspace;
+use gpui::{
+    Bounds, Context, FontWeight, Hsla, PathBuilder, Pixels, Point, SharedString, Window, canvas,
+    div, linear_color_stop, linear_gradient, prelude::*, px as gpx,
+};
+use qubit_kube::ResourceKind;
+use qubit_kube::argo::{
+    self, ArgoApp, ArgoGroupKey, ArgoHealth, ArgoSourceKind, ArgoSync, ArgoTone, Rect,
+};
+use qubit_ui::{FONT_MONO, FONT_SANS, QubitTheme, alpha, hex, mix, qubit_icon, qubit_pane, spx as px};
+
+/// Light top-left and deep bottom-right stops, the same pairs as the homepage's keycaps.
+fn tone_colors(tone: ArgoTone) -> (Hsla, Hsla) {
+    match tone {
+        ArgoTone::Mint => (hex(0x8ff0c5), hex(0x2fb08a)),
+        ArgoTone::Blue => (hex(0x9fc0ff), hex(0x4b67f0)),
+        ArgoTone::Peach => (hex(0xffd09a), hex(0xff7a59)),
+        ArgoTone::Rose => (hex(0xffb1cf), hex(0xe9457f)),
+        ArgoTone::Violet => (hex(0xd7a8ff), hex(0x7a4dea)),
+        ArgoTone::Glass => (hex(0xe8e8f2), hex(0x8b8ba6)),
+    }
+}
+
+fn source_icon(kind: ArgoSourceKind) -> &'static str {
+    match kind {
+        ArgoSourceKind::Helm => "helm",
+        ArgoSourceKind::Kustomize => "layers",
+        ArgoSourceKind::Directory => "file-code",
+    }
+}
+
+const BLOCK_RADIUS: f32 = 20.0;
+const LIP: f32 = 6.0;
+
+impl Workspace {
+    pub(crate) fn render_argo(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = QubitTheme::of(cx);
+        let all = self.snapshot.rows(ResourceKind::ArgoApps);
+        let ns = self.selected_namespace.as_deref();
+        let apps: Vec<ArgoApp> = all
+            .iter()
+            .filter(|r| r.matches_filter(self.filter_query.trim(), ns))
+            .map(|r| argo::parse_app(&r.raw_json))
+            .collect();
+        let shown = apps.len();
+
+        let count = |f: &dyn Fn(&ArgoApp) -> bool| apps.iter().filter(|a| f(a)).count();
+        let summary = [
+            (count(&|a| a.sync == ArgoSync::Synced), "Synced", t.ok),
+            (count(&|a| a.sync == ArgoSync::OutOfSync), "OutOfSync", t.warn),
+            (count(&|a| a.health == ArgoHealth::Progressing), "Progressing", t.blue),
+            (count(&|a| a.health == ArgoHealth::Degraded), "Degraded", t.err),
+            (count(&|a| a.health == ArgoHealth::Missing), "Missing", t.violet),
+        ];
+
+        let graph = argo::build_graph(apps);
+        let layout = argo::layout(&graph);
+        let selected = self.selected_uid.clone();
+
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .flex_wrap()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .font_family(FONT_SANS)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(21.0))
+                            .line_height(px(26.0))
+                            .text_color(t.ink)
+                            .child(ResourceKind::ArgoApps.label()),
+                    )
+                    .child(
+                        div()
+                            .font_family(FONT_SANS)
+                            .text_size(px(12.5))
+                            .text_color(t.muted)
+                            .child(if shown == all.len() {
+                                shown.to_string()
+                            } else {
+                                format!("{shown} / {}", all.len())
+                            }),
+                    )
+                    .children(summary.into_iter().filter(|(n, _, _)| *n > 0).map(
+                        |(n, label, color)| {
+                            div()
+                                .px(px(7.0))
+                                .py(px(2.0))
+                                .rounded(px(999.0))
+                                .bg(color)
+                                .font_family(FONT_SANS)
+                                .font_weight(FontWeight::BOLD)
+                                .text_size(px(11.0))
+                                .line_height(px(14.0))
+                                .text_color(hex(0xffffff))
+                                .child(format!("{n} {label}"))
+                        },
+                    ))
+                    .when_some(self.selected_namespace.clone(), |d, ns| {
+                        d.child(
+                            div()
+                                .id("argo-clear-ns")
+                                .flex()
+                                .items_center()
+                                .gap(px(5.0))
+                                .px(px(9.0))
+                                .py(px(2.5))
+                                .rounded(px(999.0))
+                                .bg(t.card)
+                                .font_family(FONT_SANS)
+                                .text_size(px(11.5))
+                                .text_color(t.ink)
+                                .cursor_pointer()
+                                .hover(|s| s.bg(t.pill_secondary_hover))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.selected_namespace = None;
+                                    cx.notify();
+                                }))
+                                .child(format!("ns:{ns}"))
+                                .child(qubit_icon("x", 11.0, t.muted)),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .w(px(240.0))
+                    .h(px(32.0))
+                    .px(px(11.0))
+                    .rounded(px(999.0))
+                    .bg(t.card)
+                    .child(qubit_icon("search", 13.0, t.muted))
+                    .child(div().flex_1().min_w_0().child(self.filter_input.clone()))
+                    .when(!self.filter_query.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id("argo-clear-filter")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.filter_query.clear();
+                                    this.filter_input.update(cx, |i, cx| i.clear(cx));
+                                    cx.notify();
+                                }))
+                                .child(qubit_icon("x", 12.0, t.muted)),
+                        )
+                    }),
+            );
+
+        let body = if graph.groups.is_empty() {
+            let (title, line) = if all.is_empty() {
+                ("No Argo CD apps", "Argo CD isn't installed in this cluster.")
+            } else {
+                ("No matches", "No app matches this filter.")
+            };
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(8.0))
+                .child(qubit_icon("hierarchy-2", 28.0, t.muted))
+                .child(
+                    div()
+                        .font_family(FONT_SANS)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(15.0))
+                        .text_color(t.ink)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .font_family(FONT_SANS)
+                        .text_size(px(12.5))
+                        .text_color(t.muted)
+                        .child(line),
+                )
+                .into_any_element()
+        } else {
+            let edges: Vec<((f32, f32), (f32, f32))> =
+                layout.edges.iter().map(|e| (e.from, e.to)).collect();
+            let edge_color = alpha(t.muted, 0.75);
+
+            let mut content = div()
+                .relative()
+                .w(px(layout.width))
+                .h(px(layout.height))
+                // Parent → group links, drawn under everything else.
+                .child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds: Bounds<Pixels>, _, window, _| {
+                            let scale = f32::from(window.rem_size()) / 16.0;
+                            let at = |(x, y): (f32, f32)| {
+                                Point::new(
+                                    bounds.origin.x + gpx(x * scale),
+                                    bounds.origin.y + gpx(y * scale),
+                                )
+                            };
+                            for &(from, to) in &edges {
+                                let bend = ((to.0 - from.0) * 0.5).max(24.0);
+                                let mut b = PathBuilder::stroke(gpx(1.5 * scale))
+                                    .dash_array(&[gpx(5.0 * scale), gpx(4.0 * scale)]);
+                                b.move_to(at(from));
+                                b.cubic_bezier_to(
+                                    at(to),
+                                    at((from.0 + bend, from.1)),
+                                    at((to.0 - bend, to.1)),
+                                );
+                                if let Ok(path) = b.build() {
+                                    window.paint_path(path, edge_color);
+                                }
+                                for (p, r) in [(from, 3.0), (to, 3.5)] {
+                                    let c = at(p);
+                                    let mut dot = PathBuilder::fill();
+                                    dot.add_polygon(
+                                        &(0..16)
+                                            .map(|i| {
+                                                let a = i as f32 / 16.0 * std::f32::consts::TAU;
+                                                Point::new(
+                                                    c.x + gpx(a.cos() * r * scale),
+                                                    c.y + gpx(a.sin() * r * scale),
+                                                )
+                                            })
+                                            .collect::<Vec<_>>(),
+                                        true,
+                                    );
+                                    if let Ok(path) = dot.build() {
+                                        window.paint_path(path, edge_color);
+                                    }
+                                }
+                            }
+                        },
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                );
+
+            for gl in &layout.groups {
+                let g = &graph.groups[gl.group];
+                content = content.child(group_frame(&g.key, g.apps.len(), gl.rect, &t));
+            }
+            for gl in &layout.groups {
+                let g = &graph.groups[gl.group];
+                for (app, rect) in g.apps.iter().zip(&gl.blocks) {
+                    let is_selected = selected.as_deref() == Some(app.uid.as_str());
+                    let uid = app.uid.clone();
+                    content = content.child(
+                        app_block(app, *rect, is_selected, &t, window, cx).on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.select_resource_by_uid(&uid, window, cx);
+                                cx.notify();
+                            },
+                        )),
+                    );
+                }
+            }
+
+            div()
+                .id("argo-scroll")
+                .flex_1()
+                .min_h_0()
+                .overflow_scroll()
+                .child(content)
+                .into_any_element()
+        };
+
+        qubit_pane(&t)
+            .size_full()
+            .flex()
+            .flex_col()
+            .p(px(14.0))
+            .gap(px(10.0))
+            .child(header)
+            .child(body)
+    }
+}
+
+/// The rounded rectangle that encloses one group, with its name and size on top.
+fn group_frame(key: &ArgoGroupKey, count: usize, r: Rect, t: &QubitTheme) -> impl IntoElement {
+    let icon = match key {
+        ArgoGroupKey::AppSet(_) => "stack-2",
+        ArgoGroupKey::Children(_) => "hierarchy-2",
+        ArgoGroupKey::Project(_) => "folder",
+    };
+    div()
+        .absolute()
+        .left(px(r.x))
+        .top(px(r.y))
+        .w(px(r.w))
+        .h(px(r.h))
+        .rounded(px(24.0))
+        .bg(alpha(t.ink, if t.is_dark() { 0.035 } else { 0.025 }))
+        .border_1()
+        .border_color(t.rule)
+        .child(
+            div()
+                .h(px(argo::GROUP_HEADER))
+                .px(px(16.0))
+                .flex()
+                .items_center()
+                .gap(px(7.0))
+                .child(qubit_icon(icon, 13.0, t.muted))
+                .child(
+                    div()
+                        .font_family(FONT_SANS)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(12.5))
+                        .text_color(t.ink)
+                        .truncate()
+                        .child(SharedString::from(key.name().to_string())),
+                )
+                .child(
+                    div()
+                        .font_family(FONT_SANS)
+                        .text_size(px(12.0))
+                        .text_color(t.muted)
+                        .child(count.to_string()),
+                ),
+        )
+}
+
+/// One app as a glossy keycap: gradient face over a darker lip, coloured by [`ArgoApp::tone`].
+fn app_block(
+    app: &ArgoApp,
+    r: Rect,
+    selected: bool,
+    t: &QubitTheme,
+    _window: &mut Window,
+    _cx: &mut Context<Workspace>,
+) -> gpui::Stateful<gpui::Div> {
+    let (c1, c2) = tone_colors(app.tone());
+    let lip = mix(c2, hex(0x000000), 0.38);
+    let ink = mix(c2, hex(0x000000), 0.62);
+    let ink_soft = alpha(ink, 0.78);
+    let badge_bg = mix(c2, hex(0x000000), 0.42);
+    let face_h = r.h - LIP;
+
+    let sync_label: SharedString = match app.operation.as_deref() {
+        Some("Running") | Some("Terminating") => "Syncing".into(),
+        Some("Failed") | Some("Error") => "Sync failed".into(),
+        _ => app.sync.label().into(),
+    };
+    let badge = |label: SharedString| {
+        div()
+            .px(px(6.0))
+            .py(px(1.5))
+            .rounded(px(999.0))
+            .bg(badge_bg)
+            .font_family(FONT_SANS)
+            .font_weight(FontWeight::BOLD)
+            .text_size(px(10.5))
+            .line_height(px(13.0))
+            .text_color(hex(0xffffff))
+            .flex_shrink_0()
+            .child(label)
+    };
+    // Only the namespace gives way when the line is tight; the revision and count stay whole.
+    let meta = |icon: &'static str, text: String, mono: bool| {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(3.0))
+            .min_w_0()
+            .when(mono || text.len() < 5, |d| d.flex_shrink_0())
+            .child(qubit_icon(icon, 11.0, ink_soft))
+            .child(
+                div()
+                    .font_family(if mono { FONT_MONO } else { FONT_SANS })
+                    .text_size(px(11.0))
+                    .line_height(px(14.0))
+                    .text_color(ink_soft)
+                    .truncate()
+                    .child(text),
+            )
+    };
+    let source = if app.path.is_empty() {
+        app.repo.clone()
+    } else {
+        format!("{}/{}", app.repo, app.path.trim_start_matches('/'))
+    };
+
+    div()
+        .id(SharedString::from(format!("argo-app-{}", app.uid)))
+        .absolute()
+        .left(px(r.x))
+        .top(px(r.y))
+        .w(px(r.w))
+        .h(px(r.h))
+        .cursor_pointer()
+        .group("argo-block")
+        .when(selected, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .left(px(-4.0))
+                    .top(px(-4.0))
+                    .w(px(r.w + 8.0))
+                    .h(px(r.h + 8.0))
+                    .rounded(px(BLOCK_RADIUS + 4.0))
+                    .border_2()
+                    .border_color(t.ink),
+            )
+        })
+        // Lip: the keycap's darker underside, showing below the face.
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top(px(LIP))
+                .w(px(r.w))
+                .h(px(face_h))
+                .rounded(px(BLOCK_RADIUS))
+                .bg(lip),
+        )
+        // Face
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .w(px(r.w))
+                .h(px(face_h))
+                .rounded(px(BLOCK_RADIUS))
+                .overflow_hidden()
+                .bg(linear_gradient(
+                    150.0,
+                    linear_color_stop(c1, 0.0),
+                    linear_color_stop(c2, 1.0),
+                ))
+                .border_1()
+                .border_color(alpha(hex(0xffffff), 0.35))
+                // Gloss across the top, like light on a keycap.
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .w(px(r.w))
+                        .h(px(face_h * 0.6))
+                        .rounded_t(px(BLOCK_RADIUS))
+                        .bg(linear_gradient(
+                            180.0,
+                            linear_color_stop(alpha(hex(0xffffff), 0.42), 0.0),
+                            linear_color_stop(alpha(hex(0xffffff), 0.0), 1.0),
+                        )),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .w(px(r.w))
+                        .h(px(face_h))
+                        .rounded(px(BLOCK_RADIUS))
+                        .bg(alpha(hex(0xffffff), 0.0))
+                        .group_hover("argo-block", |s| s.bg(alpha(hex(0xffffff), 0.12))),
+                )
+                .child(
+                    div()
+                        .relative()
+                        .size_full()
+                        .px(px(12.0))
+                        .pt(px(10.0))
+                        .pb(px(10.0))
+                        .flex()
+                        .flex_col()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.0))
+                                        .child(qubit_icon(source_icon(app.source_kind), 15.0, ink))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .font_family(FONT_SANS)
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_size(px(14.0))
+                                                .line_height(px(18.0))
+                                                .text_color(ink)
+                                                .truncate()
+                                                .child(SharedString::from(app.name.clone())),
+                                        )
+                                        .when(app.auto_sync, |d| {
+                                            d.child(qubit_icon("refresh", 12.0, ink_soft))
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .font_family(FONT_MONO)
+                                        .text_size(px(10.5))
+                                        .line_height(px(14.0))
+                                        .text_color(ink_soft)
+                                        .truncate()
+                                        .child(source),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(meta("arrow-right", app.dest_namespace.clone(), false))
+                                .when(!app.revision.is_empty(), |d| {
+                                    d.child(meta("tag", app.revision.clone(), true))
+                                })
+                                .child(meta("cube", app.resource_count.to_string(), false)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .child(badge(sync_label))
+                                .child(badge(app.health.label().into()))
+                                .child(div().flex_1())
+                                .when_some(app.synced_ago.clone(), |d, ago| {
+                                    d.child(
+                                        div()
+                                            .font_family(FONT_SANS)
+                                            .text_size(px(10.5))
+                                            .text_color(ink_soft)
+                                            .child(ago),
+                                    )
+                                }),
+                        ),
+                ),
+        )
+}

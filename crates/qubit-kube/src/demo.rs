@@ -277,6 +277,7 @@ pub fn demo_snapshot() -> ClusterSnapshot {
     resources.insert(ResourceKind::Secrets, secrets);
     resources.insert(ResourceKind::HelmReleases, helm);
     resources.insert(ResourceKind::Crds, crds);
+    resources.insert(ResourceKind::ArgoApps, crate::argo::demo_rows());
     resources.insert(ResourceKind::Events, events);
 
     ClusterSnapshot {
