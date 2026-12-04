@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Art for the welcome tour: a soft noise gradient per step with the app floating on it, in light and
-dark, drawn as HTML and captured with headless Chrome. Each step gets a main tile (with the app) and
-a narrow side tile that continues the gradient, like the two art tiles on the Rex homepage.
+dark, drawn as HTML and captured with headless Chrome. The tour's modal shows it beside the copy.
 
 Usage (repo root):  python3 scripts/onboarding-art.py
 Reads the website's app shots (website/site/assets/shot-*.webp); writes JPEGs to
@@ -19,22 +18,22 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 SHOTS = ROOT / "website/site/assets"
 OUT = ROOT / "crates/qubit-ui/assets/onboarding"
 
-# Canvas in CSS px, captured at 2x. The main tile takes the left MAIN px, a gap, then the side tile.
-W, H, MAIN, GAP = 980, 900, 690, 8
+# Canvas in CSS px, captured at 2x.
+W, H = 690, 900
 
 # (shot, light blobs, dark blobs): four blob colours, top-left, top-right, bottom-left, bottom-right,
-# over a base. Blues from the brand, warmed at the edges the way Rex's gradients are.
+# over a base. One family per step so each card has its own colour: sunset, mint, orchid, citrus, ocean.
 STEPS = [
-    ("overview", ("#8ea4f2", "#b7b4f4", "#c9c2f6", "#f4a48c", "#aab8f3"),
-                 ("#24356f", "#3a2f6b", "#2c2a5e", "#7a3b3a", "#1c2550")),
-    ("inspector", ("#7fb0f2", "#a9d6f7", "#bfe7e4", "#9fd9c4", "#a6c9f5"),
-                  ("#173d6b", "#1d4f6e", "#1b4a4c", "#1f5a4a", "#142f52")),
-    ("hosts", ("#a8a6f3", "#d3b6f2", "#9fb4f4", "#f2b2cf", "#bcb5f3"),
-              ("#2c2a6b", "#4a2d63", "#22306b", "#6a2c4f", "#231f50")),
-    ("palette", ("#9dbdf7", "#c4c8f6", "#ffd9a3", "#f7b998", "#b7c8f4"),
-                ("#1f3b6e", "#33356a", "#6b5126", "#6e3d2b", "#1b2a52")),
-    ("members", ("#7c9eee", "#a7c6f8", "#cdbaf5", "#9cc9f2", "#9bb6f2"),
-                ("#16305a", "#1d4f8f", "#3a2f6b", "#1a3f6e", "#0f2547")),
+    ("overview", ("#ffb38a", "#ff8fa3", "#ffd48a", "#f78fb3", "#ffc2a8"),
+                 ("#7a3218", "#6e1f3a", "#6b4a12", "#5e1a3f", "#3a1a24")),
+    ("inspector", ("#8fe3c0", "#b8f0d2", "#6fd1c4", "#d6f5a8", "#a5e8cc"),
+                  ("#0f4a3a", "#1d5c3f", "#0e4547", "#3f5a17", "#102e28")),
+    ("hosts", ("#e0a3f5", "#ffa8d6", "#c3a6ff", "#ffc4e1", "#e8b4f2"),
+              ("#4f1f66", "#6b1f4c", "#36246e", "#5c2347", "#2a1538")),
+    ("palette", ("#ffd66b", "#ffb36b", "#ffe9a1", "#ff9f6b", "#ffd08a"),
+                ("#6b4f0f", "#6e3410", "#5c4a14", "#6b2a12", "#2e2008")),
+    ("members", ("#7fd4f0", "#8fb8ff", "#a0f0e0", "#b5a8ff", "#9fd8f2"),
+                ("#0f4560", "#1d3a7a", "#0f4d4a", "#33286e", "#0c2438")),
 ]
 
 NOISE = ("url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'>"
@@ -64,7 +63,7 @@ html, body {{ margin: 0; width: {W}px; height: {H}px; overflow: hidden; }}
     {base}; }}
 .field::after {{ content: ""; position: absolute; inset: 0; background-image: {NOISE};
   mix-blend-mode: overlay; opacity: .5; }}
-.clip {{ position: absolute; left: 0; top: 0; width: {MAIN}px; height: {H}px; overflow: hidden; }}
+.clip {{ position: absolute; left: 0; top: 0; width: {W}px; height: {H}px; overflow: hidden; }}
 .app {{ position: absolute; left: 92px; top: {top}px; width: {width}px; border-radius: 14px;
   box-shadow: 0 0 0 1px {ring}, {shadow}; }}
 </style></head><body><div class="field"></div>
@@ -89,11 +88,8 @@ def main():
                 png = Path(tmp) / f"{i}-{mode}.png"
                 capture(page(shot, blobs, mode == "dark"), png)
                 im = Image.open(png).convert("RGB")
-                main_tile = im.crop((0, 0, MAIN * 2, H * 2))
-                side_tile = im.crop(((MAIN + GAP) * 2, 0, W * 2, H * 2))
-                main_tile.save(OUT / f"step{i}-{mode}.jpg", quality=84, optimize=True, progressive=True)
-                side_tile.save(OUT / f"side{i}-{mode}.jpg", quality=80, optimize=True, progressive=True)
-                print("wrote", f"step{i}-{mode}.jpg", f"side{i}-{mode}.jpg")
+                im.save(OUT / f"step{i}-{mode}.jpg", quality=84, optimize=True, progressive=True)
+                print("wrote", f"step{i}-{mode}.jpg")
 
 
 if __name__ == "__main__":

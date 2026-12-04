@@ -512,6 +512,8 @@ pub struct Workspace {
     _watch_task: Option<Task<()>>,
     /// The welcome tour, while it is open.
     pub tour: Option<crate::onboarding::Tour>,
+    /// Keys go to the tour while it's open, over the app.
+    pub tour_focus: FocusHandle,
     pub updater: crate::updater::Updater,
     pub(crate) _update_loop: Option<Task<()>>,
     pub(crate) _update_on_quit: Option<Subscription>,
@@ -740,6 +742,7 @@ impl Workspace {
             fetch_gen: 0,
             fetch_task: None,
             _watch_task: None,
+            tour_focus: cx.focus_handle(),
             tour: crate::onboarding::should_show(std::env::var_os("QUBIT_SNAPSHOT").is_some())
                 .then(crate::onboarding::Tour::start),
             updater: crate::updater::Updater::new(std::env::var_os("QUBIT_SNAPSHOT").is_some()),
@@ -2421,9 +2424,6 @@ impl Focusable for Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(tour) = self.tour {
-            return self.render_tour(tour, window, cx).into_any_element();
-        }
         self.ensure_table_cache();
         let anim_zoom = tween("app-zoom", self.zoom, Transition::MICRO, window);
         window.set_rem_size(gpui::px(16.0 * anim_zoom));
@@ -2769,6 +2769,8 @@ impl Render for Workspace {
             })
             // Command Palette Modal (`⌘K`)
             .child(self.render_palette(window, cx))
+            // The welcome tour, a modal over everything else
+            .when_some(self.tour, |d, tour| d.child(self.render_tour(tour, window, cx)))
             // Bottom-Right Pill Toast Notification (left circular icon badge + message + right × dismiss)
             .when_some(self.toast.clone(), |d, msg| {
                 let lower = msg.to_ascii_lowercase();

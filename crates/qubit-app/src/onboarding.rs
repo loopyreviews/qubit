@@ -1,5 +1,5 @@
-//! The welcome tour: a few full-window cards in the Rex homepage's shape (a grey copy tile beside
-//! two gradient tiles with the app on them), ending on the choice to create an account, sign in,
+//! The welcome tour: a modal over the app with a few cards in the Rex homepage's shape (copy beside
+//! a gradient tile with the app on it), ending on the choice to create an account, sign in,
 //! or carry on without one. Shown once per Mac; the palette can open it again.
 
 use crate::workspace::Workspace;
@@ -7,7 +7,7 @@ use gpui::{
     Context, FontWeight, KeyDownEvent, ObjectFit, SharedString, Window, div, img, prelude::*, relative,
 };
 use qubit_model::VaultState;
-use qubit_ui::{FONT_SANS, QubitTheme, Transition, alpha, spx as px, tween, tween_from};
+use qubit_ui::{FONT_SANS, QubitTheme, Transition, alpha, qubit_lockup, spx as px, tween, tween_from};
 use std::path::PathBuf;
 
 struct Card {
@@ -16,13 +16,15 @@ struct Card {
 }
 
 const CARDS: [Card; 5] = [
-    Card { title: "Meet Qubit.", line: "Kubernetes and SSH, in one native app." },
+    Card { title: "Meet Qubit", line: "Kubernetes and SSH, in one native app." },
     Card { title: "Every cluster, live.", line: "Resources, logs and a shell in any pod." },
     Card { title: "Every server, one keystroke away.", line: "Hosts, keys, port forwards and files." },
     Card { title: "Everything is ⌘K away.", line: "Jump to any cluster, view, pod or host." },
     Card { title: "Sync your vault.", line: "Encrypted end to end, on all your Macs." },
 ];
 const LAST: usize = CARDS.len() - 1;
+/// Headline size, in points.
+const HEADLINE: f32 = 32.0;
 
 /// Where the tour is: the card shown, the one it came from (for the crossfade) and a counter that
 /// restarts the transition on every move.
@@ -89,7 +91,7 @@ enum Finish {
 impl Workspace {
     pub fn open_tour(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tour = Some(Tour { step: 0, from: 0, moves: 0 });
-        window.focus(&self.focus_handle);
+        window.focus(&self.tour_focus);
         cx.notify();
     }
 
@@ -117,9 +119,11 @@ impl Workspace {
     }
 
     pub(crate) fn render_tour(&mut self, tour: Tour, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.tour_focus.is_focused(window) {
+            window.focus(&self.tour_focus);
+        }
         let t = QubitTheme::of(cx);
-        let dark = t.is_dark();
-        let mode = if dark { "dark" } else { "light" };
+        let mode = if t.is_dark() { "dark" } else { "light" };
         let has_account = !matches!(self.ssh.read(cx).state, VaultState::NoAccount);
         let step = tour.step;
         let card = &CARDS[step];
@@ -129,30 +133,21 @@ impl Workspace {
             (card.title, card.line)
         };
 
-        // The new card settles in: art crossfades, copy fades and rises a few points.
+        // The modal fades in once; each new card crossfades its art and lifts its copy a few points.
+        let shown = tween_from("tour-open", 0.0, 1.0, Transition::ms(260, qubit_ui::Ease::SWIFT), window);
         let p = tween_from(("tour-step", tour.moves), if tour.moves == 0 { 1.0 } else { 0.0 }, 1.0, Transition::ms(320, qubit_ui::Ease::SWIFT), window);
         let dot_x = tween("tour-dot", step as f32, Transition::PANEL, window);
 
-        let art = |kind: &str, n: usize, opacity: f32| {
-            img(SharedString::from(format!("onboarding/{kind}{}-{mode}.jpg", n + 1)))
+        let art = |n: usize, opacity: f32| {
+            img(SharedString::from(format!("onboarding/step{}-{mode}.jpg", n + 1)))
                 .absolute()
                 .top_0()
                 .left_0()
                 .size_full()
                 .object_fit(ObjectFit::Cover)
                 // A parent's radius doesn't clip images, so the image carries its own.
-                .rounded(px(14.0))
+                .rounded(px(10.0))
                 .opacity(opacity)
-        };
-        let art_tile = |kind: &'static str| {
-            div()
-                .relative()
-                .size_full()
-                .rounded(px(14.0))
-                .overflow_hidden()
-                .bg(t.pane)
-                .when(p < 1.0, |d| d.child(art(kind, tour.from, 1.0)))
-                .child(art(kind, step, p))
         };
 
         let pill = |id: &'static str, label: &'static str, primary: bool| {
@@ -162,12 +157,12 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .h(px(40.0))
-                .px(px(18.0))
+                .h(px(38.0))
+                .px(px(17.0))
                 .rounded(px(999.0))
                 .bg(bg)
                 .text_color(fg)
-                .text_size(px(15.0))
+                .text_size(px(14.5))
                 .font_weight(if primary { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
                 .cursor_pointer()
                 .hover(move |s| s.bg(alpha(bg, 0.86)))
@@ -216,21 +211,33 @@ impl Workspace {
                     .bg(t.ink),
             );
 
+        // The first card names the app with its lockup, in the brand's own colours.
+        let headline = if step == 0 {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .text_color(t.ink)
+                .child("Meet")
+                .child(div().mt(px(6.0)).child(qubit_lockup(HEADLINE * 1.18, &t)))
+                .into_any_element()
+        } else {
+            div().text_color(t.ink).child(title).into_any_element()
+        };
+
         let copy = div()
-            .flex_shrink_0()
-            .w(relative(0.34))
-            .min_w(px(360.0))
-            .max_w(px(520.0))
+            .flex_1()
+            .min_w_0()
             .h_full()
-            .rounded(px(14.0))
-            .bg(t.pane)
             .flex()
             .flex_col()
-            .px(px(44.0))
-            .pt(px(56.0))
-            .pb(px(48.0))
+            .pl(px(38.0))
+            .pr(px(30.0))
+            .pt(px(34.0))
+            .pb(px(34.0))
             .child(
                 div()
+                    .h(px(28.0))
                     .flex()
                     .items_center()
                     .justify_between()
@@ -257,27 +264,51 @@ impl Workspace {
             )
             .child(div().flex_1())
             .child(
-                img("onboarding/icon.png")
-                    .size(px(64.0))
-                    .mb(px(26.0)),
-            )
-            .child(
                 div()
                     .opacity(p)
                     .mt(px((1.0 - p) * 10.0))
                     .font_family(FONT_SANS)
-                    .text_size(px(34.0))
-                    .line_height(relative(1.12))
+                    .text_size(px(HEADLINE))
+                    .line_height(relative(1.14))
                     .font_weight(FontWeight::MEDIUM)
-                    .child(div().text_color(t.ink).child(title))
+                    .child(headline)
                     .child(div().text_color(t.muted).child(line)),
             )
-            .child(div().mt(px(30.0)).child(buttons));
+            .child(div().mt(px(28.0)).child(buttons));
+
+        let modal = div()
+            .id("tour-modal")
+            .w(px(900.0))
+            .max_w(relative(0.94))
+            .h(px(560.0))
+            .max_h(relative(0.9))
+            .mt(px((1.0 - shown) * 12.0))
+            .p(px(6.0))
+            .flex()
+            .rounded(px(16.0))
+            .bg(t.popover)
+            .border_1()
+            .border_color(t.rule)
+            .text_color(t.ink)
+            .font_family(FONT_SANS)
+            .child(copy)
+            .child(
+                div()
+                    .relative()
+                    .flex_shrink_0()
+                    .w(relative(0.48))
+                    .h_full()
+                    .rounded(px(10.0))
+                    .overflow_hidden()
+                    .bg(t.pane)
+                    .when(p < 1.0, |d| d.child(art(tour.from, 1.0)))
+                    .child(art(step, p)),
+            );
 
         div()
             .id("tour")
             .key_context("QubitTour")
-            .track_focus(&self.focus_handle)
+            .track_focus(&self.tour_focus)
             .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
                 match ev.keystroke.key.as_str() {
                     "enter" | "right" if step < LAST => this.tour_go(step + 1, cx),
@@ -287,15 +318,14 @@ impl Workspace {
                 }
                 cx.stop_propagation();
             }))
-            .size_full()
-            .bg(t.page)
-            .text_color(t.ink)
-            .font_family(FONT_SANS)
-            .p(px(6.0))
+            .absolute()
+            .inset_0()
+            .occlude()
+            .bg(alpha(t.obsidian, 0.4 * shown))
             .flex()
-            .gap(px(6.0))
-            .child(copy)
-            .child(div().flex_1().min_w_0().h_full().child(art_tile("step")))
-            .child(div().flex_shrink_0().w(relative(0.2)).h_full().child(art_tile("side")))
+            .items_center()
+            .justify_center()
+            .opacity(shown)
+            .child(modal)
     }
 }

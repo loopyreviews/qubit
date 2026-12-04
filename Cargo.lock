@@ -5619,7 +5619,7 @@ dependencies = [
 
 [[package]]
 name = "qubit-app"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5646,7 +5646,7 @@ dependencies = [
 
 [[package]]
 name = "qubit-kube"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5665,7 +5665,7 @@ dependencies = [
 
 [[package]]
 name = "qubit-model"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "chrono",
  "serde",
@@ -5675,7 +5675,7 @@ dependencies = [
 
 [[package]]
 name = "qubit-server"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -5700,7 +5700,7 @@ dependencies = [
 
 [[package]]
 name = "qubit-ssh"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -5714,7 +5714,7 @@ dependencies = [
 
 [[package]]
 name = "qubit-ui"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "ghostty-vt",
@@ -5724,7 +5724,7 @@ dependencies = [
 
 [[package]]
 name = "qubit-vault"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "argon2",
