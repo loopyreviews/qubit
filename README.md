@@ -1,13 +1,17 @@
 # Qubit
 
-A fast, native macOS Kubernetes IDE built in Rust with [GPUI](https://www.gpui.rs/) and [kube-rs](https://kube.rs/).
+A fast, native macOS Kubernetes IDE built in Rust with [GPUI](https://www.gpui.rs/), [Ghostty VT](https://ghostty.org/), and [kube-rs](https://kube.rs/).
+
+Website: [qubit.tryloopy.app](https://qubit.tryloopy.app) · Download: [Qubit-macOS-arm64.dmg](https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg)
 
 ## Features
 
 - **Native GPU-accelerated UI** — 120Hz ProMotion transitions, virtualized resource tables (`uniform_list`), Light & neutral carbon Dark themes, and borderless bento panes.
 - **Full Kubernetes resource coverage** — 27 resource views across Cluster, Workloads, Network, Config, Storage, Access Control, Helm v3 releases (native Secret decoder), and live Custom Resource Definitions (CRDs).
 - **Progressive parallel loading** — two-stage HTTP/2 cluster snapshots with automatic kubeconfig context discovery and namespace scoping.
-- **Live Inspector** — resource overview, syntax-highlighted YAML (clean/full), streaming container logs with filter & follow, native Kubernetes WebSocket `exec` shell, CRD instance browser, and scoped events.
+- **Persistent Ghostty VT Exec** — live interactive PTY shell inside any pod container with Tab completion, `vim`/`top`, bracketed paste, scrollback, and automatic disconnect when leaving the Exec tab.
+- **Grafana-style telemetry** — live CPU, Disk, and Memory area charts, radial gauges, node utilization bars, and stacked per-pod micro-bars powered by `metrics.k8s.io` and kubelet `/stats/summary`.
+- **Live Inspector** — resource overview, syntax-highlighted YAML (clean/full), sticky streaming container logs with expandable search, Ghostty Exec shell, CRD instance browser, and scoped events.
 - **Instant Command Palette (`⌘K`)** — fuzzy-search across clusters, namespaces, views, live resources, and IDE actions with keyed per-row animations.
 - **Direct cluster actions** — scale replicas, rollout restart, copy YAML/`kubectl` commands, reveal base64 Secrets, and delete resources.
 
@@ -16,7 +20,8 @@ A fast, native macOS Kubernetes IDE built in Rust with [GPUI](https://www.gpui.r
 - `crates/qubit-app` — GPUI application, workspace state, keyboard shortcuts, and views (`topbar`, `sidebar`, `overview`, `table`, `inspector`, `palette`).
 - `crates/qubit-kube` — async Kubernetes API client, kubeconfig & exec-plugin PATH resolution, Helm v3 release decoder, streaming logs, WebSocket exec, and demo sandbox cluster.
 - `crates/qubit-ui` — theme tokens, 120Hz motion primitives, flat bento components, native text input, YAML/log/CLI syntax highlighting, and embedded icons/fonts.
-- `scripts/bundle.sh` — builds a signed `Qubit.app` macOS application bundle.
+- `Packaging/` — `dmgbuild` drag-and-drop macOS installer layout and Retina backdrop.
+- `scripts/bundle.sh` — builds, signs/notarizes (when `LOOPY_SIGNING_IDENTITY` / `LOOPY_NOTARY_PROFILE` are set), and packs `Qubit.app`, `Qubit-macOS-arm64.dmg`, and `Qubit-<version>-macOS-arm64.zip`.
 
 ## Running & Building
 
@@ -30,7 +35,7 @@ cargo run --release -p qubit-app -- --probe <context-name>
 # Run workspace tests
 cargo test --workspace
 
-# Build macOS Qubit.app bundle (outputs target/Qubit.app)
+# Build Qubit.app + drag-and-drop Qubit-macOS-arm64.dmg (outputs target/)
 ./scripts/bundle.sh
 ```
 

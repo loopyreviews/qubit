@@ -664,6 +664,14 @@ pub fn spawn_pod_exec_session(
     let (event_tx, event_rx) = tokio::sync::mpsc::unbounded_channel::<ExecSessionEvent>();
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
 
+    if is_demo {
+        let banner = format!(
+            "\x1b[38;2;142;142;148mConnected to demo container {namespace}/{pod_name} (Ghostty VT)\r\nType 'help', 'ls', 'cd /tmp', or press Tab to autocomplete.\x1b[0m\r\n\x1b[38;2;56;199;147mapp@{pod_name}\x1b[0m:\x1b[38;2;125;155;255m/app\x1b[0m$ "
+        );
+        let _ = event_tx.send(ExecSessionEvent::Connected);
+        let _ = event_tx.send(ExecSessionEvent::Output(banner.into_bytes()));
+    }
+
     tokio::spawn(async move {
         if is_demo {
             run_demo_pty_session(pod_name, namespace, stdin_rx, shutdown_rx, event_tx).await;
@@ -830,7 +838,6 @@ async fn run_demo_pty_session(
     mut shutdown_rx: tokio::sync::oneshot::Receiver<()>,
     event_tx: tokio::sync::mpsc::UnboundedSender<ExecSessionEvent>,
 ) {
-    let _ = event_tx.send(ExecSessionEvent::Connected);
     let mut cwd = "/app".to_string();
     let mut line = String::new();
     let mut history: Vec<String> = Vec::new();
@@ -840,12 +847,6 @@ async fn run_demo_pty_session(
         format!("\x1b[38;2;56;199;147mapp@{pod_name}\x1b[0m:\x1b[38;2;125;155;255m{cwd}\x1b[0m$ ")
             .into_bytes()
     };
-
-    let banner = format!(
-        "\x1b[38;2;142;142;148mConnected to demo container {namespace}/{pod_name} (Ghostty VT)\r\nType 'help', 'ls', 'cd /tmp', or press Tab to autocomplete.\x1b[0m\r\n"
-    );
-    let _ = event_tx.send(ExecSessionEvent::Output(banner.into_bytes()));
-    let _ = event_tx.send(ExecSessionEvent::Output(prompt(&cwd)));
 
     let cmds = [
         "ls", "cd", "pwd", "cat", "env", "ps", "uname", "whoami", "clear", "help", "exit",

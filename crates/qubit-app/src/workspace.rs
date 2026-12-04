@@ -435,6 +435,9 @@ impl Workspace {
                 }
             }
         }
+        if std::env::var("QUBIT_PALETTE").ok().as_deref() == Some("1") {
+            ws.palette_open = true;
+        }
 
         // Optional scripted snapshot mode for automated GUI test runs on SSH MacBook!
         if let Ok(path) = std::env::var("QUBIT_SNAPSHOT") {
@@ -474,20 +477,36 @@ impl Workspace {
                         let rows = ws.filtered_rows();
                         if let Some(r) = rows.get(ix) {
                             let uid = r.uid.clone();
-                            ws.select_resource_by_uid(&uid, window, cx);
-                            ws.set_inspector_tab(inspect_tab, window, cx);
+                            if ws.selected_uid.as_deref() != Some(uid.as_str()) {
+                                ws.select_resource_by_uid(&uid, window, cx);
+                            }
+                            if ws.inspector_tab != inspect_tab {
+                                ws.set_inspector_tab(inspect_tab, window, cx);
+                            }
                         }
                     }
-                    if open_pal {
+                    if open_pal && !ws.palette_open {
                         ws.open_palette(window, cx);
                     }
+                    if let Ok(script) = std::env::var("QUBIT_EXEC_INPUT") {
+                        if let Some(ref handle) = ws.exec_session {
+                            handle.write(script.replace("\\n", "\r").into_bytes());
+                        }
+                    }
                     window.refresh();
+                    cx.notify();
                 });
                 cx.background_executor()
-                    .timer(Duration::from_millis(550))
+                    .timer(Duration::from_millis(650))
                     .await;
                 let _ = this.update_in(cx, |_ws, window, cx| {
                     window.refresh();
+                    cx.refresh_windows();
+                });
+                cx.background_executor()
+                    .timer(Duration::from_millis(180))
+                    .await;
+                let _ = this.update_in(cx, |_ws, window, cx| {
                     if let Some(wid) = snapshot::window_id(window) {
                         match snapshot::capture(wid, &PathBuf::from(&path)) {
                             Ok(()) => eprintln!("QUBIT_SNAPSHOT saved: {path}"),
@@ -839,6 +858,16 @@ impl Workspace {
         // `self.log_follow` controls sticky-to-bottom auto-scroll without restarting the stream.
         let follow = !previous;
 
+        if is_demo {
+            self.log_lines = qubit_kube::demo_logs_for_pod(&pod);
+            self.log_streaming = false;
+            if self.log_follow {
+                self.log_scroll.scroll_to_bottom();
+            }
+            cx.notify();
+            return;
+        }
+
         self.log_lines.clear();
         self.log_streaming = true;
         if self.log_follow {
@@ -932,12 +961,34 @@ impl Workspace {
         self.exec_session_gen = self.exec_session_gen.wrapping_add(1);
         let session_gen = self.exec_session_gen;
 
+        let pod_for_preset = pod.clone();
         let (handle, mut rx) = {
             let _guard = tokio_rt().enter();
             qubit_kube::spawn_pod_exec_session(
                 ctx_name, is_demo, ns, pod, container, cols, rows,
             )
         };
+        // Drain any immediately available events (e.g. demo banner/prompt) synchronously so frame 0 is live.
+        let mut init_buf = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            match ev {
+                ExecSessionEvent::Connected => self.exec_status = ExecStatus::Connected,
+                ExecSessionEvent::Output(bytes) => init_buf.extend_from_slice(&bytes),
+                ExecSessionEvent::Closed(reason) => {
+                    self.exec_status = ExecStatus::Disconnected(reason);
+                }
+            }
+        }
+        if is_demo && std::env::var("QUBIT_EXEC_PRESET").ok().as_deref() == Some("1") {
+            let demo_session = format!(
+                "ls -la\r\n\x1b[38;2;125;155;255mbin/\x1b[0m  config.yaml  metrics.json  server.log\r\n\x1b[38;2;56;199;147mapp@{pod_for_preset}\x1b[0m:\x1b[38;2;125;155;255m/app\x1b[0m$ ps\r\nPID   USER     TIME  COMMAND\r\n  1   app      0:14  /app/bin/server --port=8443\r\n 42   app      0:00  /bin/bash -i\r\n\x1b[38;2;56;199;147mapp@{pod_for_preset}\x1b[0m:\x1b[38;2;125;155;255m/app\x1b[0m$ cat config.yaml\r\nserver:\r\n  port: 8443\r\n  http2: true\r\n  metrics: true\r\n\x1b[38;2;56;199;147mapp@{pod_for_preset}\x1b[0m:\x1b[38;2;125;155;255m/app\x1b[0m$ "
+            );
+            init_buf.extend_from_slice(demo_session.as_bytes());
+        }
+        if !init_buf.is_empty() {
+            self.exec_terminal
+                .update(cx, |term, cx| term.feed_bytes(&init_buf, cx));
+        }
         self.exec_session = Some(handle);
         cx.notify();
 
