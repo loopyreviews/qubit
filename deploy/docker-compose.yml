@@ -1,0 +1,43 @@
+# Qubit server with docker compose.
+#
+#   1. Create .env next to this file with at least:
+#        QUBIT_SECRET_KEY=<output of: openssl rand -base64 32>
+#        QUBIT_PUBLIC_URL=https://qubit.example.com
+#   2. SQLite (single container):  docker compose up -d
+#      PostgreSQL:                 docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
+#                                  (also set POSTGRES_PASSWORD in .env)
+#
+# Put a TLS-terminating reverse proxy (Caddy, Traefik, nginx) in front of port 8787 and set
+# QUBIT_TRUST_PROXY=true so audit logs and rate limits see real client IPs.
+
+name: qubit
+
+services:
+  qubit-server:
+    image: ${QUBIT_IMAGE:-ghcr.io/loopyreviews/qubit-server}:${QUBIT_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      QUBIT_SECRET_KEY: ${QUBIT_SECRET_KEY:?set QUBIT_SECRET_KEY in .env (openssl rand -base64 32)}
+      QUBIT_PUBLIC_URL: ${QUBIT_PUBLIC_URL:-http://localhost:8787}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///data/qubit.db}
+      QUBIT_ALLOW_SIGNUPS: ${QUBIT_ALLOW_SIGNUPS:-true}
+      QUBIT_SMTP_URL: ${QUBIT_SMTP_URL:-}
+      QUBIT_SMTP_FROM: ${QUBIT_SMTP_FROM:-}
+      QUBIT_TRUST_PROXY: ${QUBIT_TRUST_PROXY:-false}
+      RUST_LOG: ${RUST_LOG:-info}
+    ports:
+      - "${QUBIT_PORT:-8787}:8787"
+      # Prometheus metrics; keep private.
+      - "127.0.0.1:${QUBIT_METRICS_PORT:-9787}:9787"
+    volumes:
+      - qubit-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    stop_grace_period: 30s
+
+volumes:
+  qubit-data:
