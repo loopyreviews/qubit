@@ -1,5 +1,7 @@
-// Header reveal and the self-host steps. No dependencies.
+// Header reveal, the self-host steps and the footer's folded link groups. No dependencies.
 (() => {
+  document.documentElement.classList.add("js");
+
   // The bar slides in once the hero is mostly scrolled past.
   const top = document.getElementById("top");
   const hero = document.querySelector(".hero");
@@ -18,6 +20,13 @@
         document.getElementById("term-" + o.dataset.term).hidden = !on;
       }
       title.textContent = b.dataset.term;
+    });
+  }
+
+  // Footer link groups fold into rows on a phone; each row opens on its own.
+  for (const b of document.querySelectorAll(".foot-toggle")) {
+    b.addEventListener("click", () => {
+      b.setAttribute("aria-expanded", String(b.getAttribute("aria-expanded") !== "true"));
     });
   }
 })();

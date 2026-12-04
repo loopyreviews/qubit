@@ -35,6 +35,20 @@
   --brand-mark: #4a9ae0;
   --brand-sliver: #a8d0f6;
   --brand-ink: #16305a;
+  --card: #ffffff;
+  --rule-strong: rgba(24, 29, 22, 0.14);
+  --blue-btn: #2a78c8;
+  /* Footer: navy ink on a pale sky. */
+  --sky: #d6e8fb;
+  --sky-ink: #16305a;
+  --sky-brand: #16305a;
+  --sky-line: rgba(22, 48, 90, 0.09);
+  --sky-rule: rgba(22, 48, 90, 0.14);
+  --cta-card: #ffffff;
+  --cta-ring: rgba(0, 0, 0, 0.05);
+  --wash-1: #c6defc;
+  --wash-2: #fff0cf;
+  --wash-3: #d9ecff;
   --shot-ring: rgba(24, 29, 22, 0.12);
   --shot-shadow: 0 1px 2px rgba(20, 16, 40, 0.08), 0 18px 50px -12px rgba(30, 45, 80, 0.28);
 
@@ -59,6 +73,19 @@
     --ink: #f0f0f2;
     --brand-sliver: #2a6fb8;
     --brand-ink: #b5d6f7;
+    --card: #1e1e20;
+    --rule-strong: rgba(240, 240, 242, 0.14);
+    --blue-btn: #2a78c8;
+    --sky: #08162a;
+    --sky-ink: #cfe3f8;
+    --sky-brand: #b5d6f7;
+    --sky-line: rgba(181, 214, 247, 0.07);
+    --sky-rule: rgba(181, 214, 247, 0.14);
+    --cta-card: #0f1e35;
+    --cta-ring: rgba(255, 255, 255, 0.07);
+    --wash-1: #1d4f8f;
+    --wash-2: #2a3f63;
+    --wash-3: #16305a;
     --muted: #8e8e94;
     --faint: #6b6b71;
     --rule: rgba(240, 240, 242, 0.1);
@@ -615,45 +642,180 @@ main {
 .cap.c-glass { --c1: #e8e8f2; --c2: #8b8ba6; }
 .cap.off { visibility: hidden; }
 
-/* ---------------------------------------------------------------- Features */
+/* ---------------------------------------------------------------- Pricing and features */
+
+/* Two plan cards on the left, the eight features in two columns on the right. */
+.plans-row {
+  display: grid;
+  grid-template-columns: minmax(0, 660px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(40px, 6vw, 96px);
+  padding: clamp(20px, 2.4vw, 32px) clamp(20px, 5vw, 88px) clamp(20px, 2.4vw, 32px) clamp(20px, 2.4vw, 32px);
+}
+.plans {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.plan {
+  display: flex;
+  flex-direction: column;
+  padding: 28px 26px 30px;
+  border-radius: 22px;
+}
+/* Free on a filled card, Business drawn in outline on the pane. */
+.plan-free { background: var(--card); }
+.plan-business { box-shadow: inset 0 0 0 1px var(--rule-strong); }
+.plan h3 { font-size: 26px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.15; }
+.plan-for { margin-top: 4px; font-size: 14.5px; color: var(--muted); }
+.price { display: flex; align-items: center; gap: 10px; margin: 22px 0 22px; }
+.price b { font-size: 46px; font-weight: 600; letter-spacing: -0.04em; line-height: 1; }
+.price span { max-width: 5em; font-size: 13px; line-height: 1.3; color: var(--muted); }
+.plan .btn { width: 100%; }
+.plan-note { margin: 10px 0 22px; padding-bottom: 22px; border-bottom: 1px solid var(--rule); text-align: center; font-size: 13px; color: var(--muted); }
+.plus { margin-bottom: 10px; font-size: 14px; color: var(--muted); }
+.checks { display: grid; gap: 11px; }
+.checks li { display: flex; align-items: center; gap: 10px; font-size: 14.5px; line-height: 1.35; }
+.checks .ico {
+  width: 20px;
+  height: 20px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--chip);
+  stroke-width: 2.4;
+}
+.btn-blue { background: var(--blue-btn); color: #fff; font-weight: 600; }
 
 .features {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 170px));
-  justify-content: center;
-  gap: 56px 32px;
-  padding: clamp(56px, 7vw, 96px) 24px;
-  text-align: center;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px 36px;
+  max-width: 520px;
 }
-.features .ico { width: 26px; height: 26px; margin: 0 auto; stroke-width: 1.3; }
+.features .ico { width: 24px; height: 24px; stroke-width: 1.3; }
 .features h3 { margin-top: 10px; font-size: 14px; font-weight: 500; }
 .features p { margin-top: 2px; font-size: 13px; line-height: 1.45; color: var(--muted); }
 
-/* ---------------------------------------------------------------- Download and footer */
+/* ---------------------------------------------------------------- Footer */
 
-.download {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 56px max(16px, calc(5vw - var(--gap))) 72px;
-}
-.download img { width: 52px; height: 52px; }
-.download h2 { font-size: clamp(20px, 2vw, 26px); font-weight: 400; letter-spacing: -0.015em; }
-.download .cta { margin: 0 0 0 auto; flex-wrap: nowrap; }
-
+/* The page ends on a pale sky tile: the download card, the brand over the link
+   groups, then the fine print, with a hairline grid gathering towards the bottom. */
 .foot {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  margin: 0 var(--gap) var(--gap);
+  border-radius: var(--radius);
+  background: var(--sky);
+  color: var(--sky-ink);
+}
+.foot-grid {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--sky-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--sky-line) 1px, transparent 1px);
+  background-size: 44px 44px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 55%);
+  mask-image: linear-gradient(to bottom, transparent, #000 55%);
+}
+.foot-in {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 56px 32px 32px;
+}
+
+/* Closing call to action: the app tilted off the card's edge, the ask on a card of its own. */
+.foot-cta {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
-  gap: 20px;
-  padding: 0 max(16px, 5vw) 40px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--muted);
+  gap: 40px;
+  min-height: 280px;
+  padding: 40px;
+  border-radius: 28px;
+  background:
+    radial-gradient(45% 85% at 6% 30%, var(--wash-1), transparent 70%),
+    radial-gradient(40% 70% at 46% 0%, var(--wash-2), transparent 70%),
+    radial-gradient(50% 80% at 100% 100%, var(--wash-3), transparent 70%),
+    var(--cta-card);
+  box-shadow: 0 0 0 1px var(--cta-ring), 0 2px 8px rgba(8, 40, 90, 0.08), 0 24px 60px -24px rgba(8, 40, 90, 0.35);
 }
-.foot .brand { --h: 22px; }
-.foot hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--rule); }
-.foot nav { display: flex; gap: 16px; }
-.foot a:hover { color: var(--ink); }
+.foot-shot { position: relative; flex: none; align-self: stretch; width: 44%; }
+.foot-shot img {
+  position: absolute;
+  left: 50%;
+  top: 22px;
+  width: 520px;
+  max-width: none;
+  border-radius: 12px;
+  transform: translateX(-50%) perspective(1400px) rotateX(10deg) rotateY(14deg) rotate(-7deg);
+  box-shadow: 0 0 0 1px var(--shot-ring), 0 18px 40px -12px rgba(16, 40, 80, 0.4), 0 40px 80px -30px rgba(16, 40, 80, 0.35);
+}
+.foot-copy {
+  position: relative;
+  flex: 1;
+  max-width: 32rem;
+  padding: 32px;
+  border-radius: 22px;
+  background: var(--cta-card);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--cta-ring), 0 12px 32px -16px rgba(16, 40, 80, 0.25);
+}
+.foot-copy h2 { font-size: 30px; font-weight: 600; line-height: 1.1; letter-spacing: -0.03em; }
+.foot-copy p { margin-top: 8px; font-size: 14.5px; color: var(--muted); }
+.foot-copy .cta { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 10px; }
+
+.foot-top {
+  display: grid;
+  gap: 40px;
+  margin-top: 64px;
+}
+.foot .brand { --h: 34px; color: var(--sky-brand); }
+.foot-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+}
+.foot-h, .foot-toggle { font-size: 13.5px; font-weight: 600; }
+.foot-h { margin-bottom: 16px; }
+.foot-toggle { display: none; }
+.foot-reveal ul { display: grid; gap: 12px; }
+.foot-reveal a { font-size: 13.5px; line-height: 1.4; opacity: 0.68; transition: opacity 0.15s ease; }
+.foot-reveal a:hover { opacity: 1; }
+
+.foot-bottom {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 64px;
+  font-size: 13px;
+  opacity: 0.62;
+}
+
+@media (max-width: 899.98px) {
+  .foot-nav { display: block; border-top: 1px solid var(--sky-rule); }
+  .foot-group { border-bottom: 1px solid var(--sky-rule); }
+  .foot-h { display: none; }
+  .foot-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 52px;
+    font-size: 15px;
+  }
+  .foot-toggle .ico { width: 18px; height: 18px; opacity: 0.6; transform: rotate(90deg); transition: transform 0.22s ease; }
+  .foot-toggle[aria-expanded="true"] .ico { transform: rotate(-90deg); }
+  .foot-reveal { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.22s ease, visibility 0.22s; }
+  .foot-reveal ul { min-height: 0; overflow: hidden; gap: 16px; }
+  .foot-reveal ul::after { content: ""; height: 4px; }
+  .foot-reveal a { font-size: 15px; }
+  .js .foot-toggle[aria-expanded="false"] + .foot-reveal { grid-template-rows: 0fr; visibility: hidden; }
+}
 
 /* ---------------------------------------------------------------- 404 */
 
@@ -686,7 +848,7 @@ main {
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .top, .step-body, .step-btn .chev { transition: none; }
+  .top, .step-body, .step-btn .chev, .foot-reveal, .foot-toggle .ico { transition: none; }
 }
 
 /* ---------------------------------------------------------------- Narrow screens */
@@ -694,7 +856,12 @@ main {
 @media (max-width: 1080px) {
   .hero { grid-template-columns: minmax(300px, 38%) 1fr; }
   .hero-side { display: none; }
-  .features { grid-template-columns: repeat(2, minmax(0, 200px)); }
+  .plans-row { grid-template-columns: 1fr; padding: 20px 20px 56px; }
+  .features { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: none; padding: 0 12px; }
+  .foot-cta { flex-direction: column-reverse; align-items: stretch; padding: 24px; gap: 0; }
+  .foot-shot { width: 100%; min-height: 200px; }
+  .foot-shot img { top: 24px; width: 440px; }
+  .foot-copy { max-width: none; }
   .vault { grid-template-columns: 1fr; }
   .caps { height: 420px; order: -1; }
 }
@@ -722,9 +889,13 @@ main {
   .caps ul { grid-template-columns: repeat(5, 84px); gap: 22px; }
   .cap { width: 84px; height: 68px; border-radius: 18px; }
   .cap svg { width: 28px; height: 28px; }
-  .features { gap: 36px 16px; padding: 48px 16px; }
-  .download { flex-wrap: wrap; padding: 40px 16px 48px; }
-  .download .cta { margin: 0; flex-wrap: wrap; }
-  .foot { flex-wrap: wrap; padding: 0 16px 32px; }
-  .foot hr { display: none; }
+  .plans-row { padding: 12px 12px 48px; }
+  .plans { grid-template-columns: 1fr; }
+  .features { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 16px; padding: 0 8px; }
+  .foot-in { padding: 24px 16px 28px; }
+  .foot-cta { padding: 16px; border-radius: 22px; }
+  .foot-copy { padding: 24px; }
+  .foot-copy h2 { font-size: 24px; }
+  .foot-top { margin-top: 48px; gap: 28px; }
+  .foot-bottom { flex-direction: column; gap: 4px; margin-top: 40px; }
 }

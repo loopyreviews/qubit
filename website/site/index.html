@@ -60,12 +60,14 @@
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M17 7 7 17M8 7h9v9"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4.5v15M5.5 13 12 19.5 18.5 13"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   </g>
 </svg>
 
 <header class="top" id="top">
   <a class="brand" href="/" aria-label="Qubit home"><svg class="mark" aria-hidden="true"><use href="#mark"/></svg><svg class="wordmark" aria-hidden="true"><use href="#wordmark"/></svg></a>
   <nav class="nav" aria-label="Links">
+    <a href="#pricing">Pricing</a>
     <a class="ext" href="https://github.com/loopyreviews/qubit/blob/main/docs/self-hosting.md">Self-host</a>
     <a class="ext" href="https://cloud.usequbit.app">Cloud</a>
     <a class="btn btn-sm btn-grey" href="https://github.com/loopyreviews/qubit">GitHub</a>
@@ -227,7 +229,7 @@ QUBIT_PUBLIC_URL=https://qubit.example.com
     </div>
   </section>
 
-  <section class="tile dark vault" aria-labelledby="vault-title">
+  <section class="tile dark vault" id="security" aria-labelledby="vault-title">
     <div class="vault-copy">
       <p class="lede" id="vault-title"><b>Post-quantum, end to end.</b> Your vault is encrypted on your Mac before it syncs, with classical and post-quantum algorithms together. The server only ever stores ciphertext.</p>
       <p class="spec"><code>X25519 + ML-KEM-768</code><code>Ed25519 + ML-DSA-65</code><code>XChaCha20-Poly1305</code><code>Argon2id</code></p>
@@ -270,36 +272,129 @@ QUBIT_PUBLIC_URL=https://qubit.example.com
     </div>
   </section>
 
-  <section class="tile features" aria-label="Features">
-    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-bolt"/></svg><h3>Native</h3><p>Rust and GPUI, drawn on the GPU at 120Hz.</p></div>
-    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-command"/></svg><h3>Keyboard first</h3><p>Every view and host, one shortcut away.</p></div>
-    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-stack"/></svg><h3>Every resource</h3><p>Workloads, network, config, storage and RBAC.</p></div>
-    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-helm"/></svg><h3>Helm and CRDs</h3><p>Releases decoded natively, custom resources live.</p></div>
-    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-route"/></svg><h3>Port forwarding</h3><p>Local, remote and dynamic, saved per host.</p></div>
-    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-snippet"/></svg><h3>Snippets</h3><p>Saved commands, ready in any session.</p></div>
-    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-key"/></svg><h3>Keychain</h3><p>Keys and passwords stored once, used everywhere.</p></div>
-    <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-server"/></svg><h3>Self-hostable</h3><p>Run the sync server yourself, or use Qubit Cloud.</p></div>
-  </section>
-
-  <section class="download" aria-labelledby="dl-title">
-    <img src="/assets/icon.webp" width="52" height="52" alt="">
-    <h2 id="dl-title">Download Qubit for your Mac</h2>
-    <div class="cta">
-      <a class="btn btn-grey" href="https://github.com/loopyreviews/qubit/blob/main/docs/self-hosting.md">Self-host</a>
-      <a class="btn btn-mac" href="https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg"><svg class="ico ico-line ico-down" aria-hidden="true"><use href="#i-down"/></svg>Download for macOS</a>
+  <section class="tile plans-row" id="pricing" aria-label="Pricing and features">
+    <div class="plans">
+      <article class="plan plan-free" aria-labelledby="plan-free">
+        <h3 id="plan-free">Free</h3>
+        <p class="plan-for">For personal vaults</p>
+        <p class="price"><b>$0</b><span>forever</span></p>
+        <a class="btn btn-sm btn-mac" href="https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg"><svg class="ico ico-line ico-down" aria-hidden="true"><use href="#i-down"/></svg>Download for macOS</a>
+        <p class="plan-note">For 1 member</p>
+        <ul class="checks">
+          <li><svg class="ico ico-line" aria-hidden="true"><use href="#i-check"/></svg>Kubernetes and SSH</li>
+          <li><svg class="ico ico-line" aria-hidden="true"><use href="#i-check"/></svg>Unlimited clusters and hosts</li>
+          <li><svg class="ico ico-line" aria-hidden="true"><use href="#i-check"/></svg>End-to-end encrypted vault</li>
+          <li><svg class="ico ico-line" aria-hidden="true"><use href="#i-check"/></svg>Sync across your Macs</li>
+          <li><svg class="ico ico-line" aria-hidden="true"><use href="#i-check"/></svg>Qubit Cloud or self-hosted</li>
+        </ul>
+      </article>
+      <article class="plan plan-business" aria-labelledby="plan-business">
+        <h3 id="plan-business">Business</h3>
+        <p class="plan-for">For teams and organizations</p>
+        <p class="price"><b>$60</b><span>per month</span></p>
+        <a class="btn btn-sm btn-blue" href="https://cloud.usequbit.app">Get Business</a>
+        <p class="plan-note">For 2 or more members</p>
+        <p class="plus">Everything in Free, plus</p>
+        <ul class="checks">
+          <li><svg class="ico ico-line" aria-hidden="true"><use href="#i-check"/></svg>Shared vaults</li>
+          <li><svg class="ico ico-line" aria-hidden="true"><use href="#i-check"/></svg>Members, invites and roles</li>
+          <li><svg class="ico ico-line" aria-hidden="true"><use href="#i-check"/></svg>Access policies</li>
+          <li><svg class="ico ico-line" aria-hidden="true"><use href="#i-check"/></svg>Audit log</li>
+          <li><svg class="ico ico-line" aria-hidden="true"><use href="#i-check"/></svg>SSH certificate authority</li>
+        </ul>
+      </article>
+    </div>
+    <div class="features" aria-label="Features">
+      <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-bolt"/></svg><h3>Native</h3><p>Rust and GPUI, drawn on the GPU at 120Hz.</p></div>
+      <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-command"/></svg><h3>Keyboard first</h3><p>Every view and host, one shortcut away.</p></div>
+      <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-stack"/></svg><h3>Every resource</h3><p>Workloads, network, config, storage and RBAC.</p></div>
+      <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-helm"/></svg><h3>Helm and CRDs</h3><p>Releases decoded natively, custom resources live.</p></div>
+      <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-route"/></svg><h3>Port forwarding</h3><p>Local, remote and dynamic, saved per host.</p></div>
+      <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-snippet"/></svg><h3>Snippets</h3><p>Saved commands, ready in any session.</p></div>
+      <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-key"/></svg><h3>Keychain</h3><p>Keys and passwords stored once, used everywhere.</p></div>
+      <div><svg class="ico ico-line" aria-hidden="true"><use href="#i-server"/></svg><h3>Self-hostable</h3><p>Run the sync server yourself, or use Qubit Cloud.</p></div>
     </div>
   </section>
+
 </main>
 
 <footer class="foot">
-  <a class="brand" href="/" aria-label="Qubit home"><svg class="mark" aria-hidden="true"><use href="#mark"/></svg><svg class="wordmark" aria-hidden="true"><use href="#wordmark"/></svg></a>
-  <hr>
-  <nav aria-label="Footer">
-    <a href="https://github.com/loopyreviews/qubit">GitHub</a>
-    <a href="https://github.com/loopyreviews/qubit/blob/main/docs/self-hosting.md">Self-hosting</a>
-    <a href="https://cloud.usequbit.app">Qubit Cloud</a>
-    <span>© 2026</span>
-  </nav>
+  <div class="foot-grid" aria-hidden="true"></div>
+  <div class="foot-in">
+    <section class="foot-cta" aria-labelledby="dl-title">
+      <div class="foot-shot" aria-hidden="true">
+        <picture>
+          <source srcset="/assets/shot-overview-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="/assets/shot-overview-light.webp" width="1800" height="1100" alt="" loading="lazy" decoding="async">
+        </picture>
+      </div>
+      <div class="foot-copy">
+        <h2 id="dl-title">Download Qubit for your Mac</h2>
+        <p>Free for personal vaults, on Apple Silicon.</p>
+        <div class="cta">
+          <a class="btn btn-sm btn-mac" href="https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg"><svg class="ico ico-line ico-down" aria-hidden="true"><use href="#i-down"/></svg>Download for macOS</a>
+          <a class="btn btn-sm btn-grey" href="https://github.com/loopyreviews/qubit/blob/main/docs/self-hosting.md">Self-host</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="foot-top">
+      <a class="brand" href="/" aria-label="Qubit home"><svg class="mark" aria-hidden="true"><use href="#mark"/></svg><svg class="wordmark" aria-hidden="true"><use href="#wordmark"/></svg></a>
+      <nav class="foot-nav" aria-label="Footer">
+        <div class="foot-group">
+          <p class="foot-h">Product</p>
+          <button class="foot-toggle" type="button" aria-expanded="false" aria-controls="fg-product">Product<svg class="ico ico-line" aria-hidden="true"><use href="#i-chev"/></svg></button>
+          <div class="foot-reveal" id="fg-product">
+            <ul>
+              <li><a href="https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg">Download</a></li>
+              <li><a href="#pricing">Pricing</a></li>
+              <li><a href="https://cloud.usequbit.app">Qubit Cloud</a></li>
+            </ul>
+          </div>
+        </div>
+        <div class="foot-group">
+          <p class="foot-h">Features</p>
+          <button class="foot-toggle" type="button" aria-expanded="false" aria-controls="fg-features">Features<svg class="ico ico-line" aria-hidden="true"><use href="#i-chev"/></svg></button>
+          <div class="foot-reveal" id="fg-features">
+            <ul>
+              <li><a href="#kubernetes">Kubernetes</a></li>
+              <li><a href="#ssh">SSH</a></li>
+              <li><a href="#teams">Screenshots</a></li>
+              <li><a href="#security">Security</a></li>
+            </ul>
+          </div>
+        </div>
+        <div class="foot-group">
+          <p class="foot-h">Self-hosting</p>
+          <button class="foot-toggle" type="button" aria-expanded="false" aria-controls="fg-self-host">Self-hosting<svg class="ico ico-line" aria-hidden="true"><use href="#i-chev"/></svg></button>
+          <div class="foot-reveal" id="fg-self-host">
+            <ul>
+              <li><a href="https://github.com/loopyreviews/qubit/tree/main/deploy/docker">Docker</a></li>
+              <li><a href="https://github.com/loopyreviews/qubit/blob/main/deploy/docker-compose.yml">Docker Compose</a></li>
+              <li><a href="https://github.com/loopyreviews/qubit/tree/main/deploy/helm">Helm chart</a></li>
+              <li><a href="https://github.com/loopyreviews/qubit/blob/main/docs/self-hosting.md">Self-hosting guide</a></li>
+            </ul>
+          </div>
+        </div>
+        <div class="foot-group">
+          <p class="foot-h">Open source</p>
+          <button class="foot-toggle" type="button" aria-expanded="false" aria-controls="fg-source">Open source<svg class="ico ico-line" aria-hidden="true"><use href="#i-chev"/></svg></button>
+          <div class="foot-reveal" id="fg-source">
+            <ul>
+              <li><a href="https://github.com/loopyreviews/qubit">GitHub</a></li>
+              <li><a href="https://github.com/loopyreviews/qubit/issues">Issues</a></li>
+              <li><a href="https://github.com/loopyreviews/qubit/blob/main/docs/self-hosting.md#security-and-threat-model">Threat model</a></li>
+            </ul>
+          </div>
+        </div>
+      </nav>
+    </div>
+
+    <div class="foot-bottom">
+      <p>© 2026 Qubit</p>
+      <p>Built with Rust and GPUI</p>
+    </div>
+  </div>
 </footer>
 
 <script src="/assets/site.js" defer></script>
