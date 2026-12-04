@@ -1,7 +1,9 @@
 //! Qubit — Native GPUI Kubernetes IDE styled 1:1 after https://www.Qubit design system.
 
+mod onboarding;
 mod snapshot;
 mod ssh;
+mod updater;
 mod views;
 mod workspace;
 

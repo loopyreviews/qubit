@@ -130,6 +130,31 @@ const BRAND: &[(&str, &[u8])] = &[
     ("logos/argocd.svg", include_bytes!("../assets/logos/argocd.svg")),
 ];
 
+/// The welcome tour's app icon and art (scripts/onboarding-art.py), drawn with `img`.
+const ONBOARDING: &[(&str, &[u8])] = &[
+    ("onboarding/icon.png", include_bytes!("../assets/onboarding/icon.png")),
+    ("onboarding/step1-light.jpg", include_bytes!("../assets/onboarding/step1-light.jpg")),
+    ("onboarding/step1-dark.jpg", include_bytes!("../assets/onboarding/step1-dark.jpg")),
+    ("onboarding/side1-light.jpg", include_bytes!("../assets/onboarding/side1-light.jpg")),
+    ("onboarding/side1-dark.jpg", include_bytes!("../assets/onboarding/side1-dark.jpg")),
+    ("onboarding/step2-light.jpg", include_bytes!("../assets/onboarding/step2-light.jpg")),
+    ("onboarding/step2-dark.jpg", include_bytes!("../assets/onboarding/step2-dark.jpg")),
+    ("onboarding/side2-light.jpg", include_bytes!("../assets/onboarding/side2-light.jpg")),
+    ("onboarding/side2-dark.jpg", include_bytes!("../assets/onboarding/side2-dark.jpg")),
+    ("onboarding/step3-light.jpg", include_bytes!("../assets/onboarding/step3-light.jpg")),
+    ("onboarding/step3-dark.jpg", include_bytes!("../assets/onboarding/step3-dark.jpg")),
+    ("onboarding/side3-light.jpg", include_bytes!("../assets/onboarding/side3-light.jpg")),
+    ("onboarding/side3-dark.jpg", include_bytes!("../assets/onboarding/side3-dark.jpg")),
+    ("onboarding/step4-light.jpg", include_bytes!("../assets/onboarding/step4-light.jpg")),
+    ("onboarding/step4-dark.jpg", include_bytes!("../assets/onboarding/step4-dark.jpg")),
+    ("onboarding/side4-light.jpg", include_bytes!("../assets/onboarding/side4-light.jpg")),
+    ("onboarding/side4-dark.jpg", include_bytes!("../assets/onboarding/side4-dark.jpg")),
+    ("onboarding/step5-light.jpg", include_bytes!("../assets/onboarding/step5-light.jpg")),
+    ("onboarding/step5-dark.jpg", include_bytes!("../assets/onboarding/step5-dark.jpg")),
+    ("onboarding/side5-light.jpg", include_bytes!("../assets/onboarding/side5-light.jpg")),
+    ("onboarding/side5-dark.jpg", include_bytes!("../assets/onboarding/side5-dark.jpg")),
+];
+
 pub struct Assets;
 
 impl AssetSource for Assets {
@@ -137,6 +162,7 @@ impl AssetSource for Assets {
         Ok(ICONS
             .iter()
             .chain(BRAND)
+            .chain(ONBOARDING)
             .find(|(p, _)| *p == path)
             .map(|(_, bytes)| Cow::Borrowed(*bytes)))
     }
@@ -145,6 +171,7 @@ impl AssetSource for Assets {
         let items: Vec<SharedString> = ICONS
             .iter()
             .chain(BRAND)
+            .chain(ONBOARDING)
             .filter(|(p, _)| p.starts_with(path))
             .map(|(p, _)| SharedString::from(*p))
             .collect();

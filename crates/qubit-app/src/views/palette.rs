@@ -254,6 +254,8 @@ impl PaletteItem {
             PaletteItem::ToggleSidebar => 6u8.hash(&mut h),
             PaletteItem::ToggleLiveWatch => 7u8.hash(&mut h),
             PaletteItem::SwitchMode(on) => (8u8, *on).hash(&mut h),
+            PaletteItem::CheckForUpdates => 9u8.hash(&mut h),
+            PaletteItem::ShowTour => 10u8.hash(&mut h),
             PaletteItem::Ssh(item) => item.stable_key(&mut h),
         }
         h.finish()
@@ -322,6 +324,18 @@ impl PaletteItem {
                 if *on { "Switch to SSH".into() } else { "Switch to Kubernetes".into() },
                 "⌘⇧M".into(),
                 "MODE",
+            ),
+            PaletteItem::CheckForUpdates => (
+                "download",
+                "Check for Updates".into(),
+                format!("Qubit {}", crate::updater::current_version()),
+                "ACTION",
+            ),
+            PaletteItem::ShowTour => (
+                "info-circle",
+                "Show Welcome Tour".into(),
+                "Qubit's features, then sign in".into(),
+                "ACTION",
             ),
             PaletteItem::Ssh(item) => item.display(),
         }

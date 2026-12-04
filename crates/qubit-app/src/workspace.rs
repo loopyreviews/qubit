@@ -407,6 +407,8 @@ pub enum PaletteItem {
     ToggleSidebar,
     ToggleLiveWatch,
     SwitchMode(bool),
+    CheckForUpdates,
+    ShowTour,
     Ssh(SshPaletteItem),
 }
 
@@ -508,6 +510,11 @@ pub struct Workspace {
     fetch_gen: u64,
     fetch_task: Option<Task<()>>,
     _watch_task: Option<Task<()>>,
+    /// The welcome tour, while it is open.
+    pub tour: Option<crate::onboarding::Tour>,
+    pub updater: crate::updater::Updater,
+    pub(crate) _update_loop: Option<Task<()>>,
+    pub(crate) _update_on_quit: Option<Subscription>,
     _snapshot_task: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
@@ -733,6 +740,11 @@ impl Workspace {
             fetch_gen: 0,
             fetch_task: None,
             _watch_task: None,
+            tour: crate::onboarding::should_show(std::env::var_os("QUBIT_SNAPSHOT").is_some())
+                .then(crate::onboarding::Tour::start),
+            updater: crate::updater::Updater::new(std::env::var_os("QUBIT_SNAPSHOT").is_some()),
+            _update_loop: None,
+            _update_on_quit: None,
             _snapshot_task: None,
             _subs: subs,
         };
@@ -854,6 +866,7 @@ impl Workspace {
 
     /// Start initial cluster load & background live watch after the entity is registered in GPUI.
     pub fn start(&mut self, cx: &mut Context<Self>) {
+        self.start_updater(cx);
         if !self.is_demo_active() {
             self.refresh_cluster(cx);
         }
@@ -2059,6 +2072,8 @@ impl Workspace {
         all.push(PaletteItem::RefreshCluster);
         all.push(PaletteItem::ToggleSidebar);
         all.push(PaletteItem::ToggleLiveWatch);
+        all.push(PaletteItem::CheckForUpdates);
+        all.push(PaletteItem::ShowTour);
 
         // Contexts
         for (i, c) in self.contexts.iter().enumerate() {
@@ -2208,6 +2223,8 @@ impl Workspace {
                 self.set_ssh_mode(on, window, cx);
                 return;
             }
+            PaletteItem::CheckForUpdates => self.check_for_updates(true, cx),
+            PaletteItem::ShowTour => self.open_tour(window, cx),
             PaletteItem::Ssh(item) => {
                 window.focus(&self.focus_handle);
                 self.set_ssh_mode(true, window, cx);
@@ -2404,6 +2421,9 @@ impl Focusable for Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(tour) = self.tour {
+            return self.render_tour(tour, window, cx).into_any_element();
+        }
         self.ensure_table_cache();
         let anim_zoom = tween("app-zoom", self.zoom, Transition::MICRO, window);
         window.set_rem_size(gpui::px(16.0 * anim_zoom));
@@ -2828,6 +2848,7 @@ impl Render for Workspace {
                         ),
                 )
             })
+            .into_any_element()
     }
 }
 

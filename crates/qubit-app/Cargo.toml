@@ -20,6 +20,7 @@ futures.workspace = true
 gpui.workspace = true
 image.workspace = true
 raw-window-handle = "0.6"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 qubit-kube.workspace = true
 qubit-model.workspace = true
 qubit-ssh.workspace = true
@@ -28,5 +29,6 @@ qubit-ui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
+sha2 = "0.10"
 tokio.workspace = true
 uuid = { version = "1", features = ["v4", "serde"] }

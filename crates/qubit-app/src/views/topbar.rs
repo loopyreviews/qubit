@@ -259,13 +259,35 @@ impl Workspace {
                     )
                     .child(qubit_kbd("⌘K", &t)),
             )
-            // Right group: Light/Dark icon + single Refresh / Spinning Sync icon
+            // Right group: Restart to update (when one is staged) + Light/Dark icon + Refresh / Sync
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(4.0))
                     .flex_shrink_0()
+                    .when(self.updater.ready_version().is_some(), |d| {
+                        d.child(
+                            div()
+                                .id("restart-to-update")
+                                .flex()
+                                .items_center()
+                                .gap(px(5.0))
+                                .h(px(28.0))
+                                .px(px(11.0))
+                                .mr(px(4.0))
+                                .rounded(px(999.0))
+                                .bg(t.accent)
+                                .text_color(gpui::white())
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .cursor_pointer()
+                                .hover(|s| s.opacity(0.86))
+                                .on_click(cx.listener(|this, _, window, cx| this.restart_to_update(window, cx)))
+                                .child(qubit_icon("download", 13.0, gpui::white()))
+                                .child("Restart to update"),
+                        )
+                    })
                     .child(
                         qubit_icon_button(
                             "theme-toggle-btn",

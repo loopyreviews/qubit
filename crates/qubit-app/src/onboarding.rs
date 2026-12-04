@@ -1,0 +1,301 @@
+//! The welcome tour: a few full-window cards in the Rex homepage's shape (a grey copy tile beside
+//! two gradient tiles with the app on them), ending on the choice to create an account, sign in,
+//! or carry on without one. Shown once per Mac; the palette can open it again.
+
+use crate::workspace::Workspace;
+use gpui::{
+    Context, FontWeight, KeyDownEvent, ObjectFit, SharedString, Window, div, img, prelude::*, relative,
+};
+use qubit_model::VaultState;
+use qubit_ui::{FONT_SANS, QubitTheme, Transition, alpha, spx as px, tween, tween_from};
+use std::path::PathBuf;
+
+struct Card {
+    title: &'static str,
+    line: &'static str,
+}
+
+const CARDS: [Card; 5] = [
+    Card { title: "Meet Qubit.", line: "Kubernetes and SSH, in one native app." },
+    Card { title: "Every cluster, live.", line: "Resources, logs and a shell in any pod." },
+    Card { title: "Every server, one keystroke away.", line: "Hosts, keys, port forwards and files." },
+    Card { title: "Everything is ⌘K away.", line: "Jump to any cluster, view, pod or host." },
+    Card { title: "Sync your vault.", line: "Encrypted end to end, on all your Macs." },
+];
+const LAST: usize = CARDS.len() - 1;
+
+/// Where the tour is: the card shown, the one it came from (for the crossfade) and a counter that
+/// restarts the transition on every move.
+#[derive(Clone, Copy, Debug)]
+pub struct Tour {
+    step: usize,
+    from: usize,
+    moves: usize,
+}
+
+impl Tour {
+    /// From the first card, or QUBIT_TOUR_STEP's (for snapshots of one card).
+    pub fn start() -> Self {
+        let step = std::env::var("QUBIT_TOUR_STEP").ok().and_then(|v| v.parse().ok()).unwrap_or(0).min(LAST);
+        Self { step, from: step, moves: 0 }
+    }
+}
+
+fn prefs_path() -> PathBuf {
+    qubit_vault::QubitVault::default_data_dir().join("app-prefs.json")
+}
+
+/// Whether to open the tour at launch: once per Mac, or whenever QUBIT_ONBOARDING=1. Snapshot runs
+/// skip it unless asked.
+pub fn should_show(quiet: bool) -> bool {
+    if std::env::var("QUBIT_ONBOARDING").as_deref() == Ok("1") {
+        return true;
+    }
+    if quiet {
+        return false;
+    }
+    let done = std::fs::read(prefs_path())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v.get("onboarded").is_some());
+    !done
+}
+
+/// Remembers that this Mac finished the tour. Best effort: failing only shows it once more.
+fn remember_done() {
+    let path = prefs_path();
+    let mut prefs = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or_else(|| serde_json::json!({}));
+    prefs["onboarded"] = serde_json::Value::String(crate::updater::current_version().into());
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(bytes) = serde_json::to_vec_pretty(&prefs) {
+        let _ = std::fs::write(path, bytes);
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Finish {
+    /// Into the app as it is.
+    Done,
+    /// Into SSH mode's account screen, on create or sign in.
+    Account { sign_in: bool },
+}
+
+impl Workspace {
+    pub fn open_tour(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tour = Some(Tour { step: 0, from: 0, moves: 0 });
+        window.focus(&self.focus_handle);
+        cx.notify();
+    }
+
+    fn tour_go(&mut self, to: usize, cx: &mut Context<Self>) {
+        if let Some(tour) = self.tour.as_mut()
+            && to != tour.step
+            && to <= LAST
+        {
+            tour.from = tour.step;
+            tour.step = to;
+            tour.moves += 1;
+            cx.notify();
+        }
+    }
+
+    fn tour_finish(&mut self, how: Finish, window: &mut Window, cx: &mut Context<Self>) {
+        self.tour = None;
+        remember_done();
+        if let Finish::Account { sign_in } = how {
+            self.ssh.update(cx, |s, _| s.onboarding.sign_in = sign_in);
+            self.set_ssh_mode(true, window, cx);
+        }
+        window.focus(&self.focus_handle);
+        cx.notify();
+    }
+
+    pub(crate) fn render_tour(&mut self, tour: Tour, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = QubitTheme::of(cx);
+        let dark = t.is_dark();
+        let mode = if dark { "dark" } else { "light" };
+        let has_account = !matches!(self.ssh.read(cx).state, VaultState::NoAccount);
+        let step = tour.step;
+        let card = &CARDS[step];
+        let (title, line) = if step == LAST && has_account {
+            ("You're all set.", "Your vault is already on this Mac.")
+        } else {
+            (card.title, card.line)
+        };
+
+        // The new card settles in: art crossfades, copy fades and rises a few points.
+        let p = tween_from(("tour-step", tour.moves), if tour.moves == 0 { 1.0 } else { 0.0 }, 1.0, Transition::ms(320, qubit_ui::Ease::SWIFT), window);
+        let dot_x = tween("tour-dot", step as f32, Transition::PANEL, window);
+
+        let art = |kind: &str, n: usize, opacity: f32| {
+            img(SharedString::from(format!("onboarding/{kind}{}-{mode}.jpg", n + 1)))
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                // A parent's radius doesn't clip images, so the image carries its own.
+                .rounded(px(14.0))
+                .opacity(opacity)
+        };
+        let art_tile = |kind: &'static str| {
+            div()
+                .relative()
+                .size_full()
+                .rounded(px(14.0))
+                .overflow_hidden()
+                .bg(t.pane)
+                .when(p < 1.0, |d| d.child(art(kind, tour.from, 1.0)))
+                .child(art(kind, step, p))
+        };
+
+        let pill = |id: &'static str, label: &'static str, primary: bool| {
+            let (bg, fg) = if primary { (t.ink, t.page) } else { (t.pill_secondary, t.ink_soft) };
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(40.0))
+                .px(px(18.0))
+                .rounded(px(999.0))
+                .bg(bg)
+                .text_color(fg)
+                .text_size(px(15.0))
+                .font_weight(if primary { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                .cursor_pointer()
+                .hover(move |s| s.bg(alpha(bg, 0.86)))
+                .child(label)
+        };
+
+        let buttons = div().flex().flex_wrap().items_center().gap(px(8.0)).map(|d| {
+            if step < LAST {
+                d.child(pill("tour-next", "Continue", true).on_click(cx.listener(move |this, _, _, cx| this.tour_go(step + 1, cx))))
+                    .when(step > 0, |d| {
+                        d.child(pill("tour-back", "Back", false).on_click(cx.listener(move |this, _, _, cx| this.tour_go(step - 1, cx))))
+                    })
+            } else if has_account {
+                d.child(pill("tour-open", "Open Qubit", true).on_click(cx.listener(|this, _, w, cx| this.tour_finish(Finish::Done, w, cx))))
+            } else {
+                d.child(pill("tour-create", "Create account", true).on_click(
+                    cx.listener(|this, _, w, cx| this.tour_finish(Finish::Account { sign_in: false }, w, cx)),
+                ))
+                .child(pill("tour-sign-in", "Sign in", false).on_click(
+                    cx.listener(|this, _, w, cx| this.tour_finish(Finish::Account { sign_in: true }, w, cx)),
+                ))
+                .child(pill("tour-later", "Not now", false).on_click(cx.listener(|this, _, w, cx| this.tour_finish(Finish::Done, w, cx))))
+            }
+        });
+
+        // Step dots: a track of small dots with a wider pill gliding to the current one.
+        const DOT: f32 = 6.0;
+        const DOT_GAP: f32 = 6.0;
+        const ACTIVE_W: f32 = 18.0;
+        let dots = div()
+            .relative()
+            .h(px(DOT))
+            .w(px(CARDS.len() as f32 * (DOT + DOT_GAP) - DOT_GAP + (ACTIVE_W - DOT)))
+            .children((0..CARDS.len()).map(|i| {
+                let x = i as f32 * (DOT + DOT_GAP) + if (i as f32) > dot_x { ACTIVE_W - DOT } else { 0.0 };
+                div().absolute().top_0().left(px(x)).size(px(DOT)).rounded(px(999.0)).bg(t.rule_strong)
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(dot_x * (DOT + DOT_GAP)))
+                    .w(px(ACTIVE_W))
+                    .h(px(DOT))
+                    .rounded(px(999.0))
+                    .bg(t.ink),
+            );
+
+        let copy = div()
+            .flex_shrink_0()
+            .w(relative(0.34))
+            .min_w(px(360.0))
+            .max_w(px(520.0))
+            .h_full()
+            .rounded(px(14.0))
+            .bg(t.pane)
+            .flex()
+            .flex_col()
+            .px(px(44.0))
+            .pt(px(56.0))
+            .pb(px(48.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(dots)
+                    .when(step < LAST, |d| {
+                        d.child(
+                            div()
+                                .id("tour-skip")
+                                .px(px(12.0))
+                                .h(px(28.0))
+                                .flex()
+                                .items_center()
+                                .rounded(px(999.0))
+                                .bg(t.pill_secondary)
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.ink_soft)
+                                .cursor_pointer()
+                                .hover(|s| s.bg(t.pill_secondary_hover))
+                                .on_click(cx.listener(|this, _, w, cx| this.tour_finish(Finish::Done, w, cx)))
+                                .child("Skip"),
+                        )
+                    }),
+            )
+            .child(div().flex_1())
+            .child(
+                img("onboarding/icon.png")
+                    .size(px(64.0))
+                    .mb(px(26.0)),
+            )
+            .child(
+                div()
+                    .opacity(p)
+                    .mt(px((1.0 - p) * 10.0))
+                    .font_family(FONT_SANS)
+                    .text_size(px(34.0))
+                    .line_height(relative(1.12))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(div().text_color(t.ink).child(title))
+                    .child(div().text_color(t.muted).child(line)),
+            )
+            .child(div().mt(px(30.0)).child(buttons));
+
+        div()
+            .id("tour")
+            .key_context("QubitTour")
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
+                match ev.keystroke.key.as_str() {
+                    "enter" | "right" if step < LAST => this.tour_go(step + 1, cx),
+                    "left" if step > 0 => this.tour_go(step - 1, cx),
+                    "escape" => this.tour_finish(Finish::Done, window, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .size_full()
+            .bg(t.page)
+            .text_color(t.ink)
+            .font_family(FONT_SANS)
+            .p(px(6.0))
+            .flex()
+            .gap(px(6.0))
+            .child(copy)
+            .child(div().flex_1().min_w_0().h_full().child(art_tile("step")))
+            .child(div().flex_shrink_0().w(relative(0.2)).h_full().child(art_tile("side")))
+    }
+}
