@@ -417,6 +417,7 @@ pub struct Workspace {
 
     // Inspector State
     pub selected_uid: Option<String>,
+    pub last_inspected_row: Option<ResourceRow>,
     pub inspector_tab: InspectorTab,
     pub strip_managed_fields: bool,
     pub reveal_secrets: bool,
@@ -629,6 +630,7 @@ impl Workspace {
             context_menu_uid: None,
             hidden_columns: HashMap::new(),
             selected_uid: None,
+            last_inspected_row: None,
             inspector_tab: InspectorTab::Overview,
             strip_managed_fields: true,
             reveal_secrets: false,
@@ -2195,6 +2197,9 @@ impl Render for Workspace {
 
         let t = QubitTheme::of(cx);
         let selected_row = self.selected_resource().cloned();
+        if let Some(ref row) = selected_row {
+            self.last_inspected_row = Some(row.clone());
+        }
         let sidebar_p = tween(
             "sidebar-slide",
             if self.sidebar_open { 1.0 } else { 0.0 },
@@ -2207,6 +2212,14 @@ impl Render for Workspace {
             Transition::PANEL,
             window,
         );
+        if selected_row.is_none() && inspector_p <= 0.005 {
+            self.last_inspected_row = None;
+        }
+        let inspector_row = if inspector_p > 0.005 {
+            selected_row.as_ref().or(self.last_inspected_row.as_ref())
+        } else {
+            None
+        };
         let toast_p = if self.toast.is_some() {
             tween_from("toast-slide", 0.0, 1.0, Transition::OVERLAY, window)
         } else {
@@ -2390,8 +2403,8 @@ impl Render for Workspace {
                                 self.render_resource_table(window, cx).into_any_element()
                             }),
                     )
-                    // Smoothly animated & drag-resizable Right Bento Inspector Pane
-                    .when_some(selected_row.as_ref(), |d, row| {
+                    // Smoothly animated & drag-resizable Right Bento Inspector Pane (slides cleanly in AND out!)
+                    .when_some(inspector_row, |d, row| {
                         let is_active = dragging == Some(PaneDivider::Inspector);
                         let handle_col = if is_active { t.violet } else { t.rule_strong };
                         d.child(
@@ -2440,7 +2453,13 @@ impl Render for Workspace {
                                 .flex_shrink_0()
                                 .overflow_hidden()
                                 .opacity(inspector_p.powf(0.75))
-                                .child(self.render_inspector(row, window, cx)),
+                                .child(
+                                    div()
+                                        .w(px(inspector_w))
+                                        .h_full()
+                                        .flex_shrink_0()
+                                        .child(self.render_inspector(row, window, cx)),
+                                ),
                         )
                     }),
             )
