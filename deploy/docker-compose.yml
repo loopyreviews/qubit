@@ -18,11 +18,13 @@ services:
     restart: unless-stopped
     environment:
       QUBIT_SECRET_KEY: ${QUBIT_SECRET_KEY:?set QUBIT_SECRET_KEY in .env (openssl rand -base64 32)}
+      QUBIT_SECRET_KEY_PREVIOUS: ${QUBIT_SECRET_KEY_PREVIOUS:-}
       QUBIT_PUBLIC_URL: ${QUBIT_PUBLIC_URL:-http://localhost:8787}
       DATABASE_URL: ${DATABASE_URL:-sqlite:///data/qubit.db}
       QUBIT_ALLOW_SIGNUPS: ${QUBIT_ALLOW_SIGNUPS:-true}
       QUBIT_SMTP_URL: ${QUBIT_SMTP_URL:-}
       QUBIT_SMTP_FROM: ${QUBIT_SMTP_FROM:-}
+      QUBIT_SMTP_HELO: ${QUBIT_SMTP_HELO:-}
       QUBIT_TRUST_PROXY: ${QUBIT_TRUST_PROXY:-false}
       RUST_LOG: ${RUST_LOG:-info}
     ports:
