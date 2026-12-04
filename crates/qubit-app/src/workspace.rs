@@ -4,18 +4,18 @@
 
 use crate::snapshot;
 use gpui::{
-    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton,
-    MouseDownEvent, MouseMoveEvent, Render, ScrollHandle, Subscription, Task,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Render, ScrollHandle, Subscription, Task,
     UniformListScrollHandle, Window, actions, div, prelude::*,
 };
 use qubit_kube::{
-    ClusterSnapshot, KubeContextInfo, ResourceGroup, ResourceKind, ResourceRow, demo_snapshot,
-    list_contexts,
+    ClusterSnapshot, ExecSessionEvent, ExecSessionHandle, KubeContextInfo, ResourceGroup,
+    ResourceKind, ResourceRow, demo_snapshot, list_contexts,
 };
 use qubit_ui::{
-    InputChanged, InputEscaped, InputSubmitted, QubitInput, QubitTheme, Transition,
-    active_selected_text, alpha, clear_active_selection, qubit_root, select_all_active_text,
-    spx as px, tween, tween_from,
+    FONT_SANS, GhosttyTerminal, InputChanged, InputEscaped, InputSubmitted, QubitInput,
+    QubitTheme, TerminalEvent, Transition, active_selected_text, alpha, clear_active_selection,
+    qubit_icon, qubit_root, select_all_active_text, spx as px, tween, tween_from,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -51,6 +51,7 @@ actions!(
 
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some("QubitWorkspace");
+    let non_term = Some("QubitWorkspace && !GhosttyTerminal");
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-=", ZoomIn, None),
@@ -62,12 +63,12 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-r", RefreshCluster, ctx),
         KeyBinding::new("cmd-shift-l", ToggleTheme, ctx),
         KeyBinding::new("cmd-f", FocusFilter, ctx),
-        KeyBinding::new("cmd-c", CopySelection, ctx),
-        KeyBinding::new("cmd-a", SelectAllText, ctx),
-        KeyBinding::new("escape", EscapeAll, ctx),
-        KeyBinding::new("up", NavUp, ctx),
-        KeyBinding::new("down", NavDown, ctx),
-        KeyBinding::new("enter", NavConfirm, ctx),
+        KeyBinding::new("cmd-c", CopySelection, non_term),
+        KeyBinding::new("cmd-a", SelectAllText, non_term),
+        KeyBinding::new("escape", EscapeAll, non_term),
+        KeyBinding::new("up", NavUp, non_term),
+        KeyBinding::new("down", NavDown, non_term),
+        KeyBinding::new("enter", NavConfirm, non_term),
         KeyBinding::new("cmd-1", JumpOverview, ctx),
         KeyBinding::new("cmd-2", JumpPods, ctx),
         KeyBinding::new("cmd-3", JumpDeployments, ctx),
@@ -104,6 +105,14 @@ pub struct TelemetrySample {
 pub enum PaneDivider {
     Sidebar,
     Inspector,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExecStatus {
+    Idle,
+    Connecting,
+    Connected,
+    Disconnected(Option<String>),
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -200,11 +209,12 @@ pub struct Workspace {
     pub log_scroll: ScrollHandle,
     log_task: Option<Task<()>>,
 
-    // Interactive Pod Exec
-    pub exec_input: Entity<QubitInput>,
-    pub exec_scroll: ScrollHandle,
-    pub exec_history: Vec<(String, String)>,
-    pub exec_running: bool,
+    // Persistent Interactive Pod Exec (Ghostty VT)
+    pub exec_terminal: Entity<GhosttyTerminal>,
+    pub exec_status: ExecStatus,
+    exec_session: Option<ExecSessionHandle>,
+    exec_task: Option<Task<()>>,
+    exec_session_gen: u64,
 
     // Dynamic CRD Instances
     pub crd_instances: Vec<(String, Option<String>, String, serde_json::Value)>,
@@ -266,8 +276,7 @@ impl Workspace {
             cx.new(|cx| QubitInput::new("Type a cluster, view, pod, or command…", window, cx).bare());
         let log_filter_input =
             cx.new(|cx| QubitInput::new("Filter logs…", window, cx).bare().obsidian());
-        let exec_input =
-            cx.new(|cx| QubitInput::new("ls -la /app", window, cx).bare().obsidian().mono());
+        let exec_terminal = cx.new(GhosttyTerminal::new);
 
         let mut subs = Vec::new();
         subs.push(cx.subscribe(&filter_input, |this, _, ev: &InputChanged, cx| {
@@ -305,11 +314,22 @@ impl Workspace {
             this.palette_open = false;
             cx.notify();
         }));
-        subs.push(cx.subscribe(&exec_input, |this, _, ev: &InputSubmitted, cx| {
-            let cmd = ev.0.trim().to_string();
-            if !cmd.is_empty() {
-                this.exec_input.update(cx, |i, cx| i.clear(cx));
-                this.run_exec_command(cmd, cx);
+        subs.push(cx.subscribe(&exec_terminal, |this, _, ev: &TerminalEvent, cx| {
+            match ev {
+                TerminalEvent::Input(bytes) => {
+                    if let Some(ref handle) = this.exec_session {
+                        handle.write(bytes.clone());
+                    }
+                }
+                TerminalEvent::Resize { cols, rows } => {
+                    if let Some(ref handle) = this.exec_session {
+                        handle.resize(*cols, *rows);
+                    }
+                }
+                TerminalEvent::Copied => {
+                    this.toast = Some("Copied selection".into());
+                    cx.notify();
+                }
             }
         }));
 
@@ -373,10 +393,11 @@ impl Workspace {
             log_filter_input,
             log_scroll: ScrollHandle::new(),
             log_task: None,
-            exec_input,
-            exec_scroll: ScrollHandle::new(),
-            exec_history: Vec::new(),
-            exec_running: false,
+            exec_terminal,
+            exec_status: ExecStatus::Idle,
+            exec_session: None,
+            exec_task: None,
+            exec_session_gen: 0,
             crd_instances: Vec::new(),
             crd_loading: false,
             popover: ActivePopover::None,
@@ -523,6 +544,7 @@ impl Workspace {
             self.row_drag_moved = false;
             self.log_task = None;
             self.log_streaming = false;
+            self.stop_exec_session();
             self.popover = ActivePopover::None;
             cx.notify();
         }
@@ -540,7 +562,7 @@ impl Workspace {
         self.error = None;
         self.telemetry_history.clear();
         self.log_task = None;
-        self.exec_history.clear();
+        self.stop_exec_session();
         self.refresh_cluster(cx);
     }
 
@@ -727,13 +749,16 @@ impl Workspace {
     }
 
     pub fn select_resource_by_uid(&mut self, uid: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_uid.as_deref() == Some(uid) {
+            return;
+        }
         self.selected_uid = Some(uid.to_string());
         self.reveal_secrets = false;
         self.log_previous = false;
         self.log_lines.clear();
         self.log_task = None;
         self.log_streaming = false;
-        self.exec_history.clear();
+        self.stop_exec_session();
         self.crd_instances.clear();
         self.active_container = self
             .selected_resource()
@@ -751,10 +776,11 @@ impl Workspace {
         }
         if self.inspector_tab == InspectorTab::Logs {
             self.start_log_stream(cx);
+        } else if self.inspector_tab == InspectorTab::Exec {
+            self.start_exec_session(window, cx);
         } else if self.inspector_tab == InspectorTab::CrdInstances {
             self.load_crd_instances(cx);
         }
-        let _ = window;
         cx.notify();
     }
 
@@ -762,26 +788,37 @@ impl Workspace {
         self.selected_uid = None;
         self.log_task = None;
         self.log_streaming = false;
+        self.stop_exec_session();
         cx.notify();
     }
 
     pub fn set_inspector_tab(&mut self, tab: InspectorTab, window: &mut Window, cx: &mut Context<Self>) {
+        let was_exec = self.inspector_tab == InspectorTab::Exec;
         self.inspector_tab = tab;
         match tab {
-            InspectorTab::Logs => self.start_log_stream(cx),
+            InspectorTab::Logs => {
+                self.stop_exec_session();
+                self.start_log_stream(cx);
+            }
             InspectorTab::Exec => {
                 self.log_task = None;
                 self.log_streaming = false;
-                window.focus(&self.exec_input.read(cx).focus_handle(cx));
+                if !was_exec || self.exec_session.is_none() {
+                    self.start_exec_session(window, cx);
+                } else {
+                    window.focus(&self.exec_terminal.read(cx).focus_handle(cx));
+                }
             }
             InspectorTab::CrdInstances => {
                 self.log_task = None;
                 self.log_streaming = false;
+                self.stop_exec_session();
                 self.load_crd_instances(cx);
             }
             _ => {
                 self.log_task = None;
                 self.log_streaming = false;
+                self.stop_exec_session();
             }
         }
         cx.notify();
@@ -863,49 +900,115 @@ impl Workspace {
         }));
     }
 
-    pub fn run_exec_command(&mut self, command: String, cx: &mut Context<Self>) {
+    /// Tear down any live Kubernetes PTY exec session immediately when leaving the Exec tab.
+    pub fn stop_exec_session(&mut self) {
+        self.exec_session_gen = self.exec_session_gen.wrapping_add(1);
+        self.exec_session = None;
+        self.exec_task = None;
+        self.exec_status = ExecStatus::Idle;
+    }
+
+    /// Open a persistent interactive Ghostty VT shell over Kubernetes WebSocket exec
+    /// for the currently selected pod and container.
+    pub fn start_exec_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.stop_exec_session();
         let Some(row) = self.selected_resource().cloned() else {
             return;
         };
+        if !row.kind.supports_exec() {
+            return;
+        }
+
         let ns = row.namespace.unwrap_or_else(|| "default".into());
         let pod = row.name;
         let container = self.active_container.clone();
         let ctx_name = self.active_context_name();
         let is_demo = self.is_demo_active();
+        let (cols, rows) = self.exec_terminal.read(cx).size();
 
-        self.exec_running = true;
+        self.exec_terminal.update(cx, |term, cx| term.reset(cx));
+        window.focus(&self.exec_terminal.read(cx).focus_handle(cx));
+        self.exec_status = ExecStatus::Connecting;
+        self.exec_session_gen = self.exec_session_gen.wrapping_add(1);
+        let session_gen = self.exec_session_gen;
+
+        let (handle, mut rx) = {
+            let _guard = tokio_rt().enter();
+            qubit_kube::spawn_pod_exec_session(
+                ctx_name, is_demo, ns, pod, container, cols, rows,
+            )
+        };
+        self.exec_session = Some(handle);
         cx.notify();
 
-        let cmd_for_task = command.clone();
-        let (tx, rx) = futures::channel::oneshot::channel();
-        tokio_rt().spawn(async move {
-            let res = qubit_kube::exec_pod_command(
-                &ctx_name,
-                is_demo,
-                &ns,
-                &pod,
-                container,
-                &cmd_for_task,
-            )
-            .await;
-            let _ = tx.send(res);
-        });
+        self.exec_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let mut output_buf: Vec<u8> = Vec::new();
+                let mut connected = false;
+                let mut closed_reason: Option<Option<String>> = None;
+                let mut channel_ended = false;
 
-        cx.spawn(async move |this, cx| {
-            if let Ok(res) = rx.await {
-                let _ = this.update(cx, |ws, cx| {
-                    ws.exec_running = false;
-                    let output = match res {
-                        Ok(out) => out,
-                        Err(e) => format!("exec error: {e:#}"),
-                    };
-                    ws.exec_history.push((command, output));
-                    ws.exec_scroll.scroll_to_bottom();
-                    cx.notify();
-                });
+                loop {
+                    match rx.try_recv() {
+                        Ok(ExecSessionEvent::Connected) => connected = true,
+                        Ok(ExecSessionEvent::Output(bytes)) => output_buf.extend_from_slice(&bytes),
+                        Ok(ExecSessionEvent::Closed(reason)) => {
+                            closed_reason = Some(reason);
+                            channel_ended = true;
+                            break;
+                        }
+                        Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
+                        Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
+                            channel_ended = true;
+                            break;
+                        }
+                    }
+                }
+
+                if connected || !output_buf.is_empty() || closed_reason.is_some() || channel_ended {
+                    let keep_going = this
+                        .update(cx, |ws, cx| {
+                            if ws.exec_session_gen != session_gen {
+                                return false;
+                            }
+                            if connected && ws.exec_status == ExecStatus::Connecting {
+                                ws.exec_status = ExecStatus::Connected;
+                            }
+                            if !output_buf.is_empty() {
+                                ws.exec_terminal.update(cx, |term, cx| {
+                                    term.feed_bytes(&output_buf, cx);
+                                });
+                            }
+                            if let Some(reason) = closed_reason {
+                                ws.exec_session = None;
+                                ws.exec_status = ExecStatus::Disconnected(reason.clone());
+                                let notice = match reason {
+                                    Some(err) => format!(
+                                        "\r\n\x1b[38;2;242;109;109m[{err}]\x1b[0m\r\n"
+                                    ),
+                                    None => "\r\n\x1b[38;2;142;142;148m[Session ended — click Reconnect to start a new shell]\x1b[0m\r\n".to_string(),
+                                };
+                                ws.exec_terminal.update(cx, |term, cx| {
+                                    term.write_local_notice(&notice, cx);
+                                });
+                            } else if channel_ended {
+                                ws.exec_session = None;
+                                ws.exec_status = ExecStatus::Disconnected(None);
+                            }
+                            cx.notify();
+                            !channel_ended
+                        })
+                        .unwrap_or(false);
+
+                    if !keep_going {
+                        break;
+                    }
+                }
             }
-        })
-        .detach();
+        }));
     }
 
     pub fn load_crd_instances(&mut self, cx: &mut Context<Self>) {
@@ -1688,28 +1791,83 @@ impl Render for Workspace {
             .child(self.render_popovers(window, cx))
             // Command Palette Modal (`⌘K`)
             .child(self.render_palette(window, cx))
-            // Crisp Bottom-Right Toast Notification Pill (pure fade-in at final position)
+            // Bottom-Right Pill Toast Notification (left circular icon badge + message + right × dismiss)
             .when_some(self.toast.clone(), |d, msg| {
+                let lower = msg.to_ascii_lowercase();
+                let is_err = lower.contains("failed") || lower.contains("error");
+                let is_warn = !is_err && lower.contains("warn");
+                let (badge_bg, badge_icon, badge_fg) = if is_err {
+                    (t.err, "alert-triangle", t.obsidian)
+                } else if is_warn {
+                    (t.amber, "alert-triangle", t.obsidian)
+                } else {
+                    (t.ink, "check", t.page)
+                };
+
                 d.child(
                     div()
                         .id("qubit-toast")
                         .absolute()
-                        .bottom(px(16.0))
-                        .right(px(16.0))
+                        .bottom(px(18.0))
+                        .right(px(18.0))
                         .occlude()
                         .opacity(toast_p)
-                        .px(px(14.0))
-                        .py(px(8.0))
+                        .pl(px(9.0))
+                        .pr(px(7.0))
+                        .py(px(7.0))
                         .rounded(px(999.0))
-                        .bg(t.ink)
-                        .text_color(t.page)
-                        .text_size(px(12.5))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toast = None;
-                            cx.notify();
-                        }))
-                        .child(msg),
+                        .bg(t.card)
+                        .border_1()
+                        .border_color(alpha(t.ink, 0.14))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation();
+                        })
+                        .on_mouse_up(MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation();
+                        })
+                        // Left circular status icon badge
+                        .child(
+                            div()
+                                .size(px(20.0))
+                                .rounded(px(999.0))
+                                .bg(badge_bg)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_shrink_0()
+                                .child(qubit_icon(badge_icon, 12.0, badge_fg)),
+                        )
+                        // Toast message
+                        .child(
+                            div()
+                                .font_family(FONT_SANS)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_size(px(12.5))
+                                .text_color(t.ink)
+                                .child(msg),
+                        )
+                        // Right circular × dismiss button
+                        .child(
+                            div()
+                                .id("qubit-toast-close")
+                                .size(px(22.0))
+                                .rounded(px(999.0))
+                                .bg(alpha(t.ink, 0.10))
+                                .hover(|s| s.bg(alpha(t.ink, 0.18)))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_shrink_0()
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toast = None;
+                                    cx.notify();
+                                }))
+                                .child(qubit_icon("x", 11.5, t.ink)),
+                        ),
                 )
             })
     }

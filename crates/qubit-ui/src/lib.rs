@@ -7,6 +7,7 @@ pub mod input;
 pub mod motion;
 pub mod selectable;
 pub mod syntax;
+pub mod terminal;
 pub mod theme;
 
 pub use assets::Assets;
@@ -23,6 +24,7 @@ pub use syntax::{
     cli_command_highlights, highlight_cli_command, highlight_log_line, highlight_yaml_line,
     log_document_highlights, yaml_document_highlights,
 };
+pub use terminal::{GhosttyTerminal, TerminalEvent};
 pub use theme::{FONT_BRAND, FONT_MONO, FONT_SANS, Mode, QubitTheme, alpha, hex, hexa, mix};
 
 use gpui::{App, Rems, rems};

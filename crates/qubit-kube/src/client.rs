@@ -7,7 +7,7 @@ use crate::helm::extract_helm_releases;
 use crate::types::*;
 use anyhow::{Context, Result, bail};
 use chrono::Utc;
-use futures::{AsyncBufReadExt, StreamExt};
+use futures::{AsyncBufReadExt, SinkExt, StreamExt};
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, ReplicaSet, StatefulSet};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
@@ -19,14 +19,17 @@ use k8s_openapi::api::networking::v1::{Ingress, NetworkPolicy};
 use k8s_openapi::api::rbac::v1::{ClusterRole, ClusterRoleBinding, Role, RoleBinding};
 use k8s_openapi::api::storage::v1::StorageClass;
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
-use kube::api::{AttachParams, DeleteParams, DynamicObject, ListParams, LogParams, Patch, PatchParams};
+use kube::api::{
+    AttachParams, DeleteParams, DynamicObject, ListParams, LogParams, Patch, PatchParams,
+    TerminalSize,
+};
 use kube::config::{KubeConfigOptions, Kubeconfig};
 use kube::discovery::ApiResource;
 use kube::{Api, Client, Config};
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Build a `kube::Client` for a named context with crisp timeouts so unreachable clusters fail fast.
 pub async fn connect_context(context_name: &str) -> Result<(Client, String)> {
@@ -43,6 +46,25 @@ pub async fn connect_context(context_name: &str) -> Result<(Client, String)> {
     cfg.read_timeout = Some(Duration::from_secs(12));
     cfg.write_timeout = Some(Duration::from_secs(12));
     let client = Client::try_from(cfg).context("failed to initialize kube HTTP/2 client")?;
+    Ok((client, server))
+}
+
+/// Build a `kube::Client` for long-lived interactive streams (WebSocket exec / log follow)
+/// without an idle read timeout so persistent shells stay open while the user is on the tab.
+pub async fn connect_context_streaming(context_name: &str) -> Result<(Client, String)> {
+    let kubeconfig = Kubeconfig::read().context("could not read ~/.kube/config")?;
+    let opts = KubeConfigOptions {
+        context: Some(context_name.to_string()),
+        ..Default::default()
+    };
+    let mut cfg = Config::from_custom_kubeconfig(kubeconfig, &opts)
+        .await
+        .with_context(|| format!("failed to load kubeconfig context `{context_name}`"))?;
+    let server = cfg.cluster_url.to_string();
+    cfg.connect_timeout = Some(Duration::from_secs(8));
+    cfg.read_timeout = None;
+    cfg.write_timeout = Some(Duration::from_secs(30));
+    let client = Client::try_from(cfg).context("failed to initialize streaming kube client")?;
     Ok((client, server))
 }
 
@@ -573,6 +595,446 @@ pub async fn exec_pod_command(
         out = "(no output)".into();
     }
     Ok(out)
+}
+
+/// Events streamed back from a persistent interactive pod exec PTY session.
+#[derive(Debug, Clone)]
+pub enum ExecSessionEvent {
+    /// Interactive shell WebSocket is open and ready for input.
+    Connected,
+    /// Raw VT/ANSI bytes emitted by the remote container PTY.
+    Output(Vec<u8>),
+    /// Session ended (gracefully with `None`, or with an error message).
+    Closed(Option<String>),
+}
+
+/// Live handle for a persistent interactive Kubernetes TTY exec session.
+/// Dropping this handle cleanly closes the stdin/resize channels and tears down
+/// the remote WebSocket exec stream so no orphaned shells linger.
+#[derive(Debug)]
+pub struct ExecSessionHandle {
+    stdin_tx: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    resize_tx: tokio::sync::mpsc::UnboundedSender<(u16, u16)>,
+    shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl ExecSessionHandle {
+    /// Write raw keyboard / paste / terminal-response bytes to the remote PTY stdin.
+    pub fn write(&self, bytes: Vec<u8>) {
+        if !bytes.is_empty() {
+            let _ = self.stdin_tx.send(bytes);
+        }
+    }
+
+    /// Notify the remote container PTY of a terminal resize (`cols`, `rows`).
+    pub fn resize(&self, cols: u16, rows: u16) {
+        let _ = self.resize_tx.send((cols.max(2), rows.max(2)));
+    }
+
+    /// Explicitly tear down the remote session.
+    pub fn close(&mut self) {
+        if let Some(tx) = self.shutdown_tx.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+impl Drop for ExecSessionHandle {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+/// Spawn a persistent interactive PTY shell inside a Pod container over Kubernetes WebSocket exec.
+/// Returns a handle for sending stdin/resize events and an unbounded receiver for PTY output.
+pub fn spawn_pod_exec_session(
+    context_name: String,
+    is_demo: bool,
+    namespace: String,
+    pod_name: String,
+    container: Option<String>,
+    initial_cols: u16,
+    initial_rows: u16,
+) -> (
+    ExecSessionHandle,
+    tokio::sync::mpsc::UnboundedReceiver<ExecSessionEvent>,
+) {
+    let (stdin_tx, stdin_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+    let (resize_tx, resize_rx) = tokio::sync::mpsc::unbounded_channel::<(u16, u16)>();
+    let (event_tx, event_rx) = tokio::sync::mpsc::unbounded_channel::<ExecSessionEvent>();
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
+
+    tokio::spawn(async move {
+        if is_demo {
+            run_demo_pty_session(pod_name, namespace, stdin_rx, shutdown_rx, event_tx).await;
+            return;
+        }
+        run_live_pty_session(
+            context_name,
+            namespace,
+            pod_name,
+            container,
+            initial_cols,
+            initial_rows,
+            stdin_rx,
+            resize_rx,
+            shutdown_rx,
+            event_tx,
+        )
+        .await;
+    });
+
+    (
+        ExecSessionHandle {
+            stdin_tx,
+            resize_tx,
+            shutdown_tx: Some(shutdown_tx),
+        },
+        event_rx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_live_pty_session(
+    context_name: String,
+    namespace: String,
+    pod_name: String,
+    container: Option<String>,
+    initial_cols: u16,
+    initial_rows: u16,
+    mut stdin_rx: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+    mut resize_rx: tokio::sync::mpsc::UnboundedReceiver<(u16, u16)>,
+    mut shutdown_rx: tokio::sync::oneshot::Receiver<()>,
+    event_tx: tokio::sync::mpsc::UnboundedSender<ExecSessionEvent>,
+) {
+    let client = match connect_context_streaming(&context_name).await {
+        Ok((c, _)) => c,
+        Err(e) => {
+            let _ = event_tx.send(ExecSessionEvent::Closed(Some(format!("{e:#}"))));
+            return;
+        }
+    };
+
+    let pods: Api<Pod> = Api::namespaced(client, &namespace);
+    let mut ap = AttachParams::interactive_tty();
+    if let Some(c) = container {
+        ap = ap.container(c);
+    }
+
+    let bootstrap_cmd = vec![
+        "/bin/sh",
+        "-c",
+        "export TERM=xterm-256color; if command -v bash >/dev/null 2>&1; then exec bash -i; elif command -v ash >/dev/null 2>&1; then exec ash -i; else exec sh -i; fi",
+    ];
+
+    let mut attached = match pods.exec(&pod_name, bootstrap_cmd, &ap).await {
+        Ok(a) => a,
+        Err(e) => {
+            let msg = match &e {
+                kube::Error::Api(api_err) => format!("{} ({})", api_err.message, api_err.code),
+                _ => e.to_string(),
+            };
+            let _ = event_tx.send(ExecSessionEvent::Closed(Some(format!(
+                "exec failed in {namespace}/{pod_name}: {msg}"
+            ))));
+            return;
+        }
+    };
+
+    let Some(mut pty_in) = attached.stdin() else {
+        let _ = event_tx.send(ExecSessionEvent::Closed(Some(
+            "remote exec did not provide a stdin stream".into(),
+        )));
+        return;
+    };
+    let Some(mut pty_out) = attached.stdout() else {
+        let _ = event_tx.send(ExecSessionEvent::Closed(Some(
+            "remote exec did not provide a stdout stream".into(),
+        )));
+        return;
+    };
+    let mut size_tx = attached.terminal_size();
+
+    if let Some(ref mut tx) = size_tx {
+        let _ = tx
+            .send(TerminalSize {
+                width: initial_cols.max(2),
+                height: initial_rows.max(2),
+            })
+            .await;
+    }
+
+    let _ = event_tx.send(ExecSessionEvent::Connected);
+
+    let mut read_buf = [0u8; 8192];
+    loop {
+        tokio::select! {
+            _ = &mut shutdown_rx => {
+                // Gracefully ask the shell to exit and close the WebSocket.
+                let _ = pty_in.shutdown().await;
+                break;
+            }
+            read_res = pty_out.read(&mut read_buf) => {
+                match read_res {
+                    Ok(0) => {
+                        let _ = event_tx.send(ExecSessionEvent::Closed(None));
+                        break;
+                    }
+                    Ok(n) => {
+                        if event_tx.send(ExecSessionEvent::Output(read_buf[..n].to_vec())).is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        let _ = event_tx.send(ExecSessionEvent::Closed(Some(format!("stream read error: {e}"))));
+                        break;
+                    }
+                }
+            }
+            maybe_in = stdin_rx.recv() => {
+                match maybe_in {
+                    Some(bytes) => {
+                        if let Err(e) = pty_in.write_all(&bytes).await {
+                            let _ = event_tx.send(ExecSessionEvent::Closed(Some(format!("stream write error: {e}"))));
+                            break;
+                        }
+                        let _ = pty_in.flush().await;
+                    }
+                    None => {
+                        let _ = pty_in.shutdown().await;
+                        break;
+                    }
+                }
+            }
+            maybe_sz = resize_rx.recv() => {
+                if let Some((width, height)) = maybe_sz {
+                    if let Some(ref mut tx) = size_tx {
+                        let _ = tx.send(TerminalSize { width, height }).await;
+                    }
+                }
+            }
+        }
+    }
+
+    drop(pty_in);
+    drop(pty_out);
+    drop(size_tx);
+    let _ = tokio::time::timeout(Duration::from_millis(500), attached.join()).await;
+}
+
+/// Interactive in-memory demo PTY with persistent cwd, command history, and Tab completion.
+async fn run_demo_pty_session(
+    pod_name: String,
+    namespace: String,
+    mut stdin_rx: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+    mut shutdown_rx: tokio::sync::oneshot::Receiver<()>,
+    event_tx: tokio::sync::mpsc::UnboundedSender<ExecSessionEvent>,
+) {
+    let _ = event_tx.send(ExecSessionEvent::Connected);
+    let mut cwd = "/app".to_string();
+    let mut line = String::new();
+    let mut history: Vec<String> = Vec::new();
+    let mut hist_idx: Option<usize> = None;
+
+    let prompt = |cwd: &str| -> Vec<u8> {
+        format!("\x1b[38;2;56;199;147mapp@{pod_name}\x1b[0m:\x1b[38;2;125;155;255m{cwd}\x1b[0m$ ")
+            .into_bytes()
+    };
+
+    let banner = format!(
+        "\x1b[38;2;142;142;148mConnected to demo container {namespace}/{pod_name} (Ghostty VT)\r\nType 'help', 'ls', 'cd /tmp', or press Tab to autocomplete.\x1b[0m\r\n"
+    );
+    let _ = event_tx.send(ExecSessionEvent::Output(banner.into_bytes()));
+    let _ = event_tx.send(ExecSessionEvent::Output(prompt(&cwd)));
+
+    let cmds = [
+        "ls", "cd", "pwd", "cat", "env", "ps", "uname", "whoami", "clear", "help", "exit",
+    ];
+    let files_app = ["config.yaml", "server.log", "metrics.json", "bin/"];
+
+    loop {
+        tokio::select! {
+            _ = &mut shutdown_rx => break,
+            maybe = stdin_rx.recv() => {
+                let Some(bytes) = maybe else { break; };
+                if bytes == b"\x1b[A" {
+                    // Up arrow history
+                    if !history.is_empty() {
+                        let next = match hist_idx {
+                            None => history.len() - 1,
+                            Some(i) => i.saturating_sub(1),
+                        };
+                        hist_idx = Some(next);
+                        let erase = "\x08 \x08".repeat(line.chars().count());
+                        line = history[next].clone();
+                        let mut out = erase.into_bytes();
+                        out.extend_from_slice(line.as_bytes());
+                        let _ = event_tx.send(ExecSessionEvent::Output(out));
+                    }
+                    continue;
+                }
+                if bytes == b"\x1b[B" {
+                    // Down arrow history
+                    if let Some(i) = hist_idx {
+                        let erase = "\x08 \x08".repeat(line.chars().count());
+                        let mut out = erase.into_bytes();
+                        if i + 1 < history.len() {
+                            hist_idx = Some(i + 1);
+                            line = history[i + 1].clone();
+                            out.extend_from_slice(line.as_bytes());
+                        } else {
+                            hist_idx = None;
+                            line.clear();
+                        }
+                        let _ = event_tx.send(ExecSessionEvent::Output(out));
+                    }
+                    continue;
+                }
+                for &b in &bytes {
+                    match b {
+                        0x03 => {
+                            // Ctrl+C
+                            line.clear();
+                            hist_idx = None;
+                            let mut out = b"^C\r\n".to_vec();
+                            out.extend_from_slice(&prompt(&cwd));
+                            let _ = event_tx.send(ExecSessionEvent::Output(out));
+                        }
+                        0x04 => {
+                            // Ctrl+D
+                            if line.is_empty() {
+                                let _ = event_tx.send(ExecSessionEvent::Output(b"exit\r\n".to_vec()));
+                                let _ = event_tx.send(ExecSessionEvent::Closed(None));
+                                return;
+                            }
+                        }
+                        0x0c => {
+                            // Ctrl+L
+                            let mut out = b"\x1b[2J\x1b[H".to_vec();
+                            out.extend_from_slice(&prompt(&cwd));
+                            out.extend_from_slice(line.as_bytes());
+                            let _ = event_tx.send(ExecSessionEvent::Output(out));
+                        }
+                        0x09 => {
+                            // Tab completion
+                            let parts: Vec<&str> = line.split_whitespace().collect();
+                            let trailing_space = line.ends_with(' ');
+                            let prefix = if trailing_space { "" } else { parts.last().copied().unwrap_or("") };
+                            let candidates: Vec<&str> = if parts.is_empty() || (parts.len() == 1 && !trailing_space) {
+                                cmds.iter().copied().filter(|c| c.starts_with(prefix)).collect()
+                            } else {
+                                files_app.iter().copied().filter(|f| f.starts_with(prefix)).collect()
+                            };
+                            if candidates.len() == 1 {
+                                let suffix = &candidates[0][prefix.len()..];
+                                line.push_str(suffix);
+                                if !suffix.ends_with('/') {
+                                    line.push(' ');
+                                    let _ = event_tx.send(ExecSessionEvent::Output(format!("{suffix} ").into_bytes()));
+                                } else {
+                                    let _ = event_tx.send(ExecSessionEvent::Output(suffix.as_bytes().to_vec()));
+                                }
+                            } else if candidates.len() > 1 {
+                                let mut out = format!("\r\n{}\r\n", candidates.join("  ")).into_bytes();
+                                out.extend_from_slice(&prompt(&cwd));
+                                out.extend_from_slice(line.as_bytes());
+                                let _ = event_tx.send(ExecSessionEvent::Output(out));
+                            }
+                        }
+                        0x7f | 0x08 => {
+                            if line.pop().is_some() {
+                                let _ = event_tx.send(ExecSessionEvent::Output(b"\x08 \x08".to_vec()));
+                            }
+                        }
+                        b'\r' | b'\n' => {
+                            let cmd = line.trim().to_string();
+                            line.clear();
+                            hist_idx = None;
+                            let _ = event_tx.send(ExecSessionEvent::Output(b"\r\n".to_vec()));
+                            if !cmd.is_empty() {
+                                history.push(cmd.clone());
+                            }
+                            let mut parts = cmd.split_whitespace();
+                            match parts.next() {
+                                None => {}
+                                Some("exit") => {
+                                    let _ = event_tx.send(ExecSessionEvent::Closed(None));
+                                    return;
+                                }
+                                Some("clear") => {
+                                    let _ = event_tx.send(ExecSessionEvent::Output(b"\x1b[2J\x1b[H".to_vec()));
+                                }
+                                Some("pwd") => {
+                                    let _ = event_tx.send(ExecSessionEvent::Output(format!("{cwd}\r\n").into_bytes()));
+                                }
+                                Some("whoami") => {
+                                    let _ = event_tx.send(ExecSessionEvent::Output(b"app\r\n".to_vec()));
+                                }
+                                Some("uname") => {
+                                    let _ = event_tx.send(ExecSessionEvent::Output(
+                                        format!("Linux {pod_name} 6.6.48-eks arm64 GNU/Linux\r\n").into_bytes(),
+                                    ));
+                                }
+                                Some("cd") => {
+                                    let target = parts.next().unwrap_or("/app");
+                                    cwd = if target.starts_with('/') {
+                                        target.to_string()
+                                    } else if target == ".." {
+                                        "/".to_string()
+                                    } else if cwd == "/" {
+                                        format!("/{target}")
+                                    } else {
+                                        format!("{cwd}/{target}")
+                                    };
+                                }
+                                Some("ls") => {
+                                    let listing = if cwd == "/app" {
+                                        "\x1b[38;2;125;155;255mbin/\x1b[0m  config.yaml  metrics.json  server.log\r\n"
+                                    } else {
+                                        "hosts  resolv.conf  tmp.sock\r\n"
+                                    };
+                                    let _ = event_tx.send(ExecSessionEvent::Output(listing.as_bytes().to_vec()));
+                                }
+                                Some("cat") => {
+                                    let f = parts.next().unwrap_or("");
+                                    let text = match f {
+                                        "config.yaml" => "server:\r\n  port: 8080\r\n  metrics: true\r\n",
+                                        "metrics.json" => "{\"status\":\"ok\",\"rps\":1420,\"p99_ms\":14.2}\r\n",
+                                        _ => "demo: sample container file contents\r\n",
+                                    };
+                                    let _ = event_tx.send(ExecSessionEvent::Output(text.as_bytes().to_vec()));
+                                }
+                                Some("env") => {
+                                    let out = format!(
+                                        "POD_NAME={pod_name}\r\nPOD_NAMESPACE={namespace}\r\nTERM=xterm-256color\r\nPWD={cwd}\r\n"
+                                    );
+                                    let _ = event_tx.send(ExecSessionEvent::Output(out.into_bytes()));
+                                }
+                                Some("ps") => {
+                                    let out = "PID   USER     TIME  COMMAND\r\n  1   app      0:14  /app/bin/server --port=8080\r\n 42   app      0:00  /bin/bash -i\r\n";
+                                    let _ = event_tx.send(ExecSessionEvent::Output(out.as_bytes().to_vec()));
+                                }
+                                Some("help") => {
+                                    let out = "Built-in demo commands: ls, cd, pwd, cat, env, ps, uname, whoami, clear, exit\r\nTry Tab completion, Up/Down history, Ctrl+C, Ctrl+L.\r\n";
+                                    let _ = event_tx.send(ExecSessionEvent::Output(out.as_bytes().to_vec()));
+                                }
+                                Some(other) => {
+                                    let out = format!("bash: {other}: command not found (demo shell)\r\n");
+                                    let _ = event_tx.send(ExecSessionEvent::Output(out.into_bytes()));
+                                }
+                            }
+                            let _ = event_tx.send(ExecSessionEvent::Output(prompt(&cwd)));
+                        }
+                        c if (0x20..=0x7e).contains(&c) => {
+                            line.push(c as char);
+                            let _ = event_tx.send(ExecSessionEvent::Output(vec![c]));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Scale a Deployment or StatefulSet to `replicas`.

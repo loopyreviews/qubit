@@ -3,18 +3,18 @@
 //! - Live Scale (`-` / `+`), Rollout Restart, Copy YAML, Base64 Secret Reveal, and Delete controls
 //! - Deep Obsidian Code/Logs/Exec panels (`#111310`) with Qubit exact `--code-*` syntax colors
 
-use crate::workspace::{ActivePopover, InspectorTab, Workspace};
+use crate::workspace::{ActivePopover, ExecStatus, InspectorTab, Workspace};
 use gpui::{
     ClipboardItem, Context, Focusable, FontWeight, MouseButton, ScrollWheelEvent, SharedString,
     Window, div, prelude::*,
 };
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
-    FONT_MONO, FONT_SANS, QubitTheme, Transition, alpha, cli_command_highlights,
-    log_document_highlights, qubit_card, qubit_code_block, qubit_icon, qubit_icon_button,
-    qubit_obsidian_pane, qubit_obsidian_pill, qubit_pane, qubit_pill_secondary, qubit_status_pill,
-    qubit_tag_pill, selectable_highlighted_text, selectable_text, spx as px, status_color, tween,
-    tween_from, yaml_document_highlights,
+    FONT_MONO, FONT_SANS, QubitTheme, Transition, alpha, log_document_highlights, qubit_card,
+    qubit_code_block, qubit_icon, qubit_icon_button, qubit_obsidian_pane, qubit_obsidian_pill,
+    qubit_pane, qubit_pill_secondary, qubit_status_pill, qubit_tag_pill,
+    selectable_highlighted_text, selectable_text, spx as px, status_color, tween, tween_from,
+    yaml_document_highlights,
 };
 
 impl Workspace {
@@ -1101,11 +1101,13 @@ impl Workspace {
                     .text_color(fg)
                     .cursor_pointer()
                     .hover(move |s| s.text_color(hover_fg))
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         this.active_container = Some(click_name.clone());
                         this.log_previous = false;
                         if restart_logs {
                             this.start_log_stream(cx);
+                        } else if this.inspector_tab == InspectorTab::Exec {
+                            this.start_exec_session(window, cx);
                         } else {
                             cx.notify();
                         }
@@ -1427,112 +1429,195 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
-        let obs_sel_bg = alpha(t.violet, 0.38);
+        let (status_col, status_label) = match &self.exec_status {
+            ExecStatus::Connected => (t.ok, "Connected"),
+            ExecStatus::Connecting => (t.amber, "Connecting…"),
+            ExecStatus::Disconnected(Some(_)) => (t.err, "Disconnected"),
+            ExecStatus::Disconnected(None) => (t.obsidian_muted, "Exited"),
+            ExecStatus::Idle => (t.obsidian_muted, "Idle"),
+        };
+        let is_disconnected = matches!(self.exec_status, ExecStatus::Disconnected(_));
+        let is_scrolled_up = self.exec_terminal.read(cx).is_scrolled_up();
 
         qubit_obsidian_pane(&t)
             .size_full()
             .flex()
             .flex_col()
-            .when(!row.containers.is_empty(), |d| {
-                d.child(
-                    div()
-                        .mx(px(10.0))
-                        .mt(px(10.0))
-                        .p(px(3.0))
-                        .rounded(px(999.0))
-                        .bg(t.obsidian_code)
-                        .overflow_hidden()
-                        .child(self.render_container_tabs(row, "exec-ctr-bar", false, window, cx)),
-                )
-            })
-            // Drag-selectable transcript output
-            .child(
-                div()
-                    .id("exec-scroll")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.exec_scroll)
-                    .p(px(12.0))
-                    .font_family(FONT_MONO)
-                    .text_size(px(11.5))
-                    .line_height(px(18.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .child(if self.exec_history.is_empty() {
-                        div()
-                            .text_color(t.obsidian_muted)
-                            .child("Type any shell command below to execute inside this container via Kubernetes WebSocket exec.")
-                            .into_any_element()
-                    } else {
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(10.0))
-                            .children(self.exec_history.iter().enumerate().map(|(ei, (cmd, out))| {
-                                let cmd_line = format!("$ {cmd}");
-                                let cmd_hl = cli_command_highlights(&cmd_line, &t);
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(4.0))
-                                    .child(selectable_highlighted_text(
-                                        format!("exec-cmd-{ei}"),
-                                        cmd_line,
-                                        cmd_hl,
-                                        obs_sel_bg,
-                                    ))
-                                    .child(
-                                        div()
-                                            .pl(px(10.0))
-                                            .border_l_1()
-                                            .border_color(t.obsidian_rule)
-                                            .text_color(t.obsidian_ink)
-                                            .child(selectable_text(
-                                                format!("exec-out-{ei}"),
-                                                out.clone(),
-                                                obs_sel_bg,
-                                            )),
-                                    )
-                            }))
-                            .into_any_element()
-                    }),
-            )
-            // Floating Pill Command Prompt Input Bar (zero divider!)
+            // Consolidated floating top pill bar (container tabs + live Ghostty session status + Clear/Reconnect)
             .child(
                 div()
                     .mx(px(10.0))
-                    .mb(px(10.0))
-                    .px(px(12.0))
-                    .h(px(36.0))
+                    .mt(px(10.0))
+                    .p(px(3.0))
                     .rounded(px(999.0))
                     .bg(t.obsidian_code)
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .justify_between()
+                    .gap(px(6.0))
+                    .overflow_hidden()
+                    .child(if row.containers.is_empty() {
+                        div()
+                            .pl(px(8.0))
+                            .font_family(FONT_SANS)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(11.5))
+                            .text_color(t.obsidian_muted)
+                            .child("Shell")
+                            .into_any_element()
+                    } else {
+                        self.render_container_tabs(row, "exec-ctr-bar", false, window, cx)
+                            .into_any_element()
+                    })
                     .child(
                         div()
-                            .font_family(FONT_MONO)
-                            .text_size(px(12.5))
-                            .text_color(t.code_ok())
-                            .child("$"),
-                    )
-                    .child(div().flex_1().min_w_0().child(self.exec_input.clone()))
-                    .child(
-                        qubit_obsidian_pill(
-                            "exec-run-btn",
-                            if self.exec_running { "Running…" } else { "Run ↵" },
-                            true,
-                            &t,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let cmd = this.exec_input.read(cx).text().trim().to_string();
-                            if !cmd.is_empty() {
-                                this.exec_input.update(cx, |i, cx| i.clear(cx));
-                                this.run_exec_command(cmd, cx);
-                            }
-                        })),
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0))
+                            .flex_shrink_0()
+                            // Live session status pill
+                            .child(
+                                div()
+                                    .h(px(24.0))
+                                    .px(px(8.0))
+                                    .rounded(px(999.0))
+                                    .bg(alpha(t.obsidian_ink, 0.06))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.5))
+                                    .child(
+                                        div()
+                                            .size(px(6.0))
+                                            .rounded(px(999.0))
+                                            .bg(status_col),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(FONT_SANS)
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_size(px(11.0))
+                                            .text_color(alpha(t.obsidian_ink, 0.78))
+                                            .child(status_label),
+                                    ),
+                            )
+                            // Clear terminal viewport
+                            .child(
+                                div()
+                                    .id("exec-clear-btn")
+                                    .size(px(24.0))
+                                    .rounded(px(999.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(alpha(t.obsidian_ink, 0.12)))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.exec_terminal.update(cx, |term, cx| term.reset(cx));
+                                        window.focus(&this.exec_terminal.read(cx).focus_handle(cx));
+                                        cx.notify();
+                                    }))
+                                    .child(qubit_icon("trash", 12.0, alpha(t.obsidian_ink, 0.65))),
+                            )
+                            // Reconnect fresh persistent shell
+                            .child(
+                                div()
+                                    .id("exec-reconnect-btn")
+                                    .size(px(24.0))
+                                    .rounded(px(999.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(alpha(t.obsidian_ink, 0.12)))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.start_exec_session(window, cx);
+                                    }))
+                                    .child(qubit_icon(
+                                        "refresh",
+                                        12.0,
+                                        if is_disconnected {
+                                            t.obsidian_ink
+                                        } else {
+                                            alpha(t.obsidian_ink, 0.65)
+                                        },
+                                    )),
+                            ),
                     ),
+            )
+            // Full-bleed Ghostty VT interactive terminal surface
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
+                    .child(self.exec_terminal.clone())
+                    // Floating "↓ Live" pill when scrolled up in scrollback
+                    .when(is_scrolled_up, |d| {
+                        d.child(
+                            div()
+                                .id("exec-jump-live")
+                                .absolute()
+                                .bottom(px(12.0))
+                                .right(px(12.0))
+                                .occlude()
+                                .h(px(26.0))
+                                .px(px(10.0))
+                                .rounded(px(999.0))
+                                .bg(t.obsidian_ink)
+                                .text_color(t.obsidian)
+                                .font_family(FONT_SANS)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_size(px(11.5))
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .cursor_pointer()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation();
+                                })
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.exec_terminal
+                                        .update(cx, |term, cx| term.scroll_to_bottom(cx));
+                                    window.focus(&this.exec_terminal.read(cx).focus_handle(cx));
+                                    cx.notify();
+                                }))
+                                .child(qubit_icon("arrow-down", 12.0, t.obsidian))
+                                .child("Live"),
+                        )
+                    })
+                    // Floating "Reconnect" pill when shell exits or disconnects
+                    .when(is_disconnected && !is_scrolled_up, |d| {
+                        d.child(
+                            div()
+                                .id("exec-reconnect-pill")
+                                .absolute()
+                                .bottom(px(12.0))
+                                .right(px(12.0))
+                                .occlude()
+                                .h(px(28.0))
+                                .px(px(11.0))
+                                .rounded(px(999.0))
+                                .bg(t.obsidian_ink)
+                                .text_color(t.obsidian)
+                                .font_family(FONT_SANS)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_size(px(11.5))
+                                .flex()
+                                .items_center()
+                                .gap(px(5.0))
+                                .cursor_pointer()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation();
+                                })
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.start_exec_session(window, cx);
+                                }))
+                                .child(qubit_icon("refresh", 12.0, t.obsidian))
+                                .child("Reconnect"),
+                        )
+                    }),
             )
     }
 
