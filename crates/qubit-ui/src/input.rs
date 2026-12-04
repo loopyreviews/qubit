@@ -718,7 +718,7 @@ impl Render for QubitInput {
         } else {
             self.text_color = t.ink;
             self.placeholder_color = t.muted;
-            self.accent = t.violet;
+            self.accent = t.accent;
         }
 
         let bare = self.bare;

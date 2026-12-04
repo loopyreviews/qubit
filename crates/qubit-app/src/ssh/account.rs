@@ -6,7 +6,7 @@ use super::{F, QUBIT_CLOUD_URL, SshWorkspace, validate};
 use gpui::{Context, FontWeight, SharedString, Window, div, prelude::*};
 use qubit_model::VaultState;
 use qubit_ui::{
-    FONT_BRAND, FONT_MONO, QubitTheme, Transition, qubit_card, qubit_icon, qubit_pane, spx as px,
+    FONT_MONO, QubitTheme, Transition, qubit_card, qubit_icon, qubit_lockup, qubit_pane, spx as px,
     tween, tween_from,
 };
 
@@ -230,14 +230,7 @@ impl SshWorkspace {
                     .gap(px(18.0))
                     .opacity(p)
                     .pt(px((1.0 - p) * 8.0))
-                    .child(
-                        div()
-                            .font_family(FONT_BRAND)
-                            .text_size(px(46.0))
-                            .line_height(px(54.0))
-                            .text_color(t.ink)
-                            .child("qubit"),
-                    )
+                    .child(qubit_lockup(51.4, &t))
                     .child(body)
                     .child(
                         div()

@@ -577,7 +577,7 @@ pub fn hairline(t: &QubitTheme) -> Div {
 
 /// Flat circular avatar with initials, colour picked from the name.
 pub fn avatar(name: &str, size: f32) -> Div {
-    let palette = [0x3b6ff5, 0x16a34a, 0xb080f6, 0xe06832, 0xd94662, 0x0e9aa7, 0xc78816];
+    let palette = [0x3b6ff5, 0x16a34a, 0x1593c9, 0xe06832, 0x1d4f8f, 0x0e9aa7, 0xc78816];
     let h = name.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
     let bg = hex(palette[(h as usize) % palette.len()]);
     let initials: String = name

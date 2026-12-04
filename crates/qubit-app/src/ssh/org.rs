@@ -938,7 +938,7 @@ fn action_color(action: &str, t: &QubitTheme) -> gpui::Hsla {
     if action.contains("remove") || action.contains("revoke") || action.contains("delete") {
         super::widgets::red()
     } else if action.contains("cert") {
-        t.violet
+        t.accent
     } else if action.contains("invite") || action.contains("join") || action.contains("confirm") {
         green()
     } else if action.contains("role") {

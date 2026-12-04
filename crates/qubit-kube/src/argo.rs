@@ -89,9 +89,9 @@ pub enum ArgoTone {
     /// Healthy but out of sync.
     Peach,
     /// Degraded, or the last sync failed.
-    Rose,
+    Red,
     /// Missing.
-    Violet,
+    Slate,
     /// Suspended or unknown.
     Glass,
 }
@@ -137,9 +137,9 @@ impl ArgoApp {
         let op_failed = matches!(self.operation.as_deref(), Some("Failed" | "Error"));
         let op_running = matches!(self.operation.as_deref(), Some("Running" | "Terminating"));
         if self.health == ArgoHealth::Degraded || op_failed {
-            ArgoTone::Rose
+            ArgoTone::Red
         } else if self.health == ArgoHealth::Missing {
-            ArgoTone::Violet
+            ArgoTone::Slate
         } else if self.health == ArgoHealth::Progressing || op_running {
             ArgoTone::Blue
         } else if self.sync == ArgoSync::OutOfSync {
@@ -847,8 +847,8 @@ mod tests {
     fn tone_puts_failures_first() {
         let rows = demo_rows();
         let tone = |n: &str| parse_app(&rows.iter().find(|r| r.name == n).unwrap().raw_json).tone();
-        assert_eq!(tone("storefront-staging"), ArgoTone::Rose);
-        assert_eq!(tone("search"), ArgoTone::Violet);
+        assert_eq!(tone("storefront-staging"), ArgoTone::Red);
+        assert_eq!(tone("search"), ArgoTone::Slate);
         assert_eq!(tone("ingress-nginx"), ArgoTone::Peach);
         assert_eq!(tone("docs"), ArgoTone::Glass);
     }

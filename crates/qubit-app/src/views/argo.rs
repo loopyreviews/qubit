@@ -25,10 +25,10 @@ struct Tone {
 fn tone_colors(tone: ArgoTone) -> Tone {
     let (face_hi, face_lo, side, ink) = match tone {
         ArgoTone::Mint => (0xd9fbea, 0xa9ecca, 0x7fd5ac, 0x1c5a40),
-        ArgoTone::Blue => (0xe0e9ff, 0xb5c8ff, 0x8fa7f4, 0x26387a),
+        ArgoTone::Blue => (0xe1effc, 0xb7d8f6, 0x8dbfeb, 0x1d4f8f),
         ArgoTone::Peach => (0xffead6, 0xffc8a2, 0xf4a77c, 0x7a3816),
-        ArgoTone::Rose => (0xffe0ec, 0xffb6cd, 0xf191b2, 0x7c1f45),
-        ArgoTone::Violet => (0xefe2ff, 0xd3b8ff, 0xb595f2, 0x4a2a88),
+        ArgoTone::Red => (0xffe3e0, 0xffbdb6, 0xf2968d, 0x7c2620),
+        ArgoTone::Slate => (0xe9eff7, 0xc9d7e9, 0xa7bad3, 0x2b4060),
         ArgoTone::Glass => (0xf4f4f8, 0xdcdce8, 0xbdbdd0, 0x3c3c55),
     };
     Tone { face_hi: hex(face_hi), face_lo: hex(face_lo), side: hex(side), ink: hex(ink) }
@@ -64,7 +64,7 @@ impl Workspace {
             (count(&|a| a.sync == ArgoSync::OutOfSync), "OutOfSync", t.warn),
             (count(&|a| a.health == ArgoHealth::Progressing), "Progressing", t.blue),
             (count(&|a| a.health == ArgoHealth::Degraded), "Degraded", t.err),
-            (count(&|a| a.health == ArgoHealth::Missing), "Missing", t.violet),
+            (count(&|a| a.health == ArgoHealth::Missing), "Missing", t.accent),
         ];
 
         let graph = argo::build_graph(apps);

@@ -902,7 +902,7 @@ impl SshWorkspace {
                             .pl(px(10.0))
                             .pr(px(5.0))
                             .child(div().w(px(3.0)).h(px(14.0)).rounded(px(999.0)).bg(tab.color.unwrap_or(alpha(t.obsidian_ink, 0.25))))
-                            .child(status_dot(if needs_attention { t.violet } else { dot }, 6.0))
+                            .child(status_dot(if needs_attention { t.accent } else { dot }, 6.0))
                             .child(
                                 div()
                                     .flex_1()

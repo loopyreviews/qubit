@@ -483,7 +483,7 @@ impl SshWorkspace {
                                     .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(t.ink).child(p.label.clone()))
                                     .child(badge(kind_label(kind).to_uppercase(), match kind {
                                         ForwardKind::Local => t.blue,
-                                        ForwardKind::Remote => t.violet,
+                                        ForwardKind::Remote => t.accent,
                                         ForwardKind::Dynamic => t.amber,
                                     }, gpui::white(), None))
                                     .when(auto, |d| d.child(qubit_icon("bolt", 11.0, t.muted))),

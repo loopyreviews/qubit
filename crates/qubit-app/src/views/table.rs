@@ -847,12 +847,12 @@ impl Workspace {
                                                     .rounded(px(9.0))
                                                     .bg(if is_multi {
                                                         alpha(
-                                                            t.violet,
+                                                            t.accent,
                                                             if t.is_dark() { 0.20 } else { 0.12 },
                                                         )
                                                     } else if is_inspected {
                                                         alpha(
-                                                            t.violet,
+                                                            t.accent,
                                                             if t.is_dark() { 0.14 } else { 0.08 },
                                                         )
                                                     } else {
@@ -862,7 +862,7 @@ impl Workspace {
                                                     .hover(|s| {
                                                         s.bg(if is_multi {
                                                             alpha(
-                                                                t.violet,
+                                                                t.accent,
                                                                 if t.is_dark() {
                                                                     0.24
                                                                 } else {
@@ -870,7 +870,7 @@ impl Workspace {
                                                                 },
                                                             )
                                                         } else if is_inspected {
-                                                            alpha(t.violet, 0.16)
+                                                            alpha(t.accent, 0.16)
                                                         } else {
                                                             t.hover
                                                         })
@@ -2211,7 +2211,7 @@ impl Workspace {
 fn render_usage_bars(u: qubit_kube::ResourceUsage, t: &QubitTheme) -> impl IntoElement {
     let cpu_col = if u.cpu_pct >= 88.0 { t.err } else { t.blue };
     let disk_col = if u.disk_pct >= 88.0 { t.err } else { t.amber };
-    let mem_col = if u.mem_pct >= 88.0 { t.err } else { t.violet };
+    let mem_col = if u.mem_pct >= 88.0 { t.err } else { t.accent };
 
     let bar = |pct: f32, col: gpui::Hsla| {
         let ratio = if pct <= 0.001 {

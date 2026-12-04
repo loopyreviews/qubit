@@ -343,7 +343,7 @@ impl SshWorkspace {
                 .child(qubit_icon("key", 15.0, t.ink_soft))
                 .child(row_title(label.clone(), Some(short_fp(&fp).into()), &t))
                 .child(mono_pill(alg.label(), &t))
-                .when(cert, |d| d.child(badge("CERT", t.violet, gpui::white(), Some("certificate"))))
+                .when(cert, |d| d.child(badge("CERT", t.accent, gpui::white(), Some("certificate"))))
                 .when(pass, |d| d.child(qubit_icon("lock", 12.0, t.muted)))
                 .child(
                     copy_btn(SharedString::from(format!("kc-copy-{id}")), copied, &t)

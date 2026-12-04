@@ -102,18 +102,25 @@ pub struct QubitTheme {
     pub warn: Hsla,
     /// `#ff6369` (Error / CrashLoopBackOff / Failed)
     pub err: Hsla,
-    /// `#b080f6` (Lavender dot like `[• vision]` / Syncing / Info)
-    pub violet: Hsla,
-    /// `--code-property`: `#8f9fff` (Periwinkle / Flags / YAML Keys)
+    /// Brand blue accent: focus, selection, syncing and info.
+    pub accent: Hsla,
+    /// Deep navy blue, the second chart series / flags / YAML keys.
     pub blue: Hsla,
-    /// `--code-keyword`: `#ff6e81` (Coral rose / Keywords)
-    pub rose: Hsla,
-    /// `--code-operator`: `#c0909c` (Dusty rose / Operators)
+    /// Sky blue, the third blue in charts / keywords.
+    pub sky: Hsla,
+    /// Slate blue (operators).
     pub operator: Hsla,
     /// Amber `#f5b841`
     pub amber: Hsla,
 
-    /// Signature Qubit iridescent gradient stops (periwinkle -> lavender -> pink -> coral -> gold).
+    /// Wordmark colour: navy on light, pale blue on dark.
+    pub brand_ink: Hsla,
+    /// The mark's blades.
+    pub brand_mark: Hsla,
+    /// The cut on each blade: lighter than the blade on light, deeper on dark.
+    pub brand_sliver: Hsla,
+
+    /// Qubit blues, deepest to palest (navy wordmark -> logo blue -> pale sliver).
     pub spectrum: [Hsla; 5],
 
     /// Exact website geometry tokens (zoom-aware Rems)
@@ -156,11 +163,11 @@ pub fn mix(a: Hsla, b: Hsla, amount: f32) -> Hsla {
 impl QubitTheme {
     pub fn new(mode: Mode) -> Self {
         let spectrum = [
-            hex(0x7aa8ff), // periwinkle
-            hex(0xb080f6), // lavender
-            hex(0xff71b8), // magenta pink
-            hex(0xff8b5d), // warm coral
-            hex(0xffd166), // sunlit gold
+            hex(0x16305a), // navy
+            hex(0x1d4f8f), // deep blue
+            hex(0x2a78c8), // accent blue
+            hex(0x4a9ae0), // logo blue
+            hex(0x8fc0f3), // pale blue
         ];
 
         match mode {
@@ -192,11 +199,14 @@ impl QubitTheme {
                     ok: hex(0x1f9d60),   // high-contrast emerald on light; vivid #3dd68c on obsidian
                     warn: hex(0xe06832),
                     err: hex(0xd93848),
-                    violet: hex(0x9061e8),
-                    blue: hex(0x5269e0),
-                    rose: hex(0xd94662),
-                    operator: hex(0x9a6b77),
+                    accent: hex(0x2a78c8),
+                    blue: hex(0x1d4f8f),
+                    sky: hex(0x1593c9),
+                    operator: hex(0x5d7a9c),
                     amber: hex(0xc78816),
+                    brand_ink: hex(0x16305a),
+                    brand_mark: hex(0x4a9ae0),
+                    brand_sliver: hex(0xa8d0f6),
                     spectrum,
                     pane_radius: rems(14.0 / 16.0),
                     pane_gap: rems(6.0 / 16.0),
@@ -231,11 +241,14 @@ impl QubitTheme {
                     ok: hex(0x3dd68c),
                     warn: hex(0xff8b5d),
                     err: hex(0xff6369),
-                    violet: hex(0xb080f6),
-                    blue: hex(0x8f9fff),
-                    rose: hex(0xff6e81),
-                    operator: hex(0xc0909c),
+                    accent: hex(0x5aa8ee),
+                    blue: hex(0x8fc0f3),
+                    sky: hex(0x6cc8f5),
+                    operator: hex(0x8ea6c4),
                     amber: hex(0xf5b841),
+                    brand_ink: hex(0xb5d6f7),
+                    brand_mark: hex(0x4a9ae0),
+                    brand_sliver: hex(0x2a6fb8),
                     spectrum,
                     pane_radius: rems(14.0 / 16.0),
                     pane_gap: rems(6.0 / 16.0),
@@ -262,16 +275,16 @@ impl QubitTheme {
         hex(0xff8b5d)
     }
     pub fn code_keyword(&self) -> Hsla {
-        hex(0xff6e81)
+        hex(0x6cc8f5)
     }
     pub fn code_prop(&self) -> Hsla {
-        hex(0x8f9fff)
+        hex(0x8fc0f3)
     }
     pub fn code_var(&self) -> Hsla {
-        hex(0xc989fe)
+        hex(0x5aa8ee)
     }
     pub fn code_op(&self) -> Hsla {
-        hex(0xc0909c)
+        hex(0x8ea6c4)
     }
     pub fn code_err(&self) -> Hsla {
         hex(0xff6369)
@@ -314,7 +327,9 @@ mod tests {
         assert_eq!(to_hex(dark.ink), "#f0f0f2");
         assert_eq!(to_hex(dark.ok), "#3dd68c");
         assert_eq!(to_hex(light.code_fn()), "#ff8b5d");
-        assert_eq!(to_hex(light.code_prop()), "#8f9fff");
+        assert_eq!(to_hex(light.code_prop()), "#8fc0f3");
+        assert_eq!(to_hex(light.brand_ink), "#16305a");
+        assert_eq!(to_hex(dark.brand_ink), "#b5d6f7");
         assert_eq!(light.pane_radius, rems(14.0 / 16.0));
         assert_eq!(light.pane_gap, rems(6.0 / 16.0));
         assert_eq!(light.pane_round, rems(8.0 / 16.0));

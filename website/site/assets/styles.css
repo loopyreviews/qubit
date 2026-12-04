@@ -30,14 +30,18 @@
   --grey-ink: #5f665b;
   --glass: rgba(255, 255, 255, 0.62);
   --glass-rule: rgba(24, 29, 22, 0.08);
-  --focus: #5269e0;
+  --focus: #2a78c8;
+  /* Brand: the mark's blue blades and their cut, and the navy wordmark. */
+  --brand-mark: #4a9ae0;
+  --brand-sliver: #a8d0f6;
+  --brand-ink: #16305a;
   --shot-ring: rgba(24, 29, 22, 0.12);
   --shot-shadow: 0 1px 2px rgba(20, 16, 40, 0.08), 0 18px 50px -12px rgba(30, 45, 80, 0.28);
 
-  /* Pastel gradient: sky, mint, lilac and butter on a pale blue base. */
+  /* Pastel gradient: sky, mint, ice blue and butter on a pale blue base. */
   --g1: #b6d6ff;
   --g2: #bdeedb;
-  --g3: #d6c9ff;
+  --g3: #cfe3ff;
   --g4: #ffe6b0;
   --g-base: #e2ebf8;
 
@@ -53,6 +57,8 @@
     --page: #000000;
     --pane: #141415;
     --ink: #f0f0f2;
+    --brand-sliver: #2a6fb8;
+    --brand-ink: #b5d6f7;
     --muted: #8e8e94;
     --faint: #6b6b71;
     --rule: rgba(240, 240, 242, 0.1);
@@ -64,12 +70,12 @@
     --grey-ink: #9d9d9a;
     --glass: rgba(22, 22, 24, 0.55);
     --glass-rule: rgba(255, 255, 255, 0.09);
-    --focus: #8f9fff;
+    --focus: #5aa8ee;
     --shot-ring: rgba(255, 255, 255, 0.12);
     --shot-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 22px 60px -14px rgba(0, 0, 0, 0.7);
     --g1: #4a6fa3;
     --g2: #3f8a76;
-    --g3: #6a5aa6;
+    --g3: #3d6b9e;
     --g4: #a08453;
     --g-base: #2b3550;
   }
@@ -158,8 +164,10 @@ kbd {
 .top.shown,
 .top:focus-within { transform: translate(-50%, 0); }
 
-.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); }
-.wordmark { width: 62px; height: 28px; }
+/* Lockup: the mark is 1.05× the wordmark's height, centred on it, 0.12× away. */
+.brand { --h: 28px; display: inline-flex; align-items: center; gap: calc(var(--h) * 0.12); color: var(--brand-ink); }
+.brand .mark { width: calc(var(--h) * 1.05); height: calc(var(--h) * 1.05); flex-shrink: 0; }
+.wordmark { width: calc(var(--h) * 7433 / 3353); height: var(--h); }
 
 .nav {
   display: flex;
@@ -301,6 +309,7 @@ main {
 /* The wordmark set in the headline: its baseline sits 2245 of 3353 units down, so the
    q's descender hangs below the line and the x-height matches Inter's. */
 .hero-mark {
+  color: var(--brand-ink);
   width: calc(1.5em * 7433 / 3353);
   height: 1.5em;
   margin-left: 0.04em;
@@ -488,7 +497,7 @@ main {
   white-space: pre-wrap;
   word-break: break-all;
 }
-.term .p { color: #ff8fc8; }
+.term .p { color: #8fc0f3; }
 .term .c { color: #6f6f76; }
 .term .ok { color: #5fd49a; }
 
@@ -574,8 +583,8 @@ main {
 }
 
 .cap {
-  --c1: #ff8fc8;
-  --c2: #b06bff;
+  --c1: #9fd0ff;
+  --c2: #2a78c8;
   display: grid;
   place-items: center;
   width: 118px;
@@ -599,10 +608,10 @@ main {
   filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 14px rgba(255, 255, 255, 0.5));
 }
 .cap.c-mint { --c1: #8ff0c5; --c2: #2fb08a; }
-.cap.c-blue { --c1: #9fc0ff; --c2: #4b67f0; }
+.cap.c-blue { --c1: #9fd0ff; --c2: #2a78c8; }
 .cap.c-peach { --c1: #ffd09a; --c2: #ff7a59; }
-.cap.c-violet { --c1: #d7a8ff; --c2: #7a4dea; }
-.cap.c-rose { --c1: #ffb1cf; --c2: #e9457f; }
+.cap.c-navy { --c1: #8fb4e6; --c2: #1d4f8f; }
+.cap.c-sky { --c1: #a8e4fb; --c2: #1593c9; }
 .cap.c-glass { --c1: #e8e8f2; --c2: #8b8ba6; }
 .cap.off { visibility: hidden; }
 
@@ -641,7 +650,7 @@ main {
   font-size: 11px;
   color: var(--muted);
 }
-.foot .wordmark { width: 48px; height: 22px; }
+.foot .brand { --h: 22px; }
 .foot hr { flex: 1; height: 1px; margin: 0; border: 0; background: var(--rule); }
 .foot nav { display: flex; gap: 16px; }
 .foot a:hover { color: var(--ink); }

@@ -8,7 +8,7 @@ use gpui::{
     radians,
 };
 use qubit_ui::{
-    FONT_BRAND, Mode, QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button, qubit_kbd,
+    Mode, QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button, qubit_kbd, qubit_kubernetes_logo, qubit_lockup,
     qubit_spinner, spx as px, tween, tween_from,
 };
 
@@ -38,9 +38,11 @@ impl Workspace {
                     .w(px(SEG_W[0] + (SEG_W[1] - SEG_W[0]) * mode_x))
                     .h(px(26.0))
                     .rounded(px(999.0))
-                    .bg(t.card),
+                    // In dark mode the card colour is barely lighter than the track, so the
+                    // selected segment gets a clearly lifted grey.
+                    .bg(if t.is_dark() { qubit_ui::hex(0x34343a) } else { t.card }),
             )
-            .children([(false, "Kubernetes", "box"), (true, "SSH", "terminal")].into_iter().enumerate().map(|(i, (on, label, icon))| {
+            .children([(false, "Kubernetes", ""), (true, "SSH", "terminal")].into_iter().enumerate().map(|(i, (on, label, icon))| {
                 let active = on == ssh_mode;
                 div()
                     .id(("mode-seg", i))
@@ -57,7 +59,13 @@ impl Workspace {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if active { t.ink } else { t.muted })
                     .on_click(cx.listener(move |this, _, window, cx| this.set_ssh_mode(on, window, cx)))
-                    .child(qubit_icon(icon, 12.5, if active { t.ink } else { t.muted }))
+                    .map(|d| {
+                        if on {
+                            d.child(qubit_icon(icon, 12.5, if active { t.ink } else { t.muted }))
+                        } else {
+                            d.child(qubit_kubernetes_logo(14.0))
+                        }
+                    })
                     .child(label)
             }));
         let ctx_name = self.active_context_name();
@@ -71,11 +79,11 @@ impl Workspace {
         let ns_chev = tween("ns-chev", if is_ns_open { 1.0 } else { 0.0 }, Transition::MICRO, window);
 
         let status_dot = if self.loading {
-            t.violet
+            t.accent
         } else if self.error.is_some() {
             t.err
         } else if self.snapshot.overview.is_demo {
-            t.violet
+            t.accent
         } else {
             t.ok
         };
@@ -124,16 +132,8 @@ impl Workspace {
                                     this.select_kind(qubit_kube::ResourceKind::Overview, cx);
                                 }
                             }))
-                            .child(
-                                div()
-                                    .font_family(FONT_BRAND)
-                                    .text_size(px(23.0))
-                                    .line_height(px(28.0))
-                                    .pt(px(1.0))
-                                    .pr(px(2.0))
-                                    .text_color(t.ink)
-                                    .child("qubit"),
-                            ),
+                            // The wordmark at the size the 23px brand font drew it (glyph box 25.7px).
+                            .child(div().pr(px(2.0)).child(qubit_lockup(25.7, &t))),
                     )
                     .child(mode_switch)
                     .when(ssh_mode, |d| {
@@ -310,7 +310,7 @@ impl Workspace {
                                 }
                             }))
                             .child(if (!ssh_mode && self.loading) || (ssh_mode && ssh_syncing) {
-                                qubit_spinner(15.0, t.violet, window, cx)
+                                qubit_spinner(15.0, t.accent, window, cx)
                             } else {
                                 qubit_icon("refresh", 15.0, t.ink_soft)
                             }),
@@ -387,7 +387,7 @@ impl Workspace {
                                     ctx.server.clone()
                                 };
                                 let dot = if ctx.is_demo {
-                                    t.violet
+                                    t.accent
                                 } else if selected {
                                     t.ok
                                 } else {

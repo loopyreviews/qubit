@@ -107,7 +107,7 @@ impl Workspace {
                                             .child(selectable_text(
                                                 format!("insp-title-{}", row.uid),
                                                 SharedString::from(row.name.clone()),
-                                                alpha(t.violet, 0.28),
+                                                alpha(t.accent, 0.28),
                                             )),
                                     )
                                     .when_some(row.namespace.clone(), |d, ns| {
@@ -612,7 +612,7 @@ impl Workspace {
                         .child(section_title("Usage", &t))
                         .child(meter_row("CPU", fmt_cpu(u.cpu_cores), u.cpu_pct, t.blue))
                         .child(meter_row("Disk", fmt_gib(u.disk_gib), u.disk_pct, t.amber))
-                        .child(meter_row("Memory", fmt_gib(u.mem_gib), u.mem_pct, t.violet)),
+                        .child(meter_row("Memory", fmt_gib(u.mem_gib), u.mem_pct, t.accent)),
                 )
             })
             // Summary Metadata Card
@@ -684,7 +684,7 @@ impl Workspace {
                                                         .child(selectable_text(
                                                             format!("ctr-name-{}-{i}", row.uid),
                                                             c.name.clone(),
-                                                            alpha(t.violet, 0.28),
+                                                            alpha(t.accent, 0.28),
                                                         )),
                                                 ),
                                         )
@@ -706,7 +706,7 @@ impl Workspace {
                                         .child(selectable_text(
                                             format!("ctr-img-{}-{i}", row.uid),
                                             c.image.clone(),
-                                            alpha(t.violet, 0.28),
+                                            alpha(t.accent, 0.28),
                                         )),
                                 )
                                 .child(
@@ -873,7 +873,7 @@ impl Workspace {
                                         .child(selectable_text(
                                             format!("kv-k-{}-{i}", row.uid),
                                             k.clone(),
-                                            alpha(t.violet, 0.28),
+                                            alpha(t.accent, 0.28),
                                         )),
                                 )
                                 .child(
@@ -884,7 +884,7 @@ impl Workspace {
                                         .child(selectable_text(
                                             format!("kv-v-{}-{i}", row.uid),
                                             display_val,
-                                            alpha(t.violet, 0.28),
+                                            alpha(t.accent, 0.28),
                                         )),
                                 )
                         })),
@@ -919,7 +919,7 @@ impl Workspace {
                                         .child(selectable_text(
                                             format!("lbl-{}-{li}", row.uid),
                                             format!("{k}={v}"),
-                                            alpha(t.violet, 0.28),
+                                            alpha(t.accent, 0.28),
                                         ))
                                 })),
                         ),
@@ -981,7 +981,7 @@ impl Workspace {
                     .collect::<Vec<_>>()
                     .join("\n");
                 let (yaml_doc, yaml_hl) = yaml_document_highlights(&capped, &t);
-                let obs_sel_bg = alpha(t.violet, 0.38);
+                let obs_sel_bg = alpha(t.accent, 0.38);
                 div()
                     .id("yaml-scroll")
                     .flex_1()
@@ -1150,7 +1150,7 @@ impl Workspace {
             .or_else(|| row.containers.first())
             .map(|c| c.restarts)
             .unwrap_or(0);
-        let obs_sel_bg = alpha(t.violet, 0.38);
+        let obs_sel_bg = alpha(t.accent, 0.38);
 
         qubit_obsidian_pane(&t)
             .size_full()
@@ -1678,7 +1678,7 @@ impl Workspace {
                                             .child(selectable_text(
                                                 format!("crd-name-{i}"),
                                                 name.clone(),
-                                                alpha(t.violet, 0.28),
+                                                alpha(t.accent, 0.28),
                                             )),
                                     )
                                     .child(
@@ -1705,7 +1705,7 @@ impl Workspace {
                                     .child(selectable_text(
                                         format!("crd-yaml-{i}"),
                                         yaml,
-                                        alpha(t.violet, 0.38),
+                                        alpha(t.accent, 0.38),
                                     )),
                             )
                     }))
@@ -1780,7 +1780,7 @@ impl Workspace {
                                     .child(selectable_text(
                                         format!("insp-ev-{}-{ei}", row.uid),
                                         ev.event_message.unwrap_or(ev.name),
-                                        alpha(t.violet, 0.28),
+                                        alpha(t.accent, 0.28),
                                     )),
                             )
                     }))
@@ -1887,7 +1887,7 @@ fn kv_row(key: &str, val: &str, _mono: bool, t: &QubitTheme) -> impl IntoElement
                 .child(selectable_text(
                     format!("kv-row-{key}"),
                     val.to_string(),
-                    alpha(t.violet, 0.28),
+                    alpha(t.accent, 0.28),
                 )),
         )
 }

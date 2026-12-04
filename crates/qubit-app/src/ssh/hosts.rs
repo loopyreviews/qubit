@@ -703,7 +703,7 @@ impl SshWorkspace {
                                             .px(px(12.0))
                                             .rounded(px(9.0))
                                             .bg(if is_sel {
-                                                alpha(t.violet, if t.is_dark() { 0.14 } else { 0.08 })
+                                                alpha(t.accent, if t.is_dark() { 0.14 } else { 0.08 })
                                             } else {
                                                 gpui::transparent_black()
                                             })
@@ -884,7 +884,7 @@ impl SshWorkspace {
                             .mt(px((1.0 - r_p) * 8.0))
                             .opacity(0.25 + 0.75 * r_p)
                             .rounded(px(11.0))
-                            .bg(if is_sel { alpha(t.violet, if t.is_dark() { 0.14 } else { 0.08 }) } else { t.pane })
+                            .bg(if is_sel { alpha(t.accent, if t.is_dark() { 0.14 } else { 0.08 }) } else { t.pane })
                             .flex()
                             .flex_col()
                             .justify_between()
@@ -1017,7 +1017,7 @@ pub fn session_color(s: &SshStatus, t: &QubitTheme) -> Hsla {
         SshStatus::Connected => t.ok,
         SshStatus::Disconnected(r) if r.is_empty() => t.muted,
         SshStatus::Disconnected(_) => t.err,
-        SshStatus::VerifyingHostKey => t.violet,
+        SshStatus::VerifyingHostKey => t.accent,
         _ => t.amber,
     }
 }

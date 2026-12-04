@@ -1,4 +1,4 @@
-//! Embedded Suisse Intl fonts, Qubit brand orb, and monochrome SVG icons.
+//! Embedded Suisse Intl fonts, the Qubit mark and wordmark, and monochrome SVG icons.
 
 use gpui::{AssetSource, SharedString};
 use std::borrow::Cow;
@@ -31,6 +31,8 @@ icons![
     "brand-apple",
     "brand-debian",
     "brand-docker",
+    "brand-kubernetes",
+    "brand-kubernetes-fill",
     "brand-redhat",
     "brand-ubuntu",
     "brand-windows",
@@ -119,41 +121,31 @@ icons![
     "x",
 ];
 
-const QUBIT_ICON_PNG: &[u8] = include_bytes!("../assets/qubit-icon.png");
-const QUBIT_ORB_44_PNG: &[u8] = include_bytes!("../assets/qubit-orb-44.png");
-const QUBIT_ORB_128_PNG: &[u8] = include_bytes!("../assets/qubit-orb-128.png");
+/// Single-colour brand layers (scripts/brand.py writes them); GPUI tints each one.
+const BRAND: &[(&str, &[u8])] = &[
+    ("brand/mark-face.svg", include_bytes!("../assets/brand/mark-face.svg")),
+    ("brand/mark-sliver.svg", include_bytes!("../assets/brand/mark-sliver.svg")),
+    ("brand/wordmark.svg", include_bytes!("../assets/brand/wordmark.svg")),
+];
 
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
-        match path {
-            "images/qubit-icon.png" => return Ok(Some(Cow::Borrowed(QUBIT_ICON_PNG))),
-            "images/qubit-orb-44.png" => return Ok(Some(Cow::Borrowed(QUBIT_ORB_44_PNG))),
-            "images/qubit-orb-128.png" => return Ok(Some(Cow::Borrowed(QUBIT_ORB_128_PNG))),
-            _ => {}
-        }
         Ok(ICONS
             .iter()
+            .chain(BRAND)
             .find(|(p, _)| *p == path)
             .map(|(_, bytes)| Cow::Borrowed(*bytes)))
     }
 
     fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
-        let mut items: Vec<SharedString> = ICONS
+        let items: Vec<SharedString> = ICONS
             .iter()
+            .chain(BRAND)
             .filter(|(p, _)| p.starts_with(path))
             .map(|(p, _)| SharedString::from(*p))
             .collect();
-        for img_path in [
-            "images/qubit-icon.png",
-            "images/qubit-orb-44.png",
-            "images/qubit-orb-128.png",
-        ] {
-            if img_path.starts_with(path) {
-                items.push(SharedString::from(img_path));
-            }
-        }
         Ok(items)
     }
 }

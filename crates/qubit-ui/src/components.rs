@@ -4,7 +4,7 @@ use crate::spx as px;
 use crate::theme::{FONT_MONO, FONT_SANS, QubitTheme, alpha};
 use gpui::{
     App, Div, ElementId, FontWeight, Hsla, Rems, SharedString, Styled, Transformation, Window, div,
-    img, prelude::*, radians, svg,
+    prelude::*, radians, svg,
 };
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -18,16 +18,50 @@ pub fn qubit_icon(name: &str, size: f32, color: Hsla) -> gpui::Svg {
         .flex_shrink_0()
 }
 
-/// 3D luminous iridescent Qubit orb logo, mip-matched to native 2x Retina sizes for zero aliasing.
-pub fn qubit_orb(size: f32) -> impl IntoElement {
-    let path = if size <= 28.0 {
-        "images/qubit-orb-44.png"
-    } else if size <= 80.0 {
-        "images/qubit-orb-128.png"
-    } else {
-        "images/qubit-icon.png"
+/// The Qubit mark: blue blades with a theme-coloured cut, drawn from two tinted layers.
+pub fn qubit_mark(size: f32, t: &QubitTheme) -> Div {
+    let layer = |path: &'static str, color: Hsla| {
+        svg().path(path).absolute().top_0().left_0().size(px(size)).text_color(color)
     };
-    img(path).size(px(size)).flex_shrink_0()
+    div()
+        .relative()
+        .size(px(size))
+        .flex_shrink_0()
+        .child(layer("brand/mark-face.svg", t.brand_mark))
+        .child(layer("brand/mark-sliver.svg", t.brand_sliver))
+}
+
+/// The Kubernetes logo in its own colours: the blue heptagon over a white helm wheel.
+pub fn qubit_kubernetes_logo(size: f32) -> Div {
+    let layer = |name: &str, color: Hsla| qubit_icon(name, size, color).absolute().top_0().left_0();
+    div()
+        .relative()
+        .size(px(size))
+        .flex_shrink_0()
+        .child(layer("brand-kubernetes-fill", gpui::white()))
+        .child(layer("brand-kubernetes", crate::theme::hex(0x326ce5)))
+}
+
+/// Wordmark width per unit of height (its glyph box is 7433 × 3353 font units).
+const WORDMARK_ASPECT: f32 = 7433.0 / 3353.0;
+
+/// The mark beside the "qubit" wordmark. `height` is the wordmark's glyph height
+/// (ascender to descender, 1.118× the font size); the mark is 1.05× that, centred on it.
+pub fn qubit_lockup(height: f32, t: &QubitTheme) -> Div {
+    let mark = height * 1.05;
+    div()
+        .flex()
+        .items_center()
+        .gap(px(height * 0.12))
+        .child(qubit_mark(mark, t))
+        .child(
+            svg()
+                .path("brand/wordmark.svg")
+                .w(px(height * WORDMARK_ASPECT))
+                .h(px(height))
+                .flex_shrink_0()
+                .text_color(t.brand_ink),
+        )
 }
 
 /// Smooth 30fps animated spinning loader icon for syncing states.
@@ -300,7 +334,7 @@ pub fn status_color(status: &str, t: &QubitTheme) -> Hsla {
     {
         t.warn
     } else {
-        t.violet
+        t.accent
     }
 }
 

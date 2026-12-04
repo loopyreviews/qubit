@@ -78,7 +78,7 @@ impl Workspace {
 
         let chart_series = vec![
             ChartSeries {
-                color: t.violet,
+                color: t.accent,
                 values: mem_series,
                 fill_alpha: 0.24,
             },
@@ -102,7 +102,7 @@ impl Workspace {
             .map(|(i, n)| {
                 let u = n.usage.unwrap_or_default();
                 let pct = u.mem_pct.max(u.cpu_pct);
-                let palette = [t.blue, t.violet, t.ok, t.amber, t.rose];
+                let palette = [t.blue, t.accent, t.ok, t.amber, t.sky];
                 let col = if pct >= 88.0 {
                     t.err
                 } else {
@@ -181,7 +181,7 @@ impl Workspace {
                                                 .child(selectable_text(
                                                     "overview-err",
                                                     err,
-                                                    alpha(t.violet, 0.28),
+                                                    alpha(t.accent, 0.28),
                                                 )),
                                         ),
                                 ),
@@ -236,7 +236,7 @@ impl Workspace {
                                     .child(selectable_text(
                                         "overview-ctx-name",
                                         SharedString::from(ctx_name.clone()),
-                                        alpha(t.violet, 0.28),
+                                        alpha(t.accent, 0.28),
                                     )),
                             )
                             .when(!ov.k8s_version.is_empty(), |d| {
@@ -270,7 +270,7 @@ impl Workspace {
                                         } else {
                                             ov.api_server.clone()
                                         },
-                                        alpha(t.violet, 0.28),
+                                        alpha(t.accent, 0.28),
                                     )),
                             )
                             .child(qubit_status_pill(
@@ -284,7 +284,7 @@ impl Workspace {
                             ))
                             .child(qubit_status_pill(
                                 format!("{} Namespaces", ov.namespaces_total),
-                                t.violet,
+                                t.accent,
                                 &t,
                             )),
                     )
@@ -402,7 +402,7 @@ impl Workspace {
                                     .items_center()
                                     .gap(px(16.0))
                                     .pl(px(38.0))
-                                    .child(legend_item("Memory", format!("{:.1}%", avg_mem_pct), t.violet, &t))
+                                    .child(legend_item("Memory", format!("{:.1}%", avg_mem_pct), t.accent, &t))
                                     .child(legend_item("Disk", format!("{:.1}%", avg_disk_pct), t.amber, &t))
                                     .child(legend_item("CPU", format!("{:.1}%", avg_cpu_pct), t.blue, &t)),
                             ),
@@ -632,7 +632,7 @@ impl Workspace {
                                     .child("No pod namespaces loaded yet.")
                                     .into_any_element()
                             } else {
-                                let palette = [t.blue, t.violet, t.ok, t.amber, t.rose, t.blue];
+                                let palette = [t.blue, t.accent, t.ok, t.amber, t.sky, t.blue];
                                 div()
                                     .flex_1()
                                     .min_h_0()
@@ -742,7 +742,7 @@ impl Workspace {
                                             format!("{} Alerts", unhealthy_pods.len())
                                         },
                                         if self.loading && ov.pods_total == 0 {
-                                            t.violet
+                                            t.accent
                                         } else if unhealthy_pods.is_empty() {
                                             t.ok
                                         } else {
@@ -760,7 +760,7 @@ impl Workspace {
                                     .justify_center()
                                     .gap(px(6.0))
                                     .py(px(18.0))
-                                    .child(qubit_spinner(22.0, t.violet, window, cx))
+                                    .child(qubit_spinner(22.0, t.accent, window, cx))
                                     .child(
                                         div()
                                             .text_size(px(13.0))

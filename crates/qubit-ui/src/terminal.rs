@@ -672,7 +672,7 @@ impl GhosttyTerminal {
         let focused = self.focus_handle.is_focused(window);
         let default_fg = t.obsidian_ink;
         let default_bg = t.obsidian;
-        let sel_bg = alpha(t.violet, 0.38);
+        let sel_bg = alpha(t.accent, 0.38);
 
         let mut rows_out: Vec<RenderedRow> = Vec::with_capacity(self.rows as usize);
         let mut plain_grid: Vec<Vec<String>> = Vec::with_capacity(self.rows as usize);
@@ -694,7 +694,7 @@ impl GhosttyTerminal {
                             .ok()
                             .flatten()
                             .map(rgb_to_hsla)
-                            .unwrap_or(t.violet);
+                            .unwrap_or(t.accent);
                         cursor_out = Some(RenderedCursor {
                             x: vp.x,
                             y: vp.y,

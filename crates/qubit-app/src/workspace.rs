@@ -2608,7 +2608,7 @@ impl Render for Workspace {
                     // Smoothly animated & drag-resizable Left Bento Sidebar Rail
                     .when(sidebar_p > 0.005, |d| {
                         let is_active = dragging == Some(PaneDivider::Sidebar);
-                        let handle_col = if is_active { t.violet } else { t.rule_strong };
+                        let handle_col = if is_active { t.accent } else { t.rule_strong };
                         d.child(
                             div()
                                 .w(px(sidebar_w * sidebar_p))
@@ -2684,7 +2684,7 @@ impl Render for Workspace {
                     // Smoothly animated & drag-resizable Right Bento Inspector Pane (slides cleanly in AND out!)
                     .when_some(inspector_row, |d, row| {
                         let is_active = dragging == Some(PaneDivider::Inspector);
-                        let handle_col = if is_active { t.violet } else { t.rule_strong };
+                        let handle_col = if is_active { t.accent } else { t.rule_strong };
                         d.child(
                             div()
                                 .id("resize-inspector-handle")
