@@ -90,11 +90,19 @@ jobs:
           cache-from: type=gha,scope=server-${{ env.PLATFORM_PAIR }}
           cache-to: type=gha,mode=max,scope=server-${{ env.PLATFORM_PAIR }}
           outputs: ${{ env.PUSH == 'true' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) || 'type=cacheonly' }}
+      - name: Load image for smoke test
+        if: matrix.platform == 'linux/amd64'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: ${{ matrix.platform }}
+          tags: qubit-server:ci
+          load: true
+          cache-from: type=gha,scope=server-${{ env.PLATFORM_PAIR }}
       - name: Smoke test /healthz and /readyz
         if: matrix.platform == 'linux/amd64'
         run: |
-          docker buildx build --load -t qubit-server:ci -f deploy/docker/Dockerfile \
-            --cache-from type=gha,scope=server-${{ env.PLATFORM_PAIR }} .
           docker run -d --name q --read-only -e QUBIT_SECRET_KEY="$(openssl rand -base64 32)" \
             -v qdata:/data -p 8787:8787 qubit-server:ci
           for i in $(seq 1 30); do curl -sf localhost:8787/readyz && break; sleep 1; done
