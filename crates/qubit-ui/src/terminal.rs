@@ -132,6 +132,8 @@ pub struct GhosttyTerminal {
     last_cells: Vec<Vec<String>>,
     scrolled_up: bool,
     scroll_accum: f32,
+    /// Glyph size in logical px at 100% zoom (default 12).
+    font_px: f32,
 }
 
 impl EventEmitter<TerminalEvent> for GhosttyTerminal {}
@@ -186,7 +188,22 @@ impl GhosttyTerminal {
             last_cells: Vec::new(),
             scrolled_up: false,
             scroll_accum: 0.0,
+            font_px: 12.0,
         }
+    }
+
+    /// Set the glyph size in logical px at 100% zoom (clamped to 9..=24). The grid re-measures and
+    /// emits `TerminalEvent::Resize` on the next frame.
+    pub fn set_font_size(&mut self, px: f32, cx: &mut Context<Self>) {
+        let px = px.clamp(9.0, 24.0);
+        if (self.font_px - px).abs() > f32::EPSILON {
+            self.font_px = px;
+            cx.notify();
+        }
+    }
+
+    pub fn font_size(&self) -> f32 {
+        self.font_px
     }
 
     pub fn size(&self) -> (u16, u16) {
@@ -651,7 +668,7 @@ impl GhosttyTerminal {
     }
 
     fn build_frame(&mut self, window: &Window, t: &QubitTheme) -> TerminalFrame {
-        let font_size = window.rem_size() * (12.0 / 16.0);
+        let font_size = window.rem_size() * (self.font_px / 16.0);
         let focused = self.focus_handle.is_focused(window);
         let default_fg = t.obsidian_ink;
         let default_bg = t.obsidian;

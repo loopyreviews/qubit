@@ -28,6 +28,7 @@ actions!(
         Copy,
         Submit,
         ClearInput,
+        InsertNewline,
     ]
 );
 
@@ -49,6 +50,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-left", Home, ctx),
         KeyBinding::new("cmd-right", End, ctx),
         KeyBinding::new("enter", Submit, ctx),
+        KeyBinding::new("shift-enter", InsertNewline, ctx),
         KeyBinding::new("escape", ClearInput, ctx),
     ]);
 }
@@ -64,6 +66,10 @@ pub struct QubitInput {
     pub bare: bool,
     pub obsidian: bool,
     pub mono: bool,
+    /// Draw every character as a bullet and refuse copy/cut (passwords, passphrases).
+    pub masked: bool,
+    /// Keep newlines on paste and accept shift-enter (scripts, PEM keys). Newlines draw as `↵`.
+    pub multiline: bool,
     text_color: Hsla,
     placeholder_color: Hsla,
     accent: Hsla,
@@ -73,6 +79,8 @@ pub struct QubitInput {
     marked_range: Option<Range<usize>>,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
+    /// Content byte offset -> display byte offset at every char boundary, when they differ.
+    last_map: Option<Vec<(usize, usize)>>,
     is_selecting: bool,
 }
 
@@ -94,6 +102,8 @@ impl QubitInput {
             bare: false,
             obsidian: false,
             mono: false,
+            masked: false,
+            multiline: false,
             text_color: gpui::white(),
             placeholder_color: gpui::white(),
             accent: gpui::blue(),
@@ -102,6 +112,7 @@ impl QubitInput {
             marked_range: None,
             last_layout: None,
             last_bounds: None,
+            last_map: None,
             is_selecting: false,
             _focus: focus,
         }
@@ -120,6 +131,75 @@ impl QubitInput {
     pub fn mono(mut self) -> Self {
         self.mono = true;
         self
+    }
+
+    pub fn masked(mut self) -> Self {
+        self.masked = true;
+        self
+    }
+
+    pub fn multiline(mut self) -> Self {
+        self.multiline = true;
+        self
+    }
+
+    pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
+        if self.masked != masked {
+            self.masked = masked;
+            cx.notify();
+        }
+    }
+
+    pub fn set_placeholder(&mut self, placeholder: &str, cx: &mut Context<Self>) {
+        self.placeholder = placeholder.to_string().into();
+        cx.notify();
+    }
+
+    /// The text as drawn, plus the offset map when it differs from the content.
+    fn display(&self) -> (SharedString, Option<Vec<(usize, usize)>>) {
+        if !self.masked && !(self.multiline && self.content.contains('\n')) {
+            return (self.content.clone(), None);
+        }
+        let mut out = String::with_capacity(self.content.len() * 3);
+        let mut map = Vec::with_capacity(self.content.len() + 1);
+        for (i, ch) in self.content.char_indices() {
+            map.push((i, out.len()));
+            if self.masked {
+                out.push('•');
+            } else if ch == '\n' {
+                out.push('↵');
+            } else {
+                out.push(ch);
+            }
+        }
+        map.push((self.content.len(), out.len()));
+        (out.into(), Some(map))
+    }
+
+    fn to_display_offset(map: &Option<Vec<(usize, usize)>>, offset: usize) -> usize {
+        match map {
+            None => offset,
+            Some(m) => match m.binary_search_by_key(&offset, |(c, _)| *c) {
+                Ok(i) => m[i].1,
+                Err(i) => m.get(i.saturating_sub(1)).map(|(_, d)| *d).unwrap_or(0),
+            },
+        }
+    }
+
+    fn from_display_offset(map: &Option<Vec<(usize, usize)>>, offset: usize) -> usize {
+        match map {
+            None => offset,
+            Some(m) => match m.binary_search_by_key(&offset, |(_, d)| *d) {
+                Ok(i) => m[i].0,
+                Err(i) => m.get(i.saturating_sub(1)).map(|(c, _)| *c).unwrap_or(0),
+            },
+        }
+    }
+
+    fn insert_newline(&mut self, _: &InsertNewline, window: &mut Window, cx: &mut Context<Self>) {
+        if self.multiline {
+            self.replace_text_in_range(None, "\n", window, cx);
+        }
     }
 
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -225,11 +305,19 @@ impl QubitInput {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &text.replace('\n', " "), window, cx);
+            let text = if self.multiline {
+                text.replace("\r\n", "\n")
+            } else {
+                text.replace("\r\n", " ").replace('\n', " ")
+            };
+            self.replace_text_in_range(None, &text, window, cx);
         }
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if self.masked {
+            return;
+        }
         if !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
@@ -240,6 +328,9 @@ impl QubitInput {
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.masked {
+            return;
+        }
         if !self.selected_range.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
@@ -275,7 +366,10 @@ impl QubitInput {
         if position.y > bounds.bottom() {
             return self.content.len();
         }
-        line.closest_index_for_x(position.x - bounds.left())
+        Self::from_display_offset(
+            &self.last_map,
+            line.closest_index_for_x(position.x - bounds.left()),
+        )
     }
 
     fn select_to(&mut self, offset: usize, cx: &mut Context<Self>) {
@@ -429,9 +523,11 @@ impl EntityInputHandler for QubitInput {
     ) -> Option<Bounds<Pixels>> {
         let last_layout = self.last_layout.as_ref()?;
         let range = self.range_from_utf16(&range_utf16);
+        let start = Self::to_display_offset(&self.last_map, range.start);
+        let end = Self::to_display_offset(&self.last_map, range.end);
         Some(Bounds::from_corners(
-            point(bounds.left() + last_layout.x_for_index(range.start), bounds.top()),
-            point(bounds.left() + last_layout.x_for_index(range.end), bounds.bottom()),
+            point(bounds.left() + last_layout.x_for_index(start), bounds.top()),
+            point(bounds.left() + last_layout.x_for_index(end), bounds.bottom()),
         ))
     }
 
@@ -443,7 +539,8 @@ impl EntityInputHandler for QubitInput {
     ) -> Option<usize> {
         let line_point = self.last_bounds?.localize(&point)?;
         let last_layout = self.last_layout.as_ref()?;
-        let utf8_index = last_layout.index_for_x(point.x - line_point.x)?;
+        let display_index = last_layout.index_for_x(point.x - line_point.x)?;
+        let utf8_index = Self::from_display_offset(&self.last_map, display_index);
         Some(self.offset_to_utf16(utf8_index))
     }
 }
@@ -454,6 +551,7 @@ struct TextElement {
 
 struct PrepaintState {
     line: Option<ShapedLine>,
+    map: Option<Vec<(usize, usize)>>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
 }
@@ -501,13 +599,19 @@ impl Element for TextElement {
     ) -> Self::PrepaintState {
         let input = self.input.read(cx);
         let content = input.content.clone();
-        let selected_range = input.selected_range.clone();
-        let cursor = input.cursor_offset();
+        let (shown, map) = input.display();
+        let to_d = |o: usize| QubitInput::to_display_offset(&map, o);
+        let selected_range = to_d(input.selected_range.start)..to_d(input.selected_range.end);
+        let cursor = to_d(input.cursor_offset());
+        let marked = input
+            .marked_range
+            .as_ref()
+            .map(|r| to_d(r.start)..to_d(r.end));
         let style = window.text_style();
         let (display_text, text_color) = if content.is_empty() {
             (input.placeholder.clone(), input.placeholder_color)
         } else {
-            (content, input.text_color)
+            (shown, input.text_color)
         };
         let selection_color = alpha(input.accent, 0.28);
         let accent = input.accent;
@@ -520,7 +624,7 @@ impl Element for TextElement {
             underline: None,
             strikethrough: None,
         };
-        let runs = if let Some(marked_range) = input.marked_range.as_ref() {
+        let runs = if let Some(marked_range) = marked.as_ref() {
             vec![
                 TextRun { len: marked_range.start, ..run.clone() },
                 TextRun {
@@ -567,7 +671,7 @@ impl Element for TextElement {
                 None,
             )
         };
-        PrepaintState { line: Some(line), cursor, selection }
+        PrepaintState { line: Some(line), map, cursor, selection }
     }
 
     fn paint(
@@ -585,7 +689,10 @@ impl Element for TextElement {
         if let Some(selection) = prepaint.selection.take() {
             window.paint_quad(selection);
         }
-        let line = prepaint.line.take().unwrap();
+        let Some(line) = prepaint.line.take() else {
+            return;
+        };
+        let map = prepaint.map.take();
         let _ = line.paint(bounds.origin, window.line_height(), window, cx);
         if focus_handle.is_focused(window)
             && let Some(cursor) = prepaint.cursor.take()
@@ -595,6 +702,7 @@ impl Element for TextElement {
         self.input.update(cx, |input, _| {
             input.last_layout = Some(line);
             input.last_bounds = Some(bounds);
+            input.last_map = map;
         });
     }
 }
@@ -665,6 +773,7 @@ impl Render for QubitInput {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::clear_or_escape))
+            .on_action(cx.listener(Self::insert_newline))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
