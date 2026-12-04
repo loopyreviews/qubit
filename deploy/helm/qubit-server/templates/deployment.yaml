@@ -1,0 +1,149 @@
+{{- $sqlite := eq .Values.database.type "sqlite" }}
+{{- if and $sqlite (gt (int .Values.replicaCount) 1) }}
+{{- fail "SQLite supports a single replica; set database.type=postgres to scale out" }}
+{{- end }}
+{{- if and (eq .Values.database.type "postgres") (not .Values.database.postgres.existingSecret) }}
+{{- fail "database.postgres.existingSecret (a Secret with the DATABASE_URL) is required for database.type=postgres" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "qubit.fullname" . }}
+  labels:
+    {{- include "qubit.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  {{- if $sqlite }}
+  strategy:
+    # A ReadWriteOnce volume and a single SQLite writer: stop the old pod first.
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "qubit.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "qubit.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "qubit.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      # The server finishes in-flight requests for up to 25 s after SIGTERM.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: qubit-server
+          image: {{ include "qubit.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve"]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8787
+            - name: metrics
+              containerPort: 9787
+          env:
+            - name: QUBIT_LISTEN
+              value: "0.0.0.0:8787"
+            - name: QUBIT_METRICS_LISTEN
+              value: "0.0.0.0:9787"
+            - name: QUBIT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "qubit.secretKeySecret" . }}
+                  key: {{ .Values.secretKey.key }}
+            {{- if .Values.secretKey.previousKey }}
+            - name: QUBIT_SECRET_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "qubit.secretKeySecret" . }}
+                  key: {{ .Values.secretKey.previousKey }}
+            {{- end }}
+            {{- if $sqlite }}
+            - name: DATABASE_URL
+              value: "sqlite:///data/qubit.db"
+            {{- else }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.postgres.existingSecret }}
+                  key: {{ .Values.database.postgres.key }}
+            {{- end }}
+            - name: QUBIT_DB_MAX_CONNECTIONS
+              value: {{ .Values.database.maxConnections | quote }}
+            {{- with .Values.publicUrl }}
+            - name: QUBIT_PUBLIC_URL
+              value: {{ . | quote }}
+            {{- end }}
+            - name: QUBIT_ALLOW_SIGNUPS
+              value: {{ .Values.allowSignups | quote }}
+            - name: QUBIT_TRUST_PROXY
+              value: {{ .Values.trustProxy | quote }}
+            {{- if .Values.smtp.existingSecret }}
+            - name: QUBIT_SMTP_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.smtp.existingSecret }}
+                  key: {{ .Values.smtp.urlKey }}
+            - name: QUBIT_SMTP_FROM
+              value: {{ required "smtp.from is required with smtp.existingSecret" .Values.smtp.from | quote }}
+            {{- end }}
+            - name: RUST_LOG
+              value: {{ .Values.logLevel | quote }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          {{- if and $sqlite .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-data" (include "qubit.fullname" .)) .Values.persistence.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

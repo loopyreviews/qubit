@@ -1,0 +1,10 @@
+apiVersion: v2
+name: qubit-server
+description: Self-hosted Qubit sync server (end-to-end encrypted vault, organizations, SSH certificate authority)
+type: application
+version: 0.1.0
+appVersion: "latest"
+home: https://usequbit.app
+sources:
+  - https://github.com/loopyreviews/qubit
+keywords: [qubit, ssh, vault, e2ee, ssh-ca]

@@ -1,0 +1,18 @@
+Qubit server is starting.
+
+{{- if .Values.publicUrl }}
+Point Qubit (Settings > Account > Server) at: {{ .Values.publicUrl }}
+{{- else }}
+Set publicUrl (the external https:// URL) so invite links work.
+{{- end }}
+
+Check it:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "qubit.fullname" . }} 8787:{{ .Values.service.port }}
+  curl http://127.0.0.1:8787/readyz
+
+BACK UP the secret key (it encrypts every org's SSH CA key):
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "qubit.secretKeySecret" . }} -o jsonpath='{.data.{{ .Values.secretKey.key }}}' | base64 -d
+{{- if eq .Values.database.type "sqlite" }}
+
+Data lives in the PVC {{ default (printf "%s-data" (include "qubit.fullname" .)) .Values.persistence.existingClaim }} (SQLite, single replica).
+{{- end }}
