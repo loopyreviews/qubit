@@ -21,7 +21,7 @@ impl Workspace {
             (s.is_unlocked(), s.syncing)
         };
         let mode_x = tween("mode-pill-x", if ssh_mode { 1.0 } else { 0.0 }, Transition::PANEL, window);
-        const SEG_W: [f32; 2] = [92.0, 52.0];
+        const SEG_W: [f32; 2] = [104.0, 66.0];
         let mode_switch = div()
             .relative()
             .flex()

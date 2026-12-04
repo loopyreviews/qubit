@@ -588,7 +588,7 @@ impl SshWorkspace {
                         .child(div().text_size(px(11.5)).text_color(t.muted).child(m.email.clone())),
                 )
                 .child(div().font_family(FONT_MONO).text_size(px(11.0)).text_color(t.muted).child(super::editor::short_fp(&m.key_fingerprint)))
-                .child(div().w(px(64.0)).text_right().text_size(px(11.5)).text_color(t.muted).child(ago(m.joined_at)))
+                .child(div().w(px(96.0)).flex_shrink_0().whitespace_nowrap().text_right().text_size(px(11.5)).text_color(t.muted).child(ago(m.joined_at)))
                 .when(pending && manage, |d| {
                     d.child(
                         btn(SharedString::from(format!("mem-confirm-{uid}")), "Confirm", Some("fingerprint"), Tone::Warn, true, &t)

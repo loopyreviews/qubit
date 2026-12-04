@@ -592,9 +592,11 @@ impl SshWorkspace {
 }
 
 pub fn short_fp(fp: &str) -> String {
-    let body = fp.strip_prefix("SHA256:").unwrap_or(fp);
-    let short: String = body.chars().take(12).collect();
-    format!("SHA256:{short}…")
+    match fp.strip_prefix("SHA256:") {
+        Some(body) => format!("SHA256:{}…", body.chars().take(12).collect::<String>()),
+        None if fp.chars().count() > 24 => format!("{}…", fp.chars().take(24).collect::<String>()),
+        None => fp.to_string(),
+    }
 }
 
 fn group_desc(g: &HostGroup) -> String {

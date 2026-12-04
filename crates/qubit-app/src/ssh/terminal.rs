@@ -309,6 +309,8 @@ impl SshWorkspace {
         let mut connected_now = false;
         let mut host_keys = Vec::new();
         let mut exit: Option<Option<u32>> = None;
+        // Output alone repaints only the terminal entity; chrome repaints on state changes.
+        let mut chrome = false;
         {
             let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) else {
                 return false;
@@ -329,14 +331,20 @@ impl SshWorkspace {
                         if s == SshStatus::Connected && tab.status != SshStatus::Connected {
                             connected_now = true;
                         }
+                        chrome |= tab.status != s;
                         tab.status = s;
                     }
-                    SshEvent::Latency(d) => tab.latency = Some(d),
+                    SshEvent::Latency(d) => {
+                        chrome |= tab.latency.map(|l| l.as_millis()) != Some(d.as_millis());
+                        tab.latency = Some(d);
+                    }
                     SshEvent::HostKey { info, reply } => {
+                        chrome = true;
                         tab.status = SshStatus::VerifyingHostKey;
                         host_keys.push((info, reply));
                     }
                     SshEvent::Prompt { name, instructions, prompts } => {
+                        chrome = true;
                         tab.prompt = Some(PromptReq { name, instructions, prompts });
                     }
                     SshEvent::Exit(code) => exit = Some(code),
@@ -346,6 +354,7 @@ impl SshWorkspace {
                 tab.terminal.update(cx, |term, cx| term.feed_bytes(&out, cx));
             }
             if let Some(code) = exit {
+                chrome = true;
                 tab.handle = None;
                 tab.prompt = None;
                 let (reason, notice) = match code {
@@ -377,7 +386,9 @@ impl SshWorkspace {
                 self.open_sftp(tab_id, cx);
             }
         }
-        cx.notify();
+        if chrome {
+            cx.notify();
+        }
         out.len() > 64 * 1024
     }
 
@@ -527,18 +538,15 @@ impl SshWorkspace {
         let Some(id) = self.active_tab else { return };
         let fields = [F::Prompt0, F::Prompt1, F::Prompt2, F::Prompt3];
         let answers: Vec<String> = match self.tab(id).and_then(|t| t.prompt.as_ref()) {
-            Some(p) => fields.iter().take(p.prompts.len()).map(|f| self.val(*f, cx)).collect(),
+            // Exactly one answer per prompt (the sheet shows the first four).
+            Some(p) => (0..p.prompts.len()).map(|i| fields.get(i).map(|f| self.val(*f, cx)).unwrap_or_default()).collect(),
             None => return,
         };
         self.clear(&fields, cx);
         if let Some(t) = self.tab_mut(id) {
             t.prompt = None;
-            if let Some(h) = &t.handle {
-                if submit {
-                    h.answer_prompt(answers);
-                } else {
-                    h.answer_prompt(Vec::new());
-                }
+            if submit && let Some(h) = &t.handle {
+                h.answer_prompt(answers);
             }
         }
         if !submit {
