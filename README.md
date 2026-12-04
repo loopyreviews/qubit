@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://qubit.tryloopy.app">
+  <a href="https://usequbit.app">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.png" />
       <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.png" />
@@ -12,7 +12,7 @@
 
 A fast, native macOS Kubernetes IDE built in Rust with [GPUI](https://www.gpui.rs/), [Ghostty VT](https://ghostty.org/), and [kube-rs](https://kube.rs/).
 
-Website: [qubit.tryloopy.app](https://qubit.tryloopy.app) · Download: [Qubit-macOS-arm64.dmg](https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg)
+Website: [usequbit.app](https://usequbit.app) · Download: [Qubit-macOS-arm64.dmg](https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg)
 
 ## Features
 

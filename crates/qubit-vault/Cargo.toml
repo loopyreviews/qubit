@@ -6,11 +6,61 @@ license.workspace = true
 publish.workspace = true
 description = "End-to-end encrypted, post-quantum hybrid vault client for Qubit (accounts, orgs, items, sync)."
 
+[features]
+default = ["client"]
+# The full client: crypto, encrypted local store and the HTTP sync client. Without it only the
+# `proto` wire types are compiled (what `qubit-server` depends on).
+client = ["crypto", "dep:reqwest", "dep:tokio"]
+# Cryptographic primitives (Argon2id, HKDF, XChaCha20-Poly1305, hybrid X25519+ML-KEM-768 KEM,
+# hybrid Ed25519+ML-DSA-65 signatures).
+crypto = [
+    "dep:argon2",
+    "dep:hkdf",
+    "dep:sha2",
+    "dep:sha3",
+    "dep:chacha20poly1305",
+    "dep:x25519-dalek",
+    "dep:ed25519-dalek",
+    "dep:ml-kem",
+    "dep:ml-dsa",
+    "dep:zeroize",
+    "dep:rand",
+    "dep:data-encoding",
+    "dep:subtle",
+    "dep:hmac",
+    "dep:sha1",
+]
+# Test-only accessors (raw keys, session token). Never enable in the app.
+test-util = []
+
 [dependencies]
 anyhow.workspace = true
+base64.workspace = true
 chrono.workspace = true
 qubit-model.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
 uuid = { version = "1", features = ["v4", "serde"] }
+
+tokio = { workspace = true, optional = true }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"], optional = true }
+
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"], optional = true }
+hkdf = { version = "0.13", optional = true }
+sha2 = { version = "0.11", optional = true }
+sha3 = { version = "0.11", optional = true }
+chacha20poly1305 = { version = "0.11", features = ["zeroize"], optional = true }
+x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"], optional = true }
+ed25519-dalek = { version = "3", features = ["zeroize"], optional = true }
+ml-kem = { version = "0.3", features = ["zeroize"], optional = true }
+ml-dsa = { version = "0.1", features = ["zeroize"], optional = true }
+zeroize = { version = "1.8", features = ["derive", "serde"], optional = true }
+rand = { version = "0.10", optional = true }
+data-encoding = { version = "2", optional = true }
+subtle = { version = "2.6", optional = true }
+hmac = { version = "0.13", optional = true }
+sha1 = { version = "0.11", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true }

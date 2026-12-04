@@ -1,0 +1,123 @@
+# Default values for qubit-server.
+
+image:
+  repository: ghcr.io/loopyreviews/qubit-server
+  # Defaults to the chart appVersion. Pin a commit SHA tag in production.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Must stay 1 with SQLite. With PostgreSQL you can run several replicas (the login rate limiter
+# is per replica).
+replicaCount: 1
+
+# External base URL, used in invite links (e.g. https://qubit.example.com).
+publicUrl: ""
+
+allowSignups: true
+
+# Set to true when an ingress/load balancer adds X-Forwarded-For (the LAST entry is used).
+trustProxy: true
+
+# QUBIT_SECRET_KEY: base64 of 32 random bytes. Encrypts org SSH CA private keys at rest.
+# BACK IT UP: without it the org CA keys are unrecoverable.
+secretKey:
+  # Use an existing Secret (recommended): kubectl create secret generic qubit-secret-key \
+  #   --from-literal=secret-key="$(openssl rand -base64 32)"
+  existingSecret: ""
+  key: secret-key
+  # Older keys accepted for decryption during a rotation (comma-separated), from the same Secret.
+  previousKey: ""
+  # Without existingSecret the chart generates one on first install and keeps it on upgrades and
+  # uninstalls (helm.sh/resource-policy: keep).
+
+database:
+  # sqlite: a PersistentVolumeClaim mounted at /data.
+  # postgres: DATABASE_URL read from an existing Secret.
+  type: sqlite
+  postgres:
+    existingSecret: ""
+    key: database-url
+  maxConnections: 10
+
+smtp:
+  # Secret holding QUBIT_SMTP_URL, e.g. smtps://user:pass@smtp.example.com:465
+  existingSecret: ""
+  urlKey: smtp-url
+  # Amazon SES: smtps://<pct-encoded user>:<pct-encoded pass>@email-smtp.us-east-1.amazonaws.com:465
+  # STARTTLS:   smtp://user:pass@smtp.example.com:587?tls=required
+  # e.g. "Qubit <noreply@example.com>"
+  from: ""
+  # EHLO name; defaults to the host of publicUrl.
+  helo: ""
+
+logLevel: info
+
+extraEnv: []
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  size: 1Gi
+
+service:
+  type: ClusterIP
+  port: 8787
+  metricsPort: 9787
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: qubit.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: qubit-tls
+  #    hosts: [qubit.example.com]
+
+metrics:
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
