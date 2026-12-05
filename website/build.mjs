@@ -3,6 +3,7 @@
 // Then builds the dashboard (app/, Vite) into dist/app.html + dist/app-assets/ (hashed by Vite), and
 // the blog (blog/, see blog/render.mjs) and the landing pages (pages/, see pages/render.mjs).
 import { execSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -18,6 +19,13 @@ await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 await cp(src, out, { recursive: true });
 
+// The dashboard's dependencies come first: its esbuild (through Vite) minifies the site's own CSS and JS.
+const app = join(root, "app");
+if (!existsSync(join(app, "node_modules"))) {
+  execSync("npm ci", { cwd: app, stdio: "inherit" });
+}
+const { transform } = createRequire(join(app, "package.json"))("esbuild");
+
 const assetsDir = join(out, "assets");
 const names = (await readdir(assetsDir)).filter((n) => !n.startsWith("."));
 const map = new Map();
@@ -27,8 +35,10 @@ const order = [...names].sort((a, b) => (extname(a) === ".css") - (extname(b) ==
 for (const name of order) {
   const path = join(assetsDir, name);
   let body = await readFile(path);
-  if (extname(name) === ".css") {
-    body = Buffer.from(rewrite(body.toString("utf8")));
+  if (extname(name) === ".css" || extname(name) === ".js") {
+    const text = extname(name) === ".css" ? rewrite(body.toString("utf8")) : body.toString("utf8");
+    const loader = extname(name).slice(1);
+    body = Buffer.from((await transform(text, { loader, minify: true })).code);
     await writeFile(path, body);
   }
   const hash = createHash("sha256").update(body).digest("hex").slice(0, 10);
@@ -39,10 +49,6 @@ for (const name of order) {
 }
 
 // The dashboard: its HTML joins the site's pages below, so its /assets/ links get hashed too.
-const app = join(root, "app");
-if (!existsSync(join(app, "node_modules"))) {
-  execSync("npm ci", { cwd: app, stdio: "inherit" });
-}
 execSync("npm run build", { cwd: app, stdio: "inherit" });
 await cp(join(app, "dist", "app.html"), join(out, "app.html"));
 await cp(join(app, "dist", "app-assets"), join(out, "app-assets"), { recursive: true });
