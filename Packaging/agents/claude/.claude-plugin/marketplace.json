@@ -1,0 +1,12 @@
+{
+  "name": "qubit-for-mac",
+  "description": "What Qubit for Mac adds to Claude Code. The app installs and updates it; remove it in Qubit's Agents settings.",
+  "owner": { "name": "Qubit" },
+  "plugins": [
+    {
+      "name": "qubit",
+      "source": "./qubit",
+      "description": "Use the owner's SSH hosts and Kubernetes clusters through the Qubit app, with their approval, without seeing keys."
+    }
+  ]
+}

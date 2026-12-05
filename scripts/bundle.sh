@@ -12,12 +12,20 @@ APP="$OUT/Qubit.app"
 DMG="$OUT/Qubit-macOS-arm64.dmg"
 ZIP="$OUT/Qubit-$VERSION-macOS-arm64.zip"
 
-cargo build --release -p qubit-app
+cargo build --release -p qubit-app -p qubit-cli
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/qubit "$APP/Contents/MacOS/qubit"
 cp assets/Qubit.icns "$APP/Contents/Resources/Qubit.icns"
+# The `qubit` command the app links into /usr/local/bin. It only talks to the running app over
+# its socket; the keys and kubeconfig credentials stay in the app.
+mkdir -p "$APP/Contents/Resources/bin"
+install -m 755 target/release/qubit-cli "$APP/Contents/Resources/bin/qubit"
+# What the app adds to coding agents: the skill as a plain folder for Codex and Muse, and inside a
+# Claude Code plugin in a marketplace of the app's own (-L resolves the plugin's link to the skill).
+cp -RL Packaging/agents "$APP/Contents/Resources/agents"
+sed -i '' "s/\"version\": \"0.0.0\"/\"version\": \"$VERSION\"/" "$APP/Contents/Resources/agents/claude/qubit/.claude-plugin/plugin.json"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

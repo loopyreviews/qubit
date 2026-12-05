@@ -5618,6 +5618,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "qubit-agent"
+version = "0.3.1"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "qubit-app"
 version = "0.3.1"
 dependencies = [
@@ -5629,6 +5643,7 @@ dependencies = [
  "futures",
  "gpui",
  "image",
+ "qubit-agent",
  "qubit-kube",
  "qubit-model",
  "qubit-ssh",
@@ -5642,6 +5657,15 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "qubit-cli"
+version = "0.3.1"
+dependencies = [
+ "anyhow",
+ "qubit-agent",
+ "serde_json",
 ]
 
 [[package]]

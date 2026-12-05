@@ -289,6 +289,10 @@ impl Workspace {
                         )
                     })
                     .child(
+                        qubit_icon_button("agents-btn", "robot", &t)
+                            .on_click(cx.listener(|this, _, _, cx| this.agents_open(crate::agents::Tab::Access, cx))),
+                    )
+                    .child(
                         qubit_icon_button(
                             "theme-toggle-btn",
                             if t.is_dark() { "sun" } else { "moon" },

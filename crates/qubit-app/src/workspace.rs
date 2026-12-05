@@ -409,6 +409,7 @@ pub enum PaletteItem {
     SwitchMode(bool),
     CheckForUpdates,
     ShowTour,
+    OpenAgents,
     Ssh(SshPaletteItem),
 }
 
@@ -514,6 +515,8 @@ pub struct Workspace {
     pub tour: Option<crate::onboarding::Tour>,
     /// Keys go to the tour while it's open, over the app.
     pub tour_focus: FocusHandle,
+    /// Coding agents: the `qubit` command's socket, its policy, approvals and the Agents page.
+    pub agents: crate::agents::AgentsUi,
     pub updater: crate::updater::Updater,
     pub(crate) _update_loop: Option<Task<()>>,
     pub(crate) _update_on_quit: Option<Subscription>,
@@ -631,6 +634,7 @@ impl Workspace {
             }
         }));
         ssh.update(cx, |s, cx| s.start(window, cx));
+        let agents = crate::agents::AgentsUi::new(ssh.read(cx).vault.clone(), ssh.read(cx).demo, cx);
         let ssh_mode = std::env::var("QUBIT_SSH_DEMO").ok().as_deref() == Some("1")
             || std::env::var("QUBIT_SSH_VIEW").is_ok()
             || std::env::var("QUBIT_APP_MODE").ok().as_deref() == Some("ssh");
@@ -743,6 +747,7 @@ impl Workspace {
             fetch_task: None,
             _watch_task: None,
             tour_focus: cx.focus_handle(),
+            agents,
             tour: crate::onboarding::should_show(std::env::var_os("QUBIT_SNAPSHOT").is_some())
                 .then(crate::onboarding::Tour::start),
             updater: crate::updater::Updater::new(std::env::var_os("QUBIT_SNAPSHOT").is_some()),
@@ -755,6 +760,7 @@ impl Workspace {
         if initial_demo {
             ws.record_telemetry_sample(true);
         }
+        ws.agents_start(window, cx);
 
         // Apply optional scripted selection immediately when initial snapshot is ready
         if let Ok(ix_str) = std::env::var("QUBIT_INSPECT") {
@@ -2077,6 +2083,7 @@ impl Workspace {
         all.push(PaletteItem::ToggleLiveWatch);
         all.push(PaletteItem::CheckForUpdates);
         all.push(PaletteItem::ShowTour);
+        all.push(PaletteItem::OpenAgents);
 
         // Contexts
         for (i, c) in self.contexts.iter().enumerate() {
@@ -2228,6 +2235,7 @@ impl Workspace {
             }
             PaletteItem::CheckForUpdates => self.check_for_updates(true, cx),
             PaletteItem::ShowTour => self.open_tour(window, cx),
+            PaletteItem::OpenAgents => self.agents_open(crate::agents::Tab::Access, cx),
             PaletteItem::Ssh(item) => {
                 window.focus(&self.focus_handle);
                 self.set_ssh_mode(true, window, cx);
@@ -2771,6 +2779,7 @@ impl Render for Workspace {
             .child(self.render_palette(window, cx))
             // The welcome tour, a modal over everything else
             .when_some(self.tour, |d, tour| d.child(self.render_tour(tour, window, cx)))
+            .children(self.render_agents_layer(window, cx))
             // Bottom-Right Pill Toast Notification (left circular icon badge + message + right × dismiss)
             .when_some(self.toast.clone(), |d, msg| {
                 let lower = msg.to_ascii_lowercase();

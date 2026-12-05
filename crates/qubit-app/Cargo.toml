@@ -21,6 +21,7 @@ gpui.workspace = true
 image.workspace = true
 raw-window-handle = "0.6"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+qubit-agent = { workspace = true, features = ["server"] }
 qubit-kube.workspace = true
 qubit-model.workspace = true
 qubit-ssh.workspace = true

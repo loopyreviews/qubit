@@ -16,6 +16,9 @@ macro_rules! icons {
 
 icons![
     "activity",
+    "agent-claude",
+    "agent-codex",
+    "agent-muse",
     "alert-octagon",
     "alert-triangle",
     "arrow-down",
@@ -98,6 +101,7 @@ icons![
     "refresh",
     "rocket",
     "rotate-clockwise-2",
+    "robot",
     "route",
     "search",
     "selector",
