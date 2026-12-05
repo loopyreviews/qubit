@@ -429,6 +429,8 @@ pub struct SshWorkspace {
     pub active_tab: Option<u64>,
     pub next_tab_id: u64,
     pub closing_tabs: Vec<terminal::ClosingTab>,
+    /// The tab being dragged in the strip, if any.
+    pub tab_drag: Option<terminal::TabDrag>,
     pub host_keys: VecDeque<PendingHostKey>,
     pub picker_idx: usize,
     pub picker_query: String,
@@ -564,6 +566,7 @@ impl SshWorkspace {
             active_tab: None,
             next_tab_id: 1,
             closing_tabs: Vec::new(),
+            tab_drag: None,
             host_keys: VecDeque::new(),
             picker_idx: 0,
             picker_query: String::new(),
