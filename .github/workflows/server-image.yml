@@ -1,6 +1,6 @@
 name: server-image
 
-# Builds the multi-arch qubit-server image. Pushes ghcr.io/loopyreviews/qubit-server:<sha> and
+# Builds the multi-arch qubit-server image, with the web dashboard baked in. Pushes ghcr.io/loopyreviews/qubit-server:<sha> and
 # :latest on main; pull requests only build. Each architecture builds natively (no QEMU), then a
 # final job stitches the per-arch digests into one manifest list.
 
@@ -11,6 +11,10 @@ on:
       - "crates/qubit-model/**"
       - "crates/qubit-vault/**"
       - "crates/qubit-server/**"
+      - "crates/qubit-wasm/**"
+      - "website/app/**"
+      - "website/site/**"
+      - "website/build.mjs"
       - "deploy/docker/**"
       - "Cargo.lock"
       - "Cargo.toml"
@@ -20,6 +24,10 @@ on:
       - "crates/qubit-model/**"
       - "crates/qubit-vault/**"
       - "crates/qubit-server/**"
+      - "crates/qubit-wasm/**"
+      - "website/app/**"
+      - "website/site/**"
+      - "website/build.mjs"
       - "deploy/docker/**"
       - ".github/workflows/server-image.yml"
   workflow_dispatch:

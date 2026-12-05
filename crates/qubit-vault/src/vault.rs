@@ -20,7 +20,7 @@ use crate::store::{self, Body, Header, LocalItem, Pending};
 /// How often the app should call [`QubitVault::sync`] while unlocked and online.
 pub const RECOMMENDED_SYNC_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
-const MIN_PASSWORD_LEN: usize = 8;
+use crate::registration::{self, MIN_PASSWORD_LEN, PERSONAL_VAULT_NAME};
 
 #[derive(Clone)]
 pub struct QubitVault {
@@ -56,7 +56,8 @@ struct NewAccount {
     session: Session,
     recovery: RecoveryKey,
     master: crypto::MasterKeys,
-    personal_grant: KeyGrant,
+    /// The `POST /auth/register` body (unused for local accounts).
+    request: RegisterRequest,
 }
 
 impl QubitVault {
@@ -251,53 +252,46 @@ impl QubitVault {
     }
 
     fn new_account(&self, server_url: Option<String>, name: &str, email: &str, password: &str) -> Result<NewAccount> {
-        if password.chars().count() < MIN_PASSWORD_LEN {
-            bail!("master password must be at least {MIN_PASSWORD_LEN} characters");
-        }
-        let email = normalize_email(email);
-        if !email.contains('@') {
-            bail!("enter a valid email address");
-        }
         let kdf = self.inner.lock().unwrap().kdf_for_new_accounts.clone();
-        let user_id = Uuid::new_v4();
-        let salt = crypto::random_bytes::<16>();
-        let master = crypto::derive_password_keys(password, &salt, &kdf)?;
-        let user_key = SymKey::random();
-        let recovery = RecoveryKey::generate();
-        let keys = AccountKeys::generate();
-        let public_keys = keys.public_keys();
-        let fingerprint = crypto::key_fingerprint(&public_keys)?;
-        let personal_vault_id = Uuid::new_v4();
-        let vault_key = SymKey::random();
-        let personal_grant = crypto::create_grant(user_id, &keys, user_id, &public_keys, personal_vault_id, 1, &vault_key)?;
-        let name = if name.trim().is_empty() { email.split('@').next().unwrap_or("").to_string() } else { name.trim().to_string() };
+        let reg = registration::build(name, email, password, &kdf)?;
+        let r = &reg.request;
+        let user_id = r.user_id;
+        let personal_vault_id = r.personal_vault.id;
         let header = Header {
             version: store::new_header_version(),
             user_id,
-            email,
-            name,
+            email: r.email.clone(),
+            name: r.name.clone(),
             server_url,
-            kdf_salt: b64e(salt),
-            kdf,
-            wrapped_user_key: b64e(crypto::wrap_user_key(&master.enc_key, user_id, &user_key)),
-            recovery_wrapped_user_key: b64e(recovery.wrap_user_key(user_id, &user_key)),
-            encrypted_private_keys: b64e(keys.encrypt(&user_key, user_id)),
-            public_keys,
-            key_fingerprint: fingerprint.clone(),
+            kdf_salt: r.kdf_salt.clone(),
+            kdf: r.kdf.clone(),
+            wrapped_user_key: r.wrapped_user_key.clone(),
+            recovery_wrapped_user_key: r.recovery_wrapped_user_key.clone(),
+            encrypted_private_keys: r.encrypted_private_keys.clone(),
+            public_keys: r.public_keys.clone(),
+            key_fingerprint: reg.fingerprint.clone(),
             totp_enabled: false,
             personal_vault_id,
         };
         let mut body = Body::default();
         body.vaults.push(VaultInfo {
             id: personal_vault_id,
-            name: "Personal".into(),
+            name: PERSONAL_VAULT_NAME.into(),
             owner: VaultOwner::Personal,
             key_generation: 1,
             item_count: 0,
             my_role: Role::Owner,
         });
-        body.put_vault_key(personal_vault_id, 1, &vault_key);
-        body.pinned_keys.insert(user_id, fingerprint);
+        body.put_vault_key(personal_vault_id, 1, &reg.vault_key);
+        body.pinned_keys.insert(user_id, reg.fingerprint.clone());
+        let registration::Registration {
+            request,
+            master,
+            user_key,
+            keys,
+            recovery,
+            ..
+        } = reg;
         Ok(NewAccount {
             header,
             session: Session {
@@ -308,7 +302,7 @@ impl QubitVault {
             },
             recovery,
             master,
-            personal_grant,
+            request,
         })
     }
 
@@ -343,26 +337,7 @@ impl QubitVault {
         let (name, email, password, base) = (name.to_string(), email.to_string(), password.to_string(), anon.base.clone());
         let this = self.clone();
         let mut acct = tokio::task::spawn_blocking(move || this.new_account(Some(base), &name, &email, &password)).await??;
-        let h = &acct.header;
-        let req = RegisterRequest {
-            user_id: h.user_id,
-            email: h.email.clone(),
-            name: h.name.clone(),
-            kdf_salt: h.kdf_salt.clone(),
-            kdf: h.kdf.clone(),
-            auth_key: acct.master.auth_key.to_b64().to_string(),
-            wrapped_user_key: h.wrapped_user_key.clone(),
-            recovery_wrapped_user_key: h.recovery_wrapped_user_key.clone(),
-            recovery_auth: acct.recovery.auth_token().to_b64().to_string(),
-            public_keys: h.public_keys.clone(),
-            encrypted_private_keys: h.encrypted_private_keys.clone(),
-            personal_vault: NewVault {
-                id: h.personal_vault_id,
-                name: "Personal".into(),
-                grants: vec![acct.personal_grant.clone()],
-            },
-        };
-        let resp: SessionResponse = anon.post("/auth/register", &req).await?;
+        let resp: SessionResponse = anon.post("/auth/register", &acct.request).await?;
         acct.session.body.session_token = Some(Zeroizing::new(resp.token));
         acct.session.auth_key = Some(acct.master.auth_key.clone());
         let kit = RecoveryKit {

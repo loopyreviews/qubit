@@ -21,6 +21,51 @@ pub struct AuthUser {
     pub name: String,
     pub token_hash: String,
     pub ip: Option<String>,
+    pub scope: Scope,
+    /// Server administrator (`users.is_admin`).
+    pub is_admin: bool,
+}
+
+/// What a session may do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// Master password, recovery or first-run setup: everything.
+    Full,
+    /// Email sign-in link: manage orgs, members, invites and billing in the dashboard; nothing
+    /// that touches keys, vault data or SSH certificates.
+    Web,
+}
+
+impl Scope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Scope::Full => "full",
+            Scope::Web => "web",
+        }
+    }
+}
+
+impl AuthUser {
+    /// Refuse web (email link) sessions.
+    pub fn require_full(&self) -> Result<(), ApiError> {
+        match self.scope {
+            Scope::Full => Ok(()),
+            Scope::Web => Err(ApiError::new(
+                axum::http::StatusCode::FORBIDDEN,
+                qubit_vault::proto::codes::PASSWORD_REQUIRED,
+                "sign in with your master password to do this",
+            )),
+        }
+    }
+
+    /// Server administrators only.
+    pub fn require_server_admin(&self) -> Result<(), ApiError> {
+        if self.is_admin {
+            Ok(())
+        } else {
+            Err(ApiError::forbidden("only server administrators can do this"))
+        }
+    }
 }
 
 /// Client IP: the socket peer, or the LAST `X-Forwarded-For` entry when `QUBIT_TRUST_PROXY=true`
@@ -80,13 +125,19 @@ pub async fn create_session(
     user_id: Uuid,
     ip: Option<&str>,
     device: Option<&str>,
+    scope: Scope,
 ) -> Result<(String, chrono::DateTime<chrono::Utc>), sqlx::Error> {
     let (token, h) = new_token("qbs_");
     let now = now_ms();
-    let expires = now + state.cfg.session_ttl.as_millis() as i64;
+    // Email-link sessions are short: a day at most.
+    let ttl = match scope {
+        Scope::Full => state.cfg.session_ttl,
+        Scope::Web => state.cfg.session_ttl.min(std::time::Duration::from_secs(24 * 3600)),
+    };
+    let expires = now + ttl.as_millis() as i64;
     sqlx::query(
-        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, ip, device) \
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, ip, device, scope) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(h)
     .bind(user_id.to_string())
@@ -94,6 +145,7 @@ pub async fn create_session(
     .bind(expires)
     .bind(ip.map(str::to_string))
     .bind(device.map(|d| d.chars().take(100).collect::<String>()))
+    .bind(scope.as_str())
     .execute(&mut *conn)
     .await?;
     // Opportunistic cleanup of expired sessions.
@@ -122,7 +174,7 @@ impl FromRequestParts<AppState> for AuthUser {
         // Lookup is by SHA-256 of the token (an index lookup on a uniformly random value, so it
         // leaks nothing useful through timing).
         let row = sqlx::query(
-            "SELECT u.id, u.email, u.name, s.expires_at FROM sessions s \
+            "SELECT u.id, u.email, u.name, u.is_admin, s.expires_at, s.scope FROM sessions s \
              JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1",
         )
         .bind(&h)
@@ -139,6 +191,11 @@ impl FromRequestParts<AppState> for AuthUser {
             name: row.try_get("name")?,
             token_hash: h,
             ip: client_ip(parts, state.cfg.trust_proxy),
+            scope: match row.try_get::<String, _>("scope")?.as_str() {
+                "full" => Scope::Full,
+                _ => Scope::Web,
+            },
+            is_admin: row.try_get::<i64, _>("is_admin")? != 0,
         })
     }
 }

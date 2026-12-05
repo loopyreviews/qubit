@@ -138,6 +138,7 @@ pub async fn pull(
     user: AuthUser,
     Json(req): Json<PullRequest>,
 ) -> ApiResult<Json<PullResponse>> {
+    user.require_full()?;
     let limit = req.limit.unwrap_or(500).clamp(1, 2000) as i64;
     let vaults = accessible_vaults(&st.db.pool, user.id).await?;
     if vaults.is_empty() {
@@ -177,6 +178,7 @@ pub async fn push(
     user: AuthUser,
     Json(req): Json<PushRequest>,
 ) -> ApiResult<Json<PushResponse>> {
+    user.require_full()?;
     if req.changes.len() > 5000 {
         return Err(ApiError::bad_request("too many changes in one push (max 5000)"));
     }

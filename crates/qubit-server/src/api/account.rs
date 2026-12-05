@@ -14,19 +14,24 @@ use super::{
     AccountBundle, audit, b64_field, bundle, check_grant, clean_name, user_by_email, user_by_id,
     valid_email, validate_public_keys,
 };
-use crate::auth::{AuthUser, ClientIp, create_session, hex};
+use crate::auth::{AuthUser, ClientIp, Scope, create_session, hex};
 use crate::db::now_ms;
 use crate::error::{ApiError, ApiResult};
 use crate::state::{AppState, Metrics, Purpose};
 
-pub async fn server_info(State(st): State<AppState>) -> Json<ServerInfo> {
-    Json(ServerInfo {
+pub async fn server_info(State(st): State<AppState>) -> ApiResult<Json<ServerInfo>> {
+    let email = st.mailer().is_some();
+    let web_url = crate::setup::web_url(&st.cfg);
+    Ok(Json(ServerInfo {
         version: env!("CARGO_PKG_VERSION").into(),
         signups_allowed: st.cfg.allow_signups,
         public_url: st.cfg.public_url.clone(),
-        smtp_enabled: st.mailer.is_some(),
+        smtp_enabled: email,
         billing: st.billing.is_some(),
-    })
+        setup_needed: crate::setup::user_count(&st.db.pool).await? == 0,
+        magic_link: email && web_url.is_some(),
+        web_url,
+    }))
 }
 
 /// KDF salt and parameters for `email`. Unknown emails get a deterministic fake salt
@@ -68,6 +73,27 @@ pub async fn register(
             "sign-ups are disabled on this server",
         ));
     }
+    create_account(&st, ip.as_deref(), &req, NewAccount::SignUp).await.map(Json)
+}
+
+/// How an account is being created.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NewAccount {
+    /// `POST /auth/register`.
+    SignUp,
+    /// First-run setup (the caller already checked the setup token): the account becomes a
+    /// server administrator, and only if the server still has no accounts.
+    Setup,
+}
+
+/// Validate and store a new account; answers with its first session. The server's first account
+/// is always an administrator.
+pub async fn create_account(
+    st: &AppState,
+    ip: Option<&str>,
+    req: &RegisterRequest,
+    how: NewAccount,
+) -> ApiResult<SessionResponse> {
     let email = normalize_email(&req.email);
     if !valid_email(&email) {
         return Err(ApiError::bad_request("invalid email address"));
@@ -89,18 +115,51 @@ pub async fn register(
         return Err(ApiError::bad_request("personal vault needs exactly one key grant"));
     }
     check_grant(&pv.grants[0], pv.id, req.user_id, 1, req.user_id, &req.public_keys)?;
-    if user_by_email(&st, &email).await?.is_some() {
+    if user_by_email(st, &email).await?.is_some() {
         return Err(ApiError::conflict("an account with this email already exists"));
     }
 
     let auth_hash = crypto::hash_auth_key(&auth_key)?;
     let now = now_ms();
     let mut tx = st.db.begin_write().await?;
+    let first = crate::setup::user_count(&mut *tx).await? == 0;
+    match how {
+        NewAccount::Setup => {
+            // Deleting the token row is the lock: of two racing setups only one deletes it.
+            let took = sqlx::query("DELETE FROM server_meta WHERE name = $1")
+                .bind(crate::setup::SETUP_TOKEN_NAME)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+                == 1;
+            if !first || !took {
+                return Err(setup_done());
+            }
+        }
+        // With the dashboard served here, the first account comes from the setup link, so a
+        // stranger can't sign up first and leave the operator without an administrator.
+        NewAccount::SignUp if first && st.cfg.web_dir.is_some() => {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                codes::SIGNUPS_DISABLED,
+                "this server isn't set up yet: open the setup link from the server log",
+            ));
+        }
+        NewAccount::SignUp => {
+            if first {
+                // Set up through the app instead: the setup link is spent.
+                sqlx::query("DELETE FROM server_meta WHERE name = $1")
+                    .bind(crate::setup::SETUP_TOKEN_NAME)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+    }
     sqlx::query(
         "INSERT INTO users (id, email, name, kdf_salt, kdf_params, auth_hash, recovery_auth_hash, \
            wrapped_user_key, recovery_wrapped_user_key, public_keys, encrypted_private_keys, \
-           key_fingerprint, totp_last_step, personal_vault_id, created_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, $13, $14)",
+           key_fingerprint, totp_last_step, personal_vault_id, created_at, is_admin) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, $13, $14, $15)",
     )
     .bind(req.user_id.to_string())
     .bind(&email)
@@ -116,6 +175,7 @@ pub async fn register(
     .bind(&fingerprint)
     .bind(pv.id.to_string())
     .bind(now)
+    .bind(i64::from(first))
     .execute(&mut *tx)
     .await
     .map_err(|e| match ApiError::from(e) {
@@ -135,17 +195,24 @@ pub async fn register(
     .execute(&mut *tx)
     .await?;
     insert_grant(&mut tx, &pv.grants[0]).await?;
-    let (token, expires_at) = create_session(&mut tx, &st, req.user_id, ip.as_deref(), None).await?;
-    audit(&mut *tx, None, Some(req.user_id), &email, "account.registered", &email, ip.as_deref()).await?;
+    let (token, expires_at) = create_session(&mut tx, st, req.user_id, ip, None, Scope::Full).await?;
+    audit(&mut *tx, None, Some(req.user_id), &email, "account.registered", &email, ip).await?;
+    if first {
+        audit(&mut *tx, None, Some(req.user_id), &email, "server.admin_created", &email, ip).await?;
+    }
     tx.commit().await?;
     Metrics::inc(&st.metrics.registrations);
 
-    let u = user_by_id(&st, req.user_id).await?;
-    Ok(Json(SessionResponse {
+    let u = user_by_id(st, req.user_id).await?;
+    Ok(SessionResponse {
         token,
         expires_at,
         account: bundle(&u),
-    }))
+    })
+}
+
+pub fn setup_done() -> ApiError {
+    ApiError::new(StatusCode::CONFLICT, codes::SETUP_DONE, "this server is already set up")
 }
 
 pub async fn insert_grant(
@@ -213,8 +280,25 @@ pub async fn login(
         audit(&st.db.pool, None, Some(user.id), &email, "account.login_failed", &email, ip.as_deref()).await?;
         return Err(invalid_credentials());
     }
+    check_totp(&st, &user, req.totp.as_deref(), ip.as_deref()).await?;
+    let mut conn = st.db.pool.acquire().await?;
+    let (token, expires_at) =
+        create_session(&mut conn, &st, user.id, ip.as_deref(), req.device.as_deref(), Scope::Full).await?;
+    audit(&mut *conn, None, Some(user.id), &email, "account.login", &email, ip.as_deref()).await?;
+    st.limiter.reset(&limit_key);
+    Metrics::inc(&st.metrics.logins_ok);
+    Ok(Json(SessionResponse {
+        token,
+        expires_at,
+        account: bundle(&user),
+    }))
+}
+
+/// When the account has two-factor on, require a fresh code (each 30-second step works once).
+pub async fn check_totp(st: &AppState, user: &super::UserRow, code: Option<&str>, ip: Option<&str>) -> ApiResult<()> {
+    let email = &user.email;
     if let Some(sealed) = &user.totp_secret {
-        let Some(code) = req.totp.as_deref().filter(|c| !c.trim().is_empty()) else {
+        let Some(code) = code.filter(|c| !c.trim().is_empty()) else {
             return Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,
                 codes::TOTP_REQUIRED,
@@ -239,7 +323,7 @@ pub async fn login(
         };
         if !fresh {
             Metrics::inc(&st.metrics.logins_failed);
-            audit(&st.db.pool, None, Some(user.id), &email, "account.totp_failed", &email, ip.as_deref()).await?;
+            audit(&st.db.pool, None, Some(user.id), email, "account.totp_failed", email, ip).await?;
             return Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,
                 codes::TOTP_INVALID,
@@ -247,17 +331,7 @@ pub async fn login(
             ));
         }
     }
-    let mut conn = st.db.pool.acquire().await?;
-    let (token, expires_at) =
-        create_session(&mut conn, &st, user.id, ip.as_deref(), req.device.as_deref()).await?;
-    audit(&mut *conn, None, Some(user.id), &email, "account.login", &email, ip.as_deref()).await?;
-    st.limiter.reset(&limit_key);
-    Metrics::inc(&st.metrics.logins_ok);
-    Ok(Json(SessionResponse {
-        token,
-        expires_at,
-        account: bundle(&user),
-    }))
+    Ok(())
 }
 
 pub async fn logout(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<OkBody>> {
@@ -336,7 +410,7 @@ pub async fn recover_finish(
         .bind(user.id.to_string())
         .execute(&mut *tx)
         .await?;
-    let (token, expires_at) = create_session(&mut tx, &st, user.id, ip.as_deref(), None).await?;
+    let (token, expires_at) = create_session(&mut tx, &st, user.id, ip.as_deref(), None, Scope::Full).await?;
     audit(&mut *tx, None, Some(user.id), &email, "account.recovered", &email, ip.as_deref()).await?;
     tx.commit().await?;
     let u = user_by_id(&st, user.id).await?;
@@ -348,6 +422,7 @@ pub async fn recover_finish(
 }
 
 pub async fn totp_begin(State(st): State<AppState>, user: AuthUser) -> ApiResult<Json<TotpBeginResponse>> {
+    user.require_full()?;
     let secret = crypto::random_bytes::<20>();
     let sealed = st.keys.seal(Purpose::Totp, &secret, user.id.as_bytes());
     sqlx::query("UPDATE users SET totp_pending = $1 WHERE id = $2")
@@ -366,6 +441,7 @@ pub async fn totp_confirm(
     user: AuthUser,
     Json(req): Json<TotpConfirmRequest>,
 ) -> ApiResult<Json<OkBody>> {
+    user.require_full()?;
     let u = user_by_id(&st, user.id).await?;
     let pending = u
         .totp_pending

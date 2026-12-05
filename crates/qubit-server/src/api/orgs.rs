@@ -54,6 +54,7 @@ pub async fn create(
     user: AuthUser,
     Json(req): Json<CreateOrgRequest>,
 ) -> ApiResult<Json<Org>> {
+    user.require_full()?;
     let name = clean_name(&req.name, "organization name")?;
     let vault_name = clean_name(&req.vault.name, "vault name")?;
     let (_, my_pk) = public_keys_of(&st.db.pool, user.id).await?;
@@ -108,6 +109,7 @@ pub async fn create_vault(
     Path(org): Path<Uuid>,
     Json(req): Json<CreateVaultRequest>,
 ) -> ApiResult<Json<VaultInfo>> {
+    user.require_full()?;
     let role = require_admin(&st, org, user.id).await?;
     let name = clean_name(&req.vault.name, "vault name")?;
     let (_, my_pk) = public_keys_of(&st.db.pool, user.id).await?;
@@ -236,6 +238,7 @@ pub async fn confirm_member(
     Path((org, target)): Path<(Uuid, Uuid)>,
     Json(req): Json<ConfirmMemberRequest>,
 ) -> ApiResult<Json<OkBody>> {
+    user.require_full()?;
     require_admin(&st, org, user.id).await?;
     let (_, my_pk) = public_keys_of(&st.db.pool, user.id).await?;
     let mut tx = st.db.begin_write().await?;
@@ -283,6 +286,7 @@ pub async fn remove_member(
     Path((org, target)): Path<(Uuid, Uuid)>,
     Json(req): Json<RemoveMemberRequest>,
 ) -> ApiResult<Json<OkBody>> {
+    user.require_full()?;
     let my_role = require_admin(&st, org, user.id).await?;
     let (_, my_pk) = public_keys_of(&st.db.pool, user.id).await?;
     let mut tx = st.db.begin_write().await?;
@@ -451,7 +455,7 @@ pub async fn invite(
 
     let link = invite_link(&st, &token);
     let mut emailed = false;
-    if let Some(mailer) = &st.mailer {
+    if let Some(mailer) = st.mailer() {
         match mailer.send_invite(&email, &name, &user.email, &token, link.as_deref()).await {
             Ok(()) => emailed = true,
             Err(e) => tracing::warn!(error = %format!("{e:#}"), "invite email failed; share the token manually"),
@@ -788,6 +792,7 @@ pub async fn create_policy(
     Path(org): Path<Uuid>,
     Json(req): Json<SavePolicyRequest>,
 ) -> ApiResult<Json<AccessPolicy>> {
+    user.require_full()?;
     Ok(Json(save_policy(&st, &user, org, req.policy, true).await?))
 }
 
@@ -806,6 +811,7 @@ pub async fn update_policy(
     Path(id): Path<Uuid>,
     Json(req): Json<SavePolicyRequest>,
 ) -> ApiResult<Json<AccessPolicy>> {
+    user.require_full()?;
     let org = policy_org(&st, id).await?;
     let mut p = req.policy;
     p.id = id;
@@ -817,6 +823,7 @@ pub async fn delete_policy(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<IdResponse>> {
+    user.require_full()?;
     let org = policy_org(&st, id).await?;
     require_admin(&st, org, user.id).await?;
     sqlx::query("DELETE FROM access_policies WHERE id = $1")

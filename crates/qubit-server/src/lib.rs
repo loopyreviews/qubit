@@ -13,7 +13,9 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod mail;
+pub mod setup;
 pub mod state;
+pub mod web;
 
 use std::future::Future;
 use std::net::SocketAddr;
@@ -99,13 +101,10 @@ impl App {
         db.migrate().await?;
         let keys = Keyring::new(&cfg.secret_key, &cfg.previous_secret_keys);
         let key_ok = check_secret_key(&db, &keys).await?;
-        let mailer = match (&cfg.smtp_url, &cfg.smtp_from) {
-            (Some(url), Some(from)) => {
-                let helo = mail::hello_name(cfg.public_url.as_deref(), cfg.smtp_helo.as_deref());
-                Some(mail::Mailer::new(url, from, helo)?)
-            }
-            _ => None,
-        };
+        let email = setup::initial_email(&cfg, &db, &keys, key_ok).await?;
+        if key_ok {
+            setup::announce_setup(&cfg, &db, &keys).await?;
+        }
         let dummy_auth_hash = qubit_vault::crypto::hash_auth_key(&qubit_vault::crypto::random_bytes::<32>())?;
         let billing = cfg.billing.clone().map(billing::Stripe::new).transpose()?;
         let limiter = RateLimiter::new(cfg.login_attempts_per_window, Duration::from_secs(15 * 60));
@@ -117,7 +116,7 @@ impl App {
                 key_ok: AtomicBool::new(key_ok),
                 limiter,
                 metrics: Metrics::default(),
-                mailer,
+                email: std::sync::RwLock::new(email),
                 billing,
                 dummy_auth_hash,
             })),
@@ -126,13 +125,19 @@ impl App {
 
     /// Public routes: `/healthz`, `/readyz`, `/invite/<token>` and the JSON API.
     pub fn router(&self) -> Router {
-        Router::new()
+        let mut r = Router::new()
             .route("/healthz", get(healthz))
             .route("/readyz", get(readyz))
             .route("/invite/{token}", get(api::invite_landing))
             .route("/webhooks/stripe", axum::routing::post(api::billing::webhook))
-            .nest(API_PREFIX, api::router())
-            .layer(middleware::from_fn_with_state(self.state.clone(), count_responses))
+            .nest(API_PREFIX, api::router());
+        // Self-hosted: the server also serves the dashboard, with cookie sessions (see `web`).
+        if self.state.cfg.web_dir.is_some() {
+            r = r
+                .fallback(web::serve)
+                .layer(middleware::from_fn_with_state(self.state.clone(), web::cookie_sessions));
+        }
+        r.layer(middleware::from_fn_with_state(self.state.clone(), count_responses))
             .with_state(self.state.clone())
     }
 
@@ -286,6 +291,34 @@ pub async fn set_billing_plan(cfg: &Config, org: uuid::Uuid, plan: Option<&str>)
     billing::set_override(&db, org, plan).await
 }
 
+/// `qubit-server setup-link`: the first-run setup link, or `None` once the server has accounts.
+pub async fn setup_link(cfg: &Config) -> Result<Option<String>> {
+    let db = Db::connect(&cfg.database_url, 2).await?;
+    db.migrate().await?;
+    let keys = Keyring::new(&cfg.secret_key, &cfg.previous_secret_keys);
+    if !check_secret_key(&db, &keys).await? {
+        bail!("QUBIT_SECRET_KEY does not match this database");
+    }
+    Ok(setup::setup_token(&db, &keys).await?.map(|t| setup::setup_link(cfg, &t)))
+}
+
+/// `qubit-server make-admin EMAIL`: make an existing account a server administrator.
+pub async fn make_admin(cfg: &Config, email: &str) -> Result<()> {
+    let db = Db::connect(&cfg.database_url, 2).await?;
+    db.migrate().await?;
+    let email = qubit_vault::proto::normalize_email(email);
+    let n = sqlx::query("UPDATE users SET is_admin = 1 WHERE email = $1")
+        .bind(&email)
+        .execute(&db.pool)
+        .await?
+        .rows_affected();
+    if n == 0 {
+        bail!("no account with the email {email}");
+    }
+    api::audit(&db.pool, None, None, "qubit-server", "server.admin_granted", &email, None).await?;
+    Ok(())
+}
+
 pub async fn migrate(cfg: &Config) -> Result<()> {
     let db = Db::connect(&cfg.database_url, 2).await?;
     db.migrate().await?;
@@ -299,6 +332,7 @@ pub struct RotationReport {
     pub ca_keys: u64,
     pub invites: u64,
     pub totp_secrets: u64,
+    pub settings: u64,
 }
 
 /// `qubit-server rotate-secret-key`: re-encrypt every server-sealed value (org CA keys, invite
@@ -353,6 +387,24 @@ pub async fn rotate_secret_key(cfg: &Config) -> Result<RotationReport> {
                     report.totp_secrets += 1;
                 }
             }
+        }
+    }
+    for (name, aad) in [
+        (setup::EMAIL_SETTINGS_NAME, setup::EMAIL_SETTINGS_AAD),
+        (setup::SETUP_TOKEN_NAME, setup::SETUP_TOKEN_AAD),
+    ] {
+        if let Some(r) = sqlx::query("SELECT value FROM server_meta WHERE name = $1")
+            .bind(name)
+            .fetch_optional(&mut *tx)
+            .await?
+        {
+            let v = reseal(Purpose::Settings, &r.try_get::<String, _>("value")?, aad).with_context(|| format!("server setting {name}"))?;
+            sqlx::query("UPDATE server_meta SET value = $1 WHERE name = $2")
+                .bind(v)
+                .bind(name)
+                .execute(&mut *tx)
+                .await?;
+            report.settings += 1;
         }
     }
     let check = keys.seal(Purpose::KeyCheck, KEY_CHECK_VALUE, KEY_CHECK_AAD);

@@ -18,14 +18,19 @@
 //! `QUBIT_INVITE_TTL_HOURS` (168), `QUBIT_TRUST_PROXY` (`false`; when `true` the client IP is the
 //! LAST `X-Forwarded-For` entry), `QUBIT_DB_MAX_CONNECTIONS` (10),
 //! `QUBIT_LOGIN_ATTEMPTS_PER_15MIN` (10), `QUBIT_SMTP_HELO` (EHLO name; defaults to the host of
-//! `QUBIT_PUBLIC_URL`).
+//! `QUBIT_PUBLIC_URL`), `QUBIT_WEB_URL` (where the web dashboard lives, for email sign-in links
+//! and Stripe return links; defaults to `QUBIT_PUBLIC_URL`) and `QUBIT_WEB_DIR` (a built
+//! dashboard, `app.html` + `app-assets/`, that the server then serves itself; the image sets
+//! `/usr/share/qubit/web`).
+//!
+//! Email can also be configured from the dashboard (Server → Email); `QUBIT_SMTP_URL` wins over
+//! those settings and makes them read-only.
 //!
 //! Billing is off unless `QUBIT_STRIPE_SECRET_KEY` is set, so a self-hosted server has no plans and
 //! no member limits. With it on: `QUBIT_STRIPE_WEBHOOK_SECRET` (required),
 //! `QUBIT_STRIPE_PRICE_LOOKUP_KEY` (`qubit_business_monthly`), `QUBIT_STRIPE_PORTAL_CONFIGURATION`
 //! (optional `bpc_…`), `QUBIT_STRIPE_API_URL` (`https://api.stripe.com`), `QUBIT_FREE_MEMBER_LIMIT`
-//! (1, members an organization may have without the paid plan) and `QUBIT_WEB_URL` (where Stripe
-//! sends people back; defaults to `QUBIT_PUBLIC_URL`).
+//! (1, members an organization may have without the paid plan).
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -57,6 +62,10 @@ pub struct Config {
     pub trust_proxy: bool,
     pub db_max_connections: u32,
     pub login_attempts_per_window: u32,
+    /// Base URL of the web dashboard (`QUBIT_WEB_URL`, else `QUBIT_PUBLIC_URL`).
+    pub web_url: Option<String>,
+    /// A built dashboard to serve (`QUBIT_WEB_DIR`).
+    pub web_dir: Option<std::path::PathBuf>,
     /// Stripe billing; `None` (the default, and every self-hosted server) means no plans or limits.
     pub billing: Option<BillingConfig>,
 }
@@ -76,15 +85,21 @@ pub struct BillingConfig {
     pub web_url: String,
 }
 
+/// `QUBIT_WEB_URL`, else `QUBIT_PUBLIC_URL`, without a trailing slash.
+fn web_url_from_env(public_url: Option<&str>) -> Option<String> {
+    env("QUBIT_WEB_URL")
+        .or_else(|| public_url.map(str::to_string))
+        .map(|u| u.trim_end_matches('/').to_string())
+}
+
 impl BillingConfig {
-    fn from_env(public_url: Option<&str>) -> Result<Option<Self>> {
+    fn from_env(web_url: Option<&str>) -> Result<Option<Self>> {
         let Some(secret_key) = env("QUBIT_STRIPE_SECRET_KEY") else {
             return Ok(None);
         };
         let webhook_secret = env("QUBIT_STRIPE_WEBHOOK_SECRET")
             .ok_or_else(|| anyhow!("QUBIT_STRIPE_WEBHOOK_SECRET is required when QUBIT_STRIPE_SECRET_KEY is set"))?;
-        let web_url = env("QUBIT_WEB_URL")
-            .or_else(|| public_url.map(str::to_string))
+        let web_url = web_url
             .ok_or_else(|| anyhow!("QUBIT_WEB_URL (or QUBIT_PUBLIC_URL) is required when billing is on"))?;
         Ok(Some(Self {
             secret_key,
@@ -96,7 +111,7 @@ impl BillingConfig {
                 .trim_end_matches('/')
                 .to_string(),
             free_member_limit: env_u64("QUBIT_FREE_MEMBER_LIMIT", 1)?.max(1) as u32,
-            web_url: web_url.trim_end_matches('/').to_string(),
+            web_url: web_url.to_string(),
         }))
     }
 }
@@ -113,6 +128,8 @@ impl std::fmt::Debug for Config {
             .field("smtp", &self.smtp_url.as_deref().map(redact_url))
             .field("session_ttl", &self.session_ttl)
             .field("trust_proxy", &self.trust_proxy)
+            .field("web_url", &self.web_url)
+            .field("web_dir", &self.web_dir)
             .field("billing", &self.billing.is_some())
             .finish_non_exhaustive()
     }
@@ -204,8 +221,17 @@ impl Config {
             .transpose()?
             .unwrap_or_default();
         let public_url = env("QUBIT_PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string());
-        let billing = BillingConfig::from_env(public_url.as_deref())?;
+        let web_url = web_url_from_env(public_url.as_deref());
+        let billing = BillingConfig::from_env(web_url.as_deref())?;
+        let web_dir = env("QUBIT_WEB_DIR").map(std::path::PathBuf::from);
+        if let Some(d) = &web_dir
+            && !d.join("app.html").is_file()
+        {
+            bail!("QUBIT_WEB_DIR: {} has no app.html", d.display());
+        }
         Ok(Self {
+            web_url,
+            web_dir,
             listen,
             metrics_listen,
             previous_secret_keys,
@@ -243,6 +269,8 @@ impl Config {
             trust_proxy: false,
             db_max_connections: 10,
             login_attempts_per_window: 10,
+            web_url: None,
+            web_dir: None,
             billing: None,
         }
     }

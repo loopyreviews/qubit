@@ -452,7 +452,7 @@ async fn wrong_secret_key_fails_readiness_and_rotation_recovers() {
     let report = qubit_server::rotate_secret_key(&cfg).await.unwrap();
     assert_eq!(
         report,
-        qubit_server::RotationReport { ca_keys: 1, invites: 1, totp_secrets: 1 }
+        qubit_server::RotationReport { ca_keys: 1, invites: 1, totp_secrets: 1, settings: 0 }
     );
 
     // The new key alone now opens everything.

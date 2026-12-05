@@ -6,6 +6,9 @@
 #   2. SQLite (single container):  docker compose up -d
 #      PostgreSQL:                 docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
 #                                  (also set POSTGRES_PASSWORD in .env)
+#   3. Open the first-run setup link from the log to create the administrator account and
+#      connect email (Amazon SES or SMTP):
+#                                  docker compose logs qubit-server | grep setup
 #
 # Put a TLS-terminating reverse proxy (Caddy, Traefik, nginx) in front of port 8787 and set
 # QUBIT_TRUST_PROXY=true so audit logs and rate limits see real client IPs.

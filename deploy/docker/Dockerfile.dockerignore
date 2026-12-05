@@ -5,4 +5,13 @@
 !crates/qubit-model/**
 !crates/qubit-vault/**
 !crates/qubit-server/**
+!crates/qubit-wasm/**
+!website/**
+website/node_modules
+website/app/node_modules
+website/dist
+website/app/dist
+website/app/src/wasm
+website/screenshots
+website/app/screenshots
 **/target

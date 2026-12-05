@@ -7,6 +7,8 @@
 //!   Ed25519+ML-DSA-65 signatures. End-to-end: the server only ever stores ciphertext.
 //! * `store`: the account's encrypted local file (`vault.json` under the data dir). Reading and
 //!   editing work offline; edits are queued and pushed by [`QubitVault::sync`].
+//! * [`registration`]: a new account's keys and its `RegisterRequest` (shared with the web
+//!   dashboard's WebAssembly build, `crates/qubit-wasm`).
 //! * [`proto`]: JSON wire types shared with `qubit-server` (the only module built without the
 //!   default `client` feature).
 //!
@@ -21,6 +23,8 @@
 pub mod proto;
 #[cfg(feature = "crypto")]
 pub mod crypto;
+#[cfg(feature = "crypto")]
+pub mod registration;
 
 #[cfg(feature = "client")]
 mod api;

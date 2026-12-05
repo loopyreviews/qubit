@@ -99,11 +99,35 @@ The server speaks plain HTTP. Terminate TLS at a reverse proxy, ingress or load 
 logs and rate limits see real client IPs. Always use HTTPS on the public internet: the payloads are
 end-to-end encrypted, but session tokens and metadata are not.
 
-### 4. Connect the app
+### 4. Run first-run setup
 
-In Qubit's sync settings, choose a self-hosted server and enter your `QUBIT_PUBLIC_URL`. When everyone has
-signed up, you can set `QUBIT_ALLOW_SIGNUPS=false`. Invited users can still join an org, but they
-need an existing account, so create accounts before you turn signups off.
+The image includes the web dashboard. On first start, with no accounts yet, the server logs a
+one-time setup link:
+
+```
+First-run setup: open https://qubit.example.com/setup#token=qbsetup_… to create the administrator account
+```
+
+Find it with `docker compose logs qubit-server | grep setup` (or `kubectl logs`), or print it again
+with `qubit-server setup-link`. The setup wizard then:
+
+1. creates the **administrator account** in your browser. The keys are made by the same Rust code as
+   the app, compiled to WebAssembly, so your master password never leaves the browser;
+2. shows the account's **recovery key**, to save before you continue;
+3. connects an **email provider** (Amazon SES or any SMTP server; see [Email](#email)), which sends
+   sign-in links and organization invites. You can skip this and do it later under Server;
+4. sends a **test email**.
+
+Until setup is done, sign-up is closed, so nobody else can take the first account. The link stops
+working once the administrator exists. On a server that was already in use before this version,
+its first account becomes the administrator; `qubit-server make-admin <email>` adds more.
+
+### 5. Connect the app
+
+In Qubit's sync settings, choose a self-hosted server and enter your `QUBIT_PUBLIC_URL`, then sign
+in with the administrator account or create accounts for your team. When everyone has signed up,
+you can set `QUBIT_ALLOW_SIGNUPS=false`. Invited users can still join an org, but they need an
+existing account, so create accounts before you turn signups off.
 
 ## Configuration
 
@@ -111,7 +135,7 @@ Everything is set with environment variables. Only `QUBIT_SECRET_KEY` is require
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `QUBIT_SECRET_KEY` | **required** | Base64 of 32 random bytes (standard or URL-safe). It encrypts the org SSH CA private keys, pending invite tokens and TOTP secrets at rest. |
+| `QUBIT_SECRET_KEY` | **required** | Base64 of 32 random bytes (standard or URL-safe). It encrypts the org SSH CA private keys, pending invite tokens, TOTP secrets and the email provider's credentials at rest. |
 | `QUBIT_SECRET_KEY_PREVIOUS` | unset | Comma-separated older keys. They are used only to decrypt, during a [key rotation](#rotating-the-secret-key). |
 | `QUBIT_LISTEN` | `0.0.0.0:8787` | Address for the app and API. |
 | `QUBIT_METRICS_LISTEN` | `0.0.0.0:9787` | Address for Prometheus `/metrics`. Set it to `off` to disable. Metrics are never served on the public port. |
@@ -120,17 +144,37 @@ Everything is set with environment variables. Only `QUBIT_SECRET_KEY` is require
 | `QUBIT_PUBLIC_URL` | unset | External base URL, for example `https://qubit.example.com`. It is used for invite links (`<url>/invite/<token>`) and as the default SMTP EHLO name. |
 | `QUBIT_ALLOW_SIGNUPS` | `true` | Whether new accounts can be registered. |
 | `QUBIT_TRUST_PROXY` | `false` | When `true`, the client IP is the **last** `X-Forwarded-For` entry, which is the one your own proxy appended. Enable it only behind a proxy that you control. |
-| `QUBIT_SMTP_URL` | unset | Sends invite emails. Without it, invites still work, and admins copy the link from the app. See [Email](#email-smtp). |
+| `QUBIT_SMTP_URL` | unset | Email through the environment instead of the dashboard (it then shows email as read-only). Without any email, invites still work and admins copy the link. See [Email](#email). |
 | `QUBIT_SMTP_FROM` | unset | Sender mailbox, for example `Qubit <noreply@usequbit.app>`. Required with `QUBIT_SMTP_URL`. |
 | `QUBIT_SMTP_HELO` | host of `QUBIT_PUBLIC_URL` | The EHLO/HELO name to announce. Use a fully qualified domain name. |
-| `QUBIT_SESSION_TTL_HOURS` | `720` | How long a sign-in session lasts (30 days). |
+| `QUBIT_WEB_URL` | `QUBIT_PUBLIC_URL` | Where the web dashboard lives: sign-in links and Stripe return links point there. |
+| `QUBIT_WEB_DIR` | `/usr/share/qubit/web` in the image | A built dashboard (`app.html`, `app-assets/`) that the server serves itself, with first-run setup, email sign-in and the Server page. Unset it to serve only the API. |
+| `QUBIT_SESSION_TTL_HOURS` | `720` | How long a sign-in session lasts (30 days). Email-link sessions last at most a day. |
 | `QUBIT_INVITE_TTL_HOURS` | `168` | How long an org invite stays valid (7 days). |
 | `QUBIT_LOGIN_ATTEMPTS_PER_15MIN` | `10` | Failed sign-in or recovery attempts allowed per (client IP, email) pair before the server answers `429`. |
 | `RUST_LOG` | `info` | Log filter, for example `info,qubit_server=debug`. |
 
-### Email (SMTP)
+### Email
 
-Two URL forms are supported:
+Email sends sign-in links for the web dashboard and organization invites. Set it up in the setup
+wizard or later under **Server → Email** in the dashboard; the server logs in to the provider before
+it saves anything, and stores the credentials encrypted under `QUBIT_SECRET_KEY`.
+
+**Amazon SES** is built in: choose the region and enter an IAM access key and the From address.
+The server derives the SES SMTP password from the secret access key itself and sends through
+`email-smtp.<region>.amazonaws.com:465`. Before that, in AWS:
+
+1. In SES, verify the sending domain (add the DKIM CNAME records it shows) or a single address.
+2. Request production access, or SES only delivers to verified addresses (the sandbox).
+3. Create an IAM user with only `ses:SendRawEmail`, and an access key for it.
+
+**Any other SMTP server** works too: host, port, TLS (implicit TLS on 465, STARTTLS on 587, or none
+for a relay on a trusted network), username and password.
+
+#### Email from the environment
+
+`QUBIT_SMTP_URL` and `QUBIT_SMTP_FROM` take precedence over the dashboard. Two URL forms are
+supported:
 
 **Implicit TLS, port 465.** This is the right form for Amazon SES:
 
@@ -152,6 +196,14 @@ The sender domain must be verified with your provider.
 The server announces `QUBIT_SMTP_HELO` in EHLO, or the host of `QUBIT_PUBLIC_URL` when it is not
 set. Some relays reject `localhost`, so set one of the two.
 
+#### Email sign-in
+
+With email set up, the dashboard's sign-in page offers **Email me a link**. The link works once, for
+15 minutes, and with two-factor on it also asks for the code. It signs in to the **web dashboard
+only**: managing organizations, members, invites and billing. It can't unlock the vault (that needs
+the master password, in the app), sync, issue SSH certificates, change two-factor or change the email
+provider; those answer `403 password_required`.
+
 Invite emails contain `QUBIT_PUBLIC_URL/invite/<token>`. That page opens the app through a
 `qubit://invite/<token>?server=<url>` deep link and also shows the token, so the invitee can paste
 it into the app.
@@ -172,7 +224,6 @@ and managed in Stripe's customer portal.
 | `QUBIT_STRIPE_PRICE_LOOKUP_KEY` | `qubit_business_monthly` | Lookup key of the paid plan's monthly price. |
 | `QUBIT_STRIPE_PORTAL_CONFIGURATION` | unset | A `bpc_…` customer-portal configuration; Stripe's default when unset. |
 | `QUBIT_FREE_MEMBER_LIMIT` | `1` | Members an organization may have without the paid plan. |
-| `QUBIT_WEB_URL` | `QUBIT_PUBLIC_URL` | The web dashboard, where Checkout and the portal send people back. |
 
 `qubit-server billing-plan <org-id> business` gives an organization the paid plan by hand, ahead
 of anything in Stripe; `none` hands it back to Stripe.
@@ -185,7 +236,8 @@ of anything in Stripe; `none` hands it back to Stripe.
 | 8787 | `GET /readyz` | Readiness. Returns 200 when the database answers **and** `QUBIT_SECRET_KEY` matches the database. Otherwise 503. |
 | 8787 | `GET /invite/<token>` | Landing page for emailed invite links. |
 | 8787 | `POST /webhooks/stripe` | Stripe's webhook, when billing is on. 404 otherwise. |
-| 8787 | `/api/v1/...` | The sync API used by the app. |
+| 8787 | `/`, `/setup`, `/signin`, `/admin`, `/orgs/...` | The web dashboard, when `QUBIT_WEB_DIR` is set (the image sets it). |
+| 8787 | `/api/v1/...` | The sync API used by the app and the dashboard. |
 | 8787 | `GET /api/v1/orgs/<org>/ca.pub` | An org's SSH CA public key. No authentication needed. |
 | 9787 | `GET /metrics` | Prometheus metrics: requests by status class, logins, pushes, certificates issued, and so on. |
 
@@ -204,6 +256,8 @@ qubit-server migrate             apply database migrations and exit
 qubit-server rotate-secret-key   re-encrypt server-held secrets under QUBIT_SECRET_KEY
 qubit-server billing-plan ORG business|none
                                  give an organization the paid plan by hand, or take it back
+qubit-server setup-link          print the first-run setup link (while there are no accounts)
+qubit-server make-admin EMAIL    make an account a server administrator
 qubit-server gen-secret          print a fresh QUBIT_SECRET_KEY
 qubit-server healthcheck [URL]   exit 0 if URL (default http://127.0.0.1:8787/healthz) answers 200
 ```
@@ -293,7 +347,7 @@ downtime beyond a restart:
      ghcr.io/loopyreviews/qubit-server:<tag> rotate-secret-key
    ```
 
-   This re-encrypts every org CA key, pending invite and TOTP secret under the new key, in one
+   This re-encrypts every org CA key, pending invite, TOTP secret and saved email setting under the new key, in one
    transaction. It prints what it re-encrypted. If anything cannot be decrypted with the configured
    keys, it changes nothing and exits with an error.
 4. Remove `QUBIT_SECRET_KEY_PREVIOUS` and restart.

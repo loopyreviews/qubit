@@ -26,12 +26,37 @@ pub struct Inner {
     pub key_ok: AtomicBool,
     pub limiter: RateLimiter,
     pub metrics: Metrics,
-    pub mailer: Option<Mailer>,
+    /// The email provider: from the environment, or saved from the dashboard (swappable).
+    pub email: std::sync::RwLock<EmailState>,
     /// Stripe billing; `None` unless `QUBIT_STRIPE_SECRET_KEY` is set.
     pub billing: Option<crate::billing::Stripe>,
     /// A valid stored hash of a random auth key, verified on logins for unknown emails so both
     /// paths cost one Argon2id evaluation.
     pub dummy_auth_hash: String,
+}
+
+/// What sends email right now, and where its configuration came from.
+#[derive(Clone, Default)]
+pub struct EmailState {
+    pub mailer: Option<Mailer>,
+    pub source: Option<crate::mail::EmailSource>,
+    /// The saved settings (with secrets) when `source` is `Settings`.
+    pub settings: Option<crate::mail::EmailSettings>,
+}
+
+impl Inner {
+    /// The current mailer, if email is configured.
+    pub fn mailer(&self) -> Option<Mailer> {
+        self.email.read().unwrap().mailer.clone()
+    }
+
+    pub fn email_state(&self) -> EmailState {
+        self.email.read().unwrap().clone()
+    }
+
+    pub fn set_email(&self, e: EmailState) {
+        *self.email.write().unwrap() = e;
+    }
 }
 
 impl std::ops::Deref for AppState {
@@ -52,6 +77,8 @@ pub enum Purpose {
     Totp,
     /// The known test value that proves the configured key is the right one.
     KeyCheck,
+    /// Server settings saved from the dashboard (email provider credentials, the setup token).
+    Settings,
 }
 
 /// Independent subkeys derived from one `QUBIT_SECRET_KEY` (HMAC-SHA-256 as a PRF).
@@ -61,6 +88,7 @@ pub struct ServerKeys {
     pub invite: SymKey,
     pub totp: SymKey,
     pub key_check: SymKey,
+    pub settings: SymKey,
 }
 
 impl ServerKeys {
@@ -72,6 +100,7 @@ impl ServerKeys {
             invite: d(b"qubit-server/v1/invite-token"),
             totp: d(b"qubit-server/v1/totp-at-rest"),
             key_check: d(b"qubit-server/v1/key-check"),
+            settings: d(b"qubit-server/v1/settings-at-rest"),
         }
     }
 
@@ -81,6 +110,7 @@ impl ServerKeys {
             Purpose::Invite => &self.invite,
             Purpose::Totp => &self.totp,
             Purpose::KeyCheck => &self.key_check,
+            Purpose::Settings => &self.settings,
         }
     }
 }

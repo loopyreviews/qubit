@@ -65,6 +65,15 @@ pub mod codes {
     pub const POLICY_DENIED: &str = "policy_denied";
     /// The organization's plan doesn't cover this (HTTP 402); upgrade to add more members.
     pub const PLAN_REQUIRED: &str = "plan_required";
+    /// The server already has accounts; first-run setup is over (HTTP 409).
+    pub const SETUP_DONE: &str = "setup_done";
+    pub const SETUP_TOKEN_INVALID: &str = "setup_token_invalid";
+    pub const EMAIL_NOT_CONFIGURED: &str = "email_not_configured";
+    pub const EMAIL_FROM_ENV: &str = "email_from_env";
+    pub const EMAIL_FAILED: &str = "email_failed";
+    pub const MAGIC_LINK_INVALID: &str = "magic_link_invalid";
+    /// A web (email link) session tried something that needs a master-password sign-in (HTTP 403).
+    pub const PASSWORD_REQUIRED: &str = "password_required";
     pub const INTERNAL: &str = "internal";
 }
 
@@ -220,6 +229,9 @@ pub struct AccountBundle {
     pub public_keys: PublicKeys,
     pub totp_enabled: bool,
     pub personal_vault_id: VaultId,
+    /// Server administrator (set up the server, manages its email provider).
+    #[serde(default)]
+    pub is_admin: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -273,6 +285,35 @@ pub struct ServerInfo {
     /// Whether this server bills organizations (Qubit Cloud); self-hosted servers don't.
     #[serde(default)]
     pub billing: bool,
+    /// No accounts yet: the first-run setup (web dashboard `/setup`) is waiting.
+    #[serde(default)]
+    pub setup_needed: bool,
+    /// Email sign-in links are available (email configured and the dashboard URL known).
+    #[serde(default)]
+    pub magic_link: bool,
+    /// Where the web dashboard lives.
+    #[serde(default)]
+    pub web_url: Option<String>,
+}
+
+/// `POST /api/v1/auth/magic/start`
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MagicStartRequest {
+    pub email: String,
+}
+
+/// `POST /api/v1/auth/magic/finish`
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MagicFinishRequest {
+    pub token: String,
+    #[serde(default)]
+    pub totp: Option<String>,
+}
+
+/// `POST /api/v1/setup/check`
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SetupCheckRequest {
+    pub token: String,
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -54,6 +54,7 @@ pub async fn issue_certificate(
     Path(org): Path<Uuid>,
     Json(req): Json<CertificateRequest>,
 ) -> ApiResult<Json<IssuedCertificate>> {
+    user.require_full()?;
     let role = require_confirmed(&st, org, user.id).await?;
     let principal = req.principal.trim();
     let host = req.host.trim().to_ascii_lowercase();

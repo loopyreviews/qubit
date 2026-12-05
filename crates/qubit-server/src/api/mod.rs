@@ -1,6 +1,7 @@
 //! JSON API (`/api/v1`) and shared handler helpers.
 
 mod account;
+mod admin;
 pub mod billing;
 mod orgs;
 mod ssh;
@@ -37,6 +38,13 @@ pub fn router() -> Router<AppState> {
         .route("/auth/register", post(account::register))
         .route("/auth/login", post(account::login))
         .route("/auth/logout", post(account::logout))
+        .route("/auth/magic/start", post(admin::magic_start))
+        .route("/auth/magic/finish", post(admin::magic_finish))
+        .route("/setup/check", post(admin::setup_check))
+        .route("/setup/account", post(admin::setup_account))
+        .route("/admin/overview", get(admin::overview))
+        .route("/admin/email", get(admin::get_email).put(admin::put_email).delete(admin::delete_email))
+        .route("/admin/email/test", post(admin::test_email))
         .route("/auth/recover/start", post(account::recover_start))
         .route("/auth/recover/finish", post(account::recover_finish))
         .route("/account", get(account::get_account))
@@ -87,11 +95,12 @@ pub struct UserRow {
     pub totp_pending: Option<String>,
     pub totp_last_step: i64,
     pub personal_vault_id: Uuid,
+    pub is_admin: bool,
 }
 
 const USER_COLS: &str = "id, email, name, kdf_salt, kdf_params, auth_hash, recovery_auth_hash, \
     wrapped_user_key, recovery_wrapped_user_key, public_keys, encrypted_private_keys, \
-    key_fingerprint, totp_secret, totp_pending, totp_last_step, personal_vault_id";
+    key_fingerprint, totp_secret, totp_pending, totp_last_step, personal_vault_id, is_admin";
 
 fn user_from_row(r: &sqlx::any::AnyRow) -> anyhow::Result<UserRow> {
     Ok(UserRow {
@@ -111,6 +120,7 @@ fn user_from_row(r: &sqlx::any::AnyRow) -> anyhow::Result<UserRow> {
         totp_pending: r.try_get("totp_pending")?,
         totp_last_step: r.try_get("totp_last_step")?,
         personal_vault_id: get_uuid(r, "personal_vault_id")?,
+        is_admin: r.try_get::<i64, _>("is_admin")? != 0,
     })
 }
 
@@ -146,6 +156,7 @@ pub fn bundle(u: &UserRow) -> AccountBundle {
         public_keys: u.public_keys.clone(),
         totp_enabled: u.totp_secret.is_some(),
         personal_vault_id: u.personal_vault_id,
+        is_admin: u.is_admin,
     }
 }
 
