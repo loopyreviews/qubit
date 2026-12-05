@@ -33,7 +33,7 @@ The sidebar groups 27 kinds of resource:
 | --- | --- |
 | **Cluster** | Overview, Nodes, Namespaces, Events |
 | **Workloads** | Pods, Deployments, DaemonSets, StatefulSets, ReplicaSets, Jobs, CronJobs |
-| **Network** | Services, Ingresses, Endpoints, Network Policies |
+| **Network** | Services, Ingresses, Endpoints, Network Policies, [Port Forwards](#port-forwarding) |
 | **Config** | ConfigMaps, Secrets, Autoscalers (HPA) |
 | **Storage** | Volume Claims, Persistent Volumes, Storage Classes |
 | **Access Control** | Service Accounts, Roles, Cluster Roles, Role Bindings, Cluster Role Bindings |
@@ -48,10 +48,11 @@ In a table:
 - **Filter resources…** (⌘F) narrows the rows.
 - **Group by** groups rows by deployment, namespace, status or a column.
 - Select several rows to **Restart**, **Copy Names** or delete them together.
-- Right-click a row for **Inspect**, **View Logs**, **Exec Shell**, **Rollout Restart**, **Copy
-  Name**, **Copy YAML**, **Copy kubectl Command** and **Delete** (**Kill Pod** for pods).
+- Right-click a row for **Inspect**, **View Logs**, **Exec Shell**, **Rollout Restart**, **Port
+  Forward**, **Set Image**, the copy actions, your [plugins](/app/plugins) and **Delete** (**Kill
+  Pod** for pods). CronJobs add **Run Now**, **Suspend** and **Resume**; nodes add **Cordon**,
+  **Uncordon**, **Drain** and **Node Shell**.
 
-Helm releases are read from Helm's own release Secrets, so Qubit needs no Helm binary.
 
 ## The inspector
 
@@ -62,19 +63,96 @@ Click a row to open the inspector beside the table.
 
 | Tab | |
 | --- | --- |
-| **Overview** | Usage, metadata and conditions. |
-| **YAML** | The manifest, highlighted. **Clean** hides `managedFields`; **Full** shows everything. |
-| **Logs** | Pods only. Streams and follows the logs; filter, show timestamps, or read the previous container's. |
-| **Exec** | Pods only. A real shell in the container, with Tab completion, `vim` and `top`. It disconnects when you leave the tab. |
+| **Overview** | Usage, metadata, conditions, and every container with its state, restarts, ports, probes and resources. |
+| **YAML** | The manifest, highlighted and editable. See [Editing](#editing). |
+| **Logs** | Pods and workloads. See [Logs](#logs). |
+| **Exec** | Pods only. **Shell** opens a real shell in the container, with Tab completion, `vim` and `top`; **Attach** connects to its main process. It disconnects when you leave the tab. |
+| **Release** | Helm releases. See [Helm](#helm). |
 | **Instances** | Custom resource definitions: the resources of that kind. |
 | **Events** | Events about this resource. |
 
-The **Actions** menu holds **View Logs**, **Exec Shell**, a **Replicas** stepper for Deployments
-and StatefulSets, **Rollout Restart**, the copy actions, and **Delete**. For Secrets, **Reveal
-Base64** shows the decoded values; **Mask Values** hides them again.
+The **Actions** menu holds the same actions as the row menu, plus a **Replicas** stepper for
+Deployments and StatefulSets. For Secrets, **Reveal Base64** shows the decoded values; **Mask
+Values** hides them again.
 
 <img className="shot window light-only" src="/images/app/k8s-exec-light.webp" alt="A shell in a pod in the inspector's Exec tab" />
 <img className="shot window dark-only" src="/images/app/k8s-exec-dark.webp" alt="A shell in a pod in the inspector's Exec tab" />
+
+## Logs
+
+Open **Logs** on a pod, or on a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job or Service to
+see all its pods at once, merged by time and tagged by pod. Pods that start or stop while you
+watch are picked up.
+
+<img className="shot window light-only" src="/images/app/k8s-workload-logs-light.webp" alt="A deployment's logs from three pods, merged and tagged" />
+<img className="shot window dark-only" src="/images/app/k8s-workload-logs-dark.webp" alt="A deployment's logs from three pods, merged and tagged" />
+
+- **Containers**: one, or **All containers** (the default when there are several).
+- **Since** (1m to 6h, or all) and **lines** per container (100 to 5k, or all).
+- **Wrap**, **timestamps**, the **previous** container's logs after a restart, and **follow**.
+- **Filter** by text or a regular expression, keeping only matches or highlighting them.
+- **⋯**: **Copy all**, **Copy visible**, **Save to file** and **Clear**.
+
+## Editing
+
+Edit a resource's YAML in the **YAML** tab and press ⌘S to apply it. Qubit strips `status` and
+`managedFields` before you start. If someone changed the resource since you opened it, Qubit says so
+and offers **Reload**; if the API rejects the change, its message shows in the editor.
+
+<img className="shot window light-only" src="/images/app/k8s-edit-light.webp" alt="Editing a deployment's YAML in the inspector" />
+<img className="shot window dark-only" src="/images/app/k8s-edit-dark.webp" alt="Editing a deployment's YAML in the inspector" />
+
+**Open in Editor** opens the YAML in your default editor instead, and applies it each time you
+save.
+
+**Set Image** changes one container's image on a pod, Deployment, StatefulSet, DaemonSet or CronJob.
+
+## Port forwarding
+
+**Port Forward** on a pod, Service, Deployment, StatefulSet, DaemonSet or ReplicaSet forwards one
+of its ports to `127.0.0.1`, on the same port or one you choose. Like `kubectl port-forward`, it
+picks a ready pod; unlike it, Qubit moves to another pod if that one goes away.
+
+<img className="shot window light-only" src="/images/app/k8s-port-forwards-light.webp" alt="The Port Forwards view with two forwards and their traffic" />
+<img className="shot window dark-only" src="/images/app/k8s-port-forwards-dark.webp" alt="The Port Forwards view with two forwards and their traffic" />
+
+**Network › Port Forwards** lists them with their traffic, **Copy URL**, **Open**, **Benchmark** and
+**Stop**. **Benchmark** sends a number of requests at a chosen concurrency and path, and reports
+requests per second, p50, p90 and p99 latency, and a count per status code.
+
+## Nodes and CronJobs
+
+- **Cordon** and **Uncordon** a node.
+- **Drain** evicts its pods through the Eviction API, so disruption budgets hold. Options: ignore
+  DaemonSets, delete emptyDir data, force, grace period and timeout. Progress shows per pod; if a
+  pod blocks the drain, Qubit lists it.
+- **Node Shell** opens a root shell on the node, through a privileged `busybox` pod in `default`.
+  Qubit deletes the pod when you close the shell.
+- **Run Now** starts a Job from a CronJob, like `kubectl create job --from`. **Suspend** and
+  **Resume** pause and restart its schedule.
+
+## Helm
+
+Qubit reads releases from Helm's own release Secrets. A release's **Release** tab shows its
+**Values** (yours, or **All** with the chart's defaults), **Manifest**, **Notes** and **History**.
+
+<img className="shot window light-only" src="/images/app/k8s-helm-history-light.webp" alt="A Helm release's history with a Roll back button" />
+<img className="shot window dark-only" src="/images/app/k8s-helm-history-dark.webp" alt="A Helm release's history with a Roll back button" />
+
+**Roll back** to any older revision, or **Uninstall**. Qubit does both itself; a release with hooks
+for that step runs through `helm` instead, so its hooks run, and the confirmation says so.
+
+## Deleting
+
+**Delete** and **Kill Pod** ask first. Choose how dependents go (**Background**, **Foreground** or
+**Orphan**), or **Force** to skip the grace period.
+
+## Read-only mode
+
+At the bottom of the context picker, turn on read-only mode for the current context, or **Read-only
+by default** for every context. A lock shows on the context, and everything that changes the cluster
+is hidden: editing, scaling, restarting, deleting, exec, node actions, Helm rollbacks, dangerous
+plugins, and [agents'](/app/agents) writes. Logs, YAML and port forwards still work.
 
 ## Refreshing
 

@@ -96,6 +96,20 @@ if want app; then
   snap k8s-logs "${K[@]}" QUBIT_VIEW=pods QUBIT_INSPECT=0 QUBIT_TAB=logs QUBIT_SNAPSHOT_DELAY_MS=2500
   snap k8s-exec "${K[@]}" QUBIT_VIEW=pods QUBIT_INSPECT=0 QUBIT_TAB=exec QUBIT_EXEC_PRESET=1 QUBIT_SNAPSHOT_DELAY_MS=2500
   snap k8s-palette "${K[@]}" QUBIT_PALETTE=1
+  snap k8s-workload-logs "${K[@]}" QUBIT_VIEW=deployments QUBIT_INSPECT=0 QUBIT_TAB=logs QUBIT_SNAPSHOT_DELAY_MS=3000
+  snap k8s-edit "${K[@]}" QUBIT_SNAPSHOT_DELAY_MS=4000 \
+    QUBIT_KA="kind:deployments;find:api-gateway;inspect:0;tab:yaml;action:edit"
+  # Two forwards to the demo cluster's built-in responder, with traffic from a benchmark.
+  snap k8s-port-forwards "${K[@]}" QUBIT_SNAPSHOT_DELAY_MS=12000 \
+    QUBIT_KA="kind:services;find:api-gateway;action:pf;type:remote=8080;submit;wait:400;kind:deployments;find:checkout;action:pf;type:remote=3000;submit;wait:400;view:pf;bench;submit;wait:1500;close;wait:6000"
+  snap k8s-helm-history "${K[@]}" QUBIT_VIEW=helm QUBIT_INSPECT=0 QUBIT_KC_TAB=history QUBIT_SNAPSHOT_DELAY_MS=3000
+  # The row menu with sample k9s plugins (scripts/k9s/plugins.yaml).
+  snap k8s-plugins "${K[@]}" K9S_CONFIG_DIR="$DOCS/scripts/k9s" QUBIT_VIEW=pods QUBIT_INSPECT=0 QUBIT_KC_ROW_MENU=1 QUBIT_SNAPSHOT_DELAY_MS=2500
+
+  # Agents: sample agents, made-up contexts and the demo vault's hosts, in a throwaway data folder.
+  AG=(QUBIT_DATA_DIR="$(mktemp -d)" KUBECONFIG="$DOCS/scripts/kubeconfig-sample.yaml" QUBIT_SSH_DEMO=1 QUBIT_AGENT_SAMPLE=1)
+  snap agents-access "${K[@]}" "${AG[@]}" QUBIT_AGENTS=access QUBIT_SNAPSHOT_DELAY_MS=3000
+  snap agents-approval "${K[@]}" QUBIT_AGENT_APPROVAL=kube QUBIT_SNAPSHOT_DELAY_MS=1500
 
   # SSH, on the demo vault.
   S=(QUBIT_SSH_DEMO=1)

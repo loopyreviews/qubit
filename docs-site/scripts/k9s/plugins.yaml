@@ -1,0 +1,20 @@
+# Sample k9s plugins for the docs' screenshots (capture.sh points K9S_CONFIG_DIR here).
+plugins:
+  stern:
+    shortCut: Ctrl-L
+    description: Tail with stern
+    scopes: [pods, deployments]
+    command: stern
+    args: [-n, $NAMESPACE, $NAME, --context, $CONTEXT]
+  debug:
+    shortCut: Shift-D
+    description: Debug container
+    scopes: [pods]
+    command: kubectl
+    args: [debug, -it, -n, $NAMESPACE, $NAME, --image=busybox, --context, $CONTEXT]
+  dive:
+    shortCut: Shift-I
+    description: Inspect image layers
+    scopes: [pods, containers]
+    command: dive
+    args: [$COL-IMAGE]

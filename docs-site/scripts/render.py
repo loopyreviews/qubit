@@ -34,6 +34,9 @@ WINDOW_RADIUS = 30
 APP_SHOTS = [
     # Kubernetes
     "k8s-overview", "k8s-pods", "k8s-logs", "k8s-exec", "k8s-argo",
+    "k8s-workload-logs", "k8s-edit", "k8s-port-forwards", "k8s-helm-history", "k8s-plugins",
+    # Agents
+    "agents-access",
     # SSH
     "ssh-hosts", "ssh-editor", "ssh-terminal", "ssh-sftp", "ssh-keychain", "ssh-snippets",
     "ssh-forwarding", "ssh-known-hosts", "ssh-settings", "ssh-onboarding", "ssh-unlock",
@@ -46,7 +49,7 @@ APP_SHOTS = [
 SHEET_SHOTS = [
     "ssh-hostkey", "ssh-hostkey-changed", "ssh-modal-generate", "ssh-modal-forward",
     "ssh-modal-snippet", "ssh-modal-join", "ssh-modal-totp", "org-modal-invite",
-    "org-modal-invite-created", "org-modal-confirm-member",
+    "org-modal-invite-created", "org-modal-confirm-member", "agents-approval",
 ]
 
 # Hero tiles: (output name, raw app shot, light blobs, dark blobs). Blob colours are the welcome

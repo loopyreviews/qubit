@@ -53,6 +53,8 @@
           "app/keys",
           "app/kubernetes",
           "app/argo-cd",
+          "app/plugins",
+          "app/agents",
           "app/command-palette",
           "app/settings",
           "app/updates",

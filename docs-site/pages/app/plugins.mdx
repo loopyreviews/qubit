@@ -1,0 +1,70 @@
+---
+title: Plugins and hotkeys
+description: Your k9s plugins.yaml and hotkeys.yaml work in Qubit as they are.
+icon: puzzle
+---
+
+<img className="shot window light-only" src="/images/app/k8s-plugins-light.webp" alt="A pod's row menu with three k9s plugins and their shortcuts" />
+<img className="shot window dark-only" src="/images/app/k8s-plugins-dark.webp" alt="A pod's row menu with three k9s plugins and their shortcuts" />
+
+Qubit reads k9s's plugin and hotkey files, so the commands you've bound in k9s are in Qubit's menus
+and on the same keys.
+
+## Where Qubit looks
+
+Qubit reads `plugins.yaml`, every file in `plugins/`, and `hotkeys.yaml` from each of these, in
+order; when two define the same name, the earlier one wins:
+
+- `$K9S_CONFIG_DIR`
+- `$XDG_CONFIG_HOME/k9s`
+- `~/.config/k9s`
+- `~/Library/Application Support/k9s`
+
+Qubit's own `~/.config/qubit/plugins.yaml` and `hotkeys.yaml` use the same format and win over all of
+them. Changes to these files show up within a couple of seconds.
+
+## Plugins
+
+```yaml
+plugins:
+  stern:
+    shortCut: Ctrl-L
+    description: Tail with stern
+    scopes: [deployments, pods]
+    command: stern
+    args: [-n, $NAMESPACE, $NAME, --context, $CONTEXT]
+```
+
+A plugin shows in the row menu and the inspector's **Actions** menu of the kinds in its `scopes`
+(`all` for every kind), with its shortcut. The shortcut works while the table has focus.
+
+| Field | |
+| --- | --- |
+| `background: false` | Runs in a terminal in the dock under the table, for interactive commands. |
+| `background: true` | Runs without a terminal; the dock shows its output and exit code. |
+| `confirm: true` | Asks first, showing the command with its variables filled in. |
+| `dangerous: true` | Asks first, and is hidden in read-only mode. |
+| `overwriteOutput: true` | Reuses the plugin's last dock tab instead of opening another. |
+
+Variables: `$NAMESPACE`, `$NAME`, `$CONTAINER`, `$POD`, `$CONTEXT`, `$CLUSTER`, `$USER`, `$GROUPS`,
+`$KUBECONFIG`, `$FILTER`, `$RESOURCE_GROUP`, `$RESOURCE_VERSION`, `$RESOURCE_NAME`, and
+`$COL-<COLUMN>` for any column of the row (`$COL-STATUS`, `$COL-READY`).
+
+Every plugin runs against the context Qubit is showing, even when your kubeconfig's
+`current-context` is another one.
+
+## Hotkeys
+
+```yaml
+hotKeys:
+  shift-0:
+    shortCut: Shift-0
+    description: All pods
+    command: pods all
+  shift-1:
+    shortCut: Shift-1
+    command: ctx prod-eu
+```
+
+A hotkey's `command` is a view, the way you'd type it after `:` in k9s (`pods`, `dp`, `helm`,
+`pods all` for every namespace), or `ctx <name>` to switch context.

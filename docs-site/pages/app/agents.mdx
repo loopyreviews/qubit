@@ -1,0 +1,96 @@
+---
+title: Agents and the CLI
+description: Let Claude Code, Codex and Muse reach your hosts and clusters through Qubit, with your approval.
+icon: bot
+---
+
+<img className="shot window light-only" src="/images/app/agents-access-light.webp" alt="The Agents page: the command line tool, Claude Code, Codex and Muse, and access per host and context" />
+<img className="shot window dark-only" src="/images/app/agents-access-dark.webp" alt="The Agents page: the command line tool, Claude Code, Codex and Muse, and access per host and context" />
+
+Qubit ships a `qubit` command and a skill for Claude Code, Codex and Muse. An agent runs commands
+like `qubit ssh run web-1 -- uptime` or `qubit kube logs api-7d9f8 -n prod`, and the Qubit app runs
+them. SSH keys, passwords, org certificates and kubeconfig credentials stay in the app: the agent
+never sees them. You decide per host and per context whether agents may act, and approve the rest
+as they ask.
+
+## Set up
+
+Open **Agents** with the robot button in the top bar or ⌘K **Agents**. Under **Setup**:
+
+- **Command line**: **Install** links `/usr/local/bin/qubit` to the command inside Qubit.app. macOS
+  asks for your password once. Qubit has to be in Applications first.
+- **Claude Code**, **Codex**, **Muse**: **Install** adds Qubit's skill to each agent found on this
+  Mac. Claude Code gets it as a plugin from Qubit's own marketplace; Codex in `~/.codex/skills`;
+  Muse through `muse skills install`.
+
+The welcome tour offers the same thing on its **Give your agents access** card.
+
+When Qubit updates, **Update** appears next to an agent whose skill is older. If you've edited
+Qubit's skill yourself, it shows **Edited** and Qubit leaves your copy alone.
+
+From a terminal: `qubit agent install`, `qubit agent status` and `qubit agent remove`.
+
+## Access
+
+Each host in your vault and each kubeconfig context has a level:
+
+| Level | |
+| --- | --- |
+| **Off** | Agents can't use it. |
+| **Ask** | Qubit shows the request and waits for you. |
+| **Allow** | It runs without asking. |
+
+Kubernetes has two: **Read** (get, describe, logs, events) and **Write** (apply, delete, scale,
+restart, exec, and Secrets' values). By default reads are allowed and writes ask; hosts ask. The
+**Agent access** switch turns everything off at once.
+
+A context in [read-only mode](/app/kubernetes#read-only-mode) is read-only for agents too.
+
+## Approving a request
+
+<img className="shot light-only" src="/images/app/agents-approval-light.webp" alt="Claude Code asking to apply three resources to prod-eu, with Deny, Allow for 1 hour and Allow once" />
+<img className="shot dark-only" src="/images/app/agents-approval-dark.webp" alt="Claude Code asking to apply three resources to prod-eu, with Deny, Allow for 1 hour and Allow once" />
+
+The prompt names the agent, the host or context, and the exact command. Choose **Deny**, **Allow
+for 1 hour** (that agent, that target) or **Allow once**. If the agent gives up first, the prompt
+goes away by itself.
+
+**Activity** lists every request: who asked, what, where, and whether it ran, was denied or blocked.
+
+## Commands
+
+| Command | |
+| --- | --- |
+| `qubit status` | Whether the app is up, the vault unlocked and agent access on. |
+| `qubit ssh hosts` | Hosts agents may use. |
+| `qubit ssh run <host> -- <command>` | Run a command, without a terminal. Exits with the command's code. |
+| `qubit ssh put <file> <host>:<path>` | Upload over SFTP. |
+| `qubit ssh get <host>:<path> [file]` | Download over SFTP (`-` for stdout). |
+| `qubit kube contexts` | Contexts and their levels. |
+| `qubit kube get <kind> [name]` | Any kind, CRDs included. `-n`, `-A`, `-l`, `-o wide\|json\|yaml\|name`. |
+| `qubit kube describe <kind> <name>` | `kubectl describe`-style text, with events. |
+| `qubit kube logs <pod>` | `--tail`, `--since`, `--timestamps`, `-c`, `--previous`. |
+| `qubit kube exec <pod> -- <command>` | Run a command in a container. |
+| `qubit kube events` | Recent events. `--for <kind>/<name>`. |
+| `qubit kube apply -f <file\|->` | Apply a manifest. `--dry-run`. |
+| `qubit kube delete`, `scale`, `restart` | As in kubectl. |
+
+Every command takes `--json` and `--context`. `qubit help` prints the full reference, written for
+agents to read.
+
+| Exit code | |
+| --- | --- |
+| 0 | OK |
+| 1 | Failed |
+| 2 | Bad usage |
+| 3 | Denied or turned off |
+| 4 | Qubit isn't running and couldn't be started |
+| 5 | The vault is locked |
+| 6 | Not found |
+
+`ssh run` and `kube exec` exit with the remote command's own code.
+
+<Note>
+The command talks to the app over a socket in Qubit's data folder that only your macOS user can
+open. Any program running as you can use it, within the levels you set.
+</Note>

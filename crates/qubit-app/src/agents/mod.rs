@@ -490,6 +490,25 @@ impl Workspace {
 
     /// Looks for the agents and the link again (off the UI thread: it runs a login shell).
     pub(crate) fn agents_refresh_setup(&mut self, cx: &mut Context<Self>) {
+        // Docs screenshots: the three agents at their usual paths, not this Mac's.
+        if std::env::var_os("QUBIT_SNAPSHOT").is_some() && std::env::var("QUBIT_AGENT_SAMPLE").as_deref() == Ok("1") {
+            let agent = |kind: AgentKind, path: &str, state: State| AgentInfo {
+                kind,
+                name: kind.name(),
+                executable: Some(PathBuf::from(path)),
+                state: Some(state),
+            };
+            self.agents.setup = Some(Setup {
+                cli: LinkState::Installed,
+                agents: vec![
+                    agent(AgentKind::ClaudeCode, "/opt/homebrew/bin/claude", State::Current),
+                    agent(AgentKind::Codex, "/opt/homebrew/bin/codex", State::Current),
+                    agent(AgentKind::Muse, "/opt/homebrew/bin/muse", State::Absent),
+                ],
+            });
+            cx.notify();
+            return;
+        }
         let (tx, rx) = oneshot::channel();
         std::thread::spawn(move || {
             let _ = tx.send(Setup { cli: cli_state(), agents: detected() });
