@@ -91,6 +91,7 @@ icons![
     "package",
     "pencil",
     "player-play",
+    "player-pause",
     "player-stop",
     "plug-connected",
     "plus",
