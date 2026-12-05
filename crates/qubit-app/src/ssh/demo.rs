@@ -299,20 +299,21 @@ impl SshWorkspace {
             }
             "sftp" => {
                 let tab = first_tab.unwrap_or(0);
-                self.sftp = Some(SftpState {
-                    tab_id: tab,
-                    title: "api-1".into(),
-                    session: None,
-                    cwd: String::new(),
-                    entries: Vec::new(),
-                    loading: false,
-                    error: None,
-                    selected: Some("deploy.sh".into()),
-                    list_gen: 0,
-                    fake: true,
-                });
+                let mut st = SftpState::new(tab, "api-1".into());
+                st.loading = false;
+                st.fake = true;
+                self.sftp = Some(st);
                 self.fake_sftp(tab, cx);
-                self.transfers.push(super::sftp::Transfer { id: 1, name: "release-2026.12.03.tar.gz".into(), upload: false, done: 31_400_000, total: 48_302_112, finished: false, error: None });
+                if let Some(st) = self.sftp.as_mut() {
+                    st.selected = ["deploy.sh", "nginx.conf", "release-2026.12.03.tar.gz"].into_iter().map(String::from).collect();
+                }
+                let mut tr = super::sftp::Transfer::new(1, "release-2026.12.03.tar.gz".into(), false);
+                (tr.done, tr.total) = (31_400_000, 48_302_112);
+                tr.started = std::time::Instant::now() - std::time::Duration::from_secs(9);
+                self.transfers.push(tr);
+                let mut up = super::sftp::Transfer::new(2, "3 items".into(), true);
+                (up.done, up.total, up.finished, up.dest) = (2_048_000, 2_048_000, true, "/home/deploy".into());
+                self.transfers.push(up);
                 self.set_view(SshView::Sftp, window, cx);
             }
             "editor" => {

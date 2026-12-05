@@ -2797,6 +2797,8 @@ impl Render for Workspace {
             .child(self.render_palette(window, cx))
             // The welcome tour, a modal over everything else
             .when_some(self.tour, |d, tour| d.child(self.render_tour(tour, window, cx)))
+            // SFTP transfer cards, bottom right, above the toast while it shows
+            .child(self.ssh.update(cx, |s, cx| s.render_transfers(toast_p * 46.0, window, cx)))
             // Bottom-Right Pill Toast Notification (left circular icon badge + message + right × dismiss)
             .when_some(self.toast.clone(), |d, msg| {
                 let lower = msg.to_ascii_lowercase();
