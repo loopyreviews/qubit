@@ -1,6 +1,7 @@
 //! Qubit Kube — Fast native async Rust Kubernetes client & resource model.
 
 pub mod actions;
+pub mod agent_ops;
 pub mod argo;
 pub mod client;
 pub mod demo;

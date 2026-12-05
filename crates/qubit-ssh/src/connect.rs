@@ -28,6 +28,8 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) enum Sink {
     Session(mpsc::UnboundedSender<SshEvent>),
     Forward(mpsc::UnboundedSender<ForwardEvent>),
+    /// Nobody watches (`exec`, `connect_sftp`): unknown host keys are refused, never prompted.
+    Unattended,
 }
 
 impl Sink {
@@ -35,6 +37,7 @@ impl Sink {
         match self {
             Sink::Session(tx) => drop(tx.send(SshEvent::Status(status))),
             Sink::Forward(tx) => drop(tx.send(ForwardEvent::Status(status))),
+            Sink::Unattended => {}
         }
     }
 
@@ -42,6 +45,10 @@ impl Sink {
         match self {
             Sink::Session(tx) => tx.send(SshEvent::HostKey { info, reply }).is_ok(),
             Sink::Forward(tx) => tx.send(ForwardEvent::HostKey { info, reply }).is_ok(),
+            Sink::Unattended => {
+                drop(reply);
+                false
+            }
         }
     }
 
@@ -54,7 +61,7 @@ impl Sink {
                     prompts,
                 })
                 .is_ok(),
-            Sink::Forward(_) => false,
+            Sink::Forward(_) | Sink::Unattended => false,
         }
     }
 
@@ -202,6 +209,17 @@ impl client::Handler for ClientHandler {
         let (tx, rx) = oneshot::channel();
         self.prompting.store(true, Ordering::SeqCst);
         self.sink.status(SshStatus::VerifyingHostKey);
+        if matches!(self.sink, Sink::Unattended) {
+            *self.rejection.lock().unwrap() = Some(match previous {
+                Some(old) => format!(
+                    "Host key for {label} CHANGED (was {old}, now {fingerprint}); not connecting"
+                ),
+                None => format!(
+                    "Qubit doesn't trust {label}'s host key yet ({fingerprint}). Connect to it once in Qubit and trust the key"
+                ),
+            });
+            return Ok(false);
+        }
         if !self.sink.host_key(info, HostKeyReply::new(tx)) {
             *self.rejection.lock().unwrap() =
                 Some("Host key not verified: nobody is listening for the prompt".into());

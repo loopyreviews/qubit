@@ -163,6 +163,22 @@ impl server::Handler for Server {
         Ok(())
     }
 
+    /// `exec`: echoes the command to stdout, "err" to stderr, then exits 7.
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        session.channel_success(channel)?;
+        session.data(channel, format!("ran:{}\n", String::from_utf8_lossy(data)).into_bytes())?;
+        session.extended_data(channel, 1, b"err\n".to_vec())?;
+        session.exit_status_request(channel, 7)?;
+        session.eof(channel)?;
+        session.close(channel)?;
+        Ok(())
+    }
+
     async fn window_change_request(
         &mut self,
         _channel: ChannelId,
@@ -662,4 +678,30 @@ async fn certificate_auth() {
         "{}",
         d.reason()
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unattended_exec_streams_and_returns_the_exit_code() {
+    let server = start_server(false, 0).await;
+    let cfg = config(&server, vec![SshAuth::Password(PASSWORD.into())]);
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let code = exec(cfg, "uname -a".into(), None, tx).await.expect("exec runs");
+    assert_eq!(code, Some(7));
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    while let Ok(o) = rx.try_recv() {
+        match o {
+            ExecOutput::Stdout(b) => out.extend(b),
+            ExecOutput::Stderr(b) => err.extend(b),
+        }
+    }
+    assert_eq!(String::from_utf8_lossy(&out), "ran:uname -a\n");
+    assert_eq!(String::from_utf8_lossy(&err), "err\n");
+    assert!(server.shared.pty.lock().unwrap().is_empty(), "exec must not ask for a PTY");
+
+    // An unknown host key is refused, never prompted.
+    let mut cfg = config(&server, vec![SshAuth::Password(PASSWORD.into())]);
+    cfg.known_hosts.clear();
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let e = exec(cfg, "true".into(), None, tx).await.unwrap_err().to_string();
+    assert!(e.contains("doesn't trust"), "{e}");
 }

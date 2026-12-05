@@ -1,0 +1,6 @@
+{
+  "name": "qubit",
+  "description": "Use the owner's SSH hosts and Kubernetes clusters through the Qubit app, with their approval, without seeing keys.",
+  "version": "0.0.0",
+  "author": { "name": "Qubit" }
+}

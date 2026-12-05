@@ -61,8 +61,12 @@ struct NewAccount {
 }
 
 impl QubitVault {
-    /// `~/Library/Application Support/Qubit` on macOS (`$XDG_DATA_HOME/qubit` elsewhere).
+    /// `~/Library/Application Support/Qubit` on macOS (`$XDG_DATA_HOME/qubit` elsewhere), or
+    /// `$QUBIT_DATA_DIR` when set (a throwaway vault for tests and scripted runs).
     pub fn default_data_dir() -> PathBuf {
+        if let Some(dir) = std::env::var_os("QUBIT_DATA_DIR").filter(|d| !d.is_empty()) {
+            return PathBuf::from(dir);
+        }
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
         if cfg!(target_os = "macos") {
             home.join("Library/Application Support/Qubit")

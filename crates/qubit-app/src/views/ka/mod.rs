@@ -67,7 +67,7 @@ fn prefs_path() -> PathBuf {
     qubit_vault::QubitVault::default_data_dir().join("app-prefs.json")
 }
 
-fn load_read_only() -> ReadOnlyPrefs {
+pub(crate) fn load_read_only() -> ReadOnlyPrefs {
     std::fs::read(prefs_path())
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())

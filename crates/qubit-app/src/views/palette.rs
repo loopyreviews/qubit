@@ -256,6 +256,7 @@ impl PaletteItem {
             PaletteItem::SwitchMode(on) => (8u8, *on).hash(&mut h),
             PaletteItem::CheckForUpdates => 9u8.hash(&mut h),
             PaletteItem::ShowTour => 10u8.hash(&mut h),
+            PaletteItem::OpenAgents => 11u8.hash(&mut h),
             PaletteItem::Ssh(item) => item.stable_key(&mut h),
         }
         h.finish()
@@ -335,6 +336,12 @@ impl PaletteItem {
                 "info-circle",
                 "Show Welcome Tour".into(),
                 "Qubit's features, then sign in".into(),
+                "ACTION",
+            ),
+            PaletteItem::OpenAgents => (
+                "robot",
+                "Agents".into(),
+                "Claude Code, Codex and Muse access".into(),
                 "ACTION",
             ),
             PaletteItem::Ssh(item) => item.display(),

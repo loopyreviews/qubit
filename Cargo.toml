@@ -9,6 +9,8 @@ members = [
     "crates/qubit-server",
     "crates/qubit-app",
     "crates/qubit-wasm",
+    "crates/qubit-agent",
+    "crates/qubit-cli",
 ]
 
 [workspace.package]
@@ -38,6 +40,7 @@ qubit-kube = { path = "crates/qubit-kube" }
 qubit-model = { path = "crates/qubit-model" }
 qubit-vault = { path = "crates/qubit-vault" }
 qubit-ssh = { path = "crates/qubit-ssh" }
+qubit-agent = { path = "crates/qubit-agent" }
 
 [profile.dev]
 opt-level = 1

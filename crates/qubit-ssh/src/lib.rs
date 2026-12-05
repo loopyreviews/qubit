@@ -16,6 +16,7 @@
 //! server's pre-auth banner before `Connected`.
 
 mod connect;
+mod exec;
 mod forward;
 mod import;
 mod keys;
@@ -203,6 +204,36 @@ pub fn spawn_ssh_session(
         },
         event_rx,
     )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Unattended exec (no PTY, no prompts)
+// ---------------------------------------------------------------------------------------------
+
+/// Output of a non-interactive command, as it arrives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExecOutput {
+    Stdout(Vec<u8>),
+    Stderr(Vec<u8>),
+}
+
+/// Run one command without a PTY, as `ssh host -- command` does, streaming its stdout and stderr
+/// to `out`, and return its exit status (`None` when the server sent none). `stdin`, when given,
+/// is written and then closed. Nobody is asked anything: an unknown or changed host key and a
+/// keyboard-interactive prompt both fail the connection with a message saying so.
+pub async fn exec(
+    config: SshConfig,
+    command: String,
+    stdin: Option<Vec<u8>>,
+    out: mpsc::UnboundedSender<ExecOutput>,
+) -> Result<Option<u32>> {
+    exec::exec(config, command, stdin, out).await
+}
+
+/// An SFTP session on a connection of its own, opened unattended like `exec`. The connection
+/// closes when the session is dropped.
+pub async fn connect_sftp(config: SshConfig) -> Result<SftpSession> {
+    exec::connect_sftp(config).await
 }
 
 // ---------------------------------------------------------------------------------------------
