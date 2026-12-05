@@ -463,6 +463,7 @@ pub struct Workspace {
     pub context_menu_pos: Option<(f32, f32)>,
     pub context_menu_uid: Option<String>,
     pub forwards: crate::views::forwards::ForwardState,
+    pub usage: crate::views::usage::UsageState,
     pub hidden_columns: HashMap<ResourceKind, HashSet<&'static str>>,
 
     // Inspector State
@@ -711,6 +712,7 @@ impl Workspace {
             context_menu_pos: None,
             context_menu_uid: None,
             forwards: Default::default(),
+            usage: Default::default(),
             hidden_columns: HashMap::new(),
             selected_uid: None,
             last_inspected_row: None,
@@ -2451,6 +2453,9 @@ impl Render for Workspace {
         let selected_row = self.selected_resource().cloned();
         if let Some(ref row) = selected_row {
             self.last_inspected_row = Some(row.clone());
+            if !self.ssh_mode && self.inspector_tab == InspectorTab::Overview {
+                self.ensure_pod_usage(row, cx);
+            }
         }
         let ssh_mode = self.ssh_mode;
         let ssh_unlocked = self.ssh.read(cx).is_unlocked();

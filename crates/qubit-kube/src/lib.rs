@@ -8,6 +8,7 @@ pub mod forward;
 pub mod helm;
 pub mod kubeconfig;
 pub mod loopback;
+pub mod metrics;
 pub mod types;
 
 pub use client::*;

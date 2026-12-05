@@ -514,6 +514,8 @@ impl Workspace {
     ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let reveal_secrets = self.reveal_secrets;
+        let usage = self.usage_for(row);
+        let extras = usage.and_then(|u| super::usage::pod_extras(u, &t));
 
         div()
             .id("insp-overview-scroll")
@@ -615,6 +617,8 @@ impl Workspace {
                         .child(meter_row("Memory", fmt_gib(u.mem_gib), u.mem_pct, t.accent)),
                 )
             })
+            // Network and volume fill, beside the pod's own usage.
+            .when_some(extras, |d, e| d.child(e))
             // Summary Metadata Card
             .child(
                 qubit_card(&t)
@@ -644,11 +648,16 @@ impl Workspace {
                         .flex()
                         .flex_col()
                         .gap(px(10.0))
-                        .child(section_title(
-                            &format!("Containers ({})", row.containers.len()),
-                            &t,
-                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(section_title(&format!("Containers ({})", row.containers.len()), &t))
+                                .when(row.kind == ResourceKind::Pods, |d| d.child(self.usage_range_switch(&t, cx))),
+                        )
                         .children(row.containers.iter().enumerate().map(|(i, c)| {
+                            let live = usage.and_then(|u| u.containers.iter().find(|x| x.name == c.name)).cloned();
                             let c_name_logs = c.name.clone();
                             let c_name_exec = c.name.clone();
                             let is_pod = row.kind == ResourceKind::Pods;
@@ -709,26 +718,24 @@ impl Workspace {
                                             alpha(t.accent, 0.28),
                                         )),
                                 )
+                                .when_some(live.as_ref(), |d, u| d.child(super::usage::container_usage(c, u, row, &t)))
                                 .child(
                                     div()
                                         .flex()
                                         .items_center()
                                         .justify_between()
                                         .gap(px(6.0))
+                                        // With live usage the bars below carry request and limit.
                                         .child(
                                             div()
                                                 .flex()
                                                 .items_center()
                                                 .flex_wrap()
                                                 .gap(px(4.0))
-                                                .child(qubit_tag_pill(
-                                                    format!("CPU {}/{}", c.cpu_req, c.cpu_lim),
-                                                    &t,
-                                                ))
-                                                .child(qubit_tag_pill(
-                                                    format!("MEM {}/{}", c.mem_req, c.mem_lim),
-                                                    &t,
-                                                )),
+                                                .when(live.is_none(), |d| {
+                                                    d.child(qubit_tag_pill(format!("CPU {}/{}", c.cpu_req, c.cpu_lim), &t))
+                                                        .child(qubit_tag_pill(format!("MEM {}/{}", c.mem_req, c.mem_lim), &t))
+                                                }),
                                         )
                                         .when(is_pod, |act| {
                                             act.child(
