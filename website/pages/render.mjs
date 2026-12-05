@@ -8,20 +8,6 @@ import { chrome, cta, card, esc, head, ORIGIN, picture } from "../blog/render.mj
 const DOWNLOAD = "https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg";
 const DOCS = "https://docs.usequbit.app";
 
-// The app itself, as every page describes it to search engines.
-const SOFTWARE = {
-  "@type": "SoftwareApplication",
-  name: "Qubit",
-  url: `${ORIGIN}/`,
-  applicationCategory: "DeveloperApplication",
-  operatingSystem: "macOS 13 or later, Apple silicon",
-  downloadUrl: DOWNLOAD,
-  offers: [
-    { "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD" },
-    { "@type": "Offer", name: "Business", price: "60", priceCurrency: "USD", description: "Per organization, per month, on Qubit Cloud" },
-  ],
-};
-
 function faq(page) {
   const items = page.faq.map((item) => `<h3>${esc(item.q)}</h3>\n<p>${esc(item.a)}</p>`).join("\n");
   return `<h2 id="questions">Questions</h2>\n${items}`;
@@ -31,7 +17,15 @@ function jsonld(page, path) {
   return {
     "@context": "https://schema.org",
     "@graph": [
-      { "@type": "WebPage", "@id": `${ORIGIN}${path}`, url: `${ORIGIN}${path}`, name: page.headline, description: page.description, about: SOFTWARE },
+      {
+        "@type": "WebPage",
+        "@id": `${ORIGIN}${path}`,
+        url: `${ORIGIN}${path}`,
+        name: page.headline,
+        description: page.description,
+        isPartOf: { "@id": `${ORIGIN}/#site` },
+        about: { "@id": `${ORIGIN}/#org` },
+      },
       {
         "@type": "FAQPage",
         mainEntity: page.faq.map((item) => ({ "@type": "Question", name: item.q, acceptedAnswer: { "@type": "Answer", text: item.a } })),
@@ -112,6 +106,7 @@ ${posts.map((p) => line(p.title, `/blog/${p.slug}`, p.description)).join("\n")}
 
 ## Docs
 
+- [Everything on this site, in full](${ORIGIN}/llms-full.txt): Every landing page and comparison as Markdown
 - [Docs](${DOCS}): Using Qubit, self-hosting the sync server and how the vault is encrypted
 - [Quickstart](${DOCS}/quickstart): From download to your first SSH session in a few minutes
 - [Download](${DOWNLOAD}): Qubit for macOS, Apple silicon

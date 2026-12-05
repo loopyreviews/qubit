@@ -1,3 +1,6 @@
+# Every public page, for language models: https://usequbit.app/llms.txt
+# The same pages in full, as Markdown: https://usequbit.app/llms-full.txt
+# Content signals: search=yes,ai-input=yes,ai-train=yes
 User-agent: *
 Allow: /
 Sitemap: https://usequbit.app/sitemap.xml
