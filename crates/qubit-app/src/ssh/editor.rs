@@ -4,13 +4,14 @@
 
 use super::modal::Modal;
 use super::widgets::{
+    HOST_ICONS, host_glyph, host_squircle,
     HOST_COLORS, Tone, btn, dropdown_trigger, error_line, field, form_field, icon_btn, menu_option,
     os_icon, parse_color, switch,
 };
 use super::{Dropdown, F, SshWorkspace, save_mark, validate};
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*};
 use qubit_model::{Host, HostGroup, ItemId, ItemKind, VaultId, VaultItem};
-use qubit_ui::{QubitTheme, qubit_icon, qubit_pane, spx as px};
+use qubit_ui::{QubitTheme, alpha, qubit_icon, qubit_pane, spx as px};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug)]
@@ -295,7 +296,7 @@ impl SshWorkspace {
                     ),
                     VaultItem::SshKey(k) => ("key", None, format!("{} · {}", k.algorithm.label(), short_fp(&k.fingerprint))),
                     VaultItem::Group(g) => ("folder", parse_color(g.color.as_deref()), group_desc(g)),
-                    VaultItem::Host(h) => (os_icon(h.os.as_deref()), parse_color(h.color.as_deref()), super::hosts::target_of(h)),
+                    VaultItem::Host(h) => (host_glyph(h.icon.as_deref(), h.os.as_deref()), parse_color(h.color.as_deref()), super::hosts::target_of(h)),
                     VaultItem::Snippet(s) => ("code", None, s.script.lines().next().unwrap_or("").to_string()),
                     _ => ("circle-dot", None, String::new()),
                 };
@@ -335,7 +336,6 @@ impl SshWorkspace {
                 "New host".into()
             }
         };
-        let accent = parse_color(h.color.as_deref()).unwrap_or(t.ink_soft);
         let label_of = |s: &Self, id: Option<ItemId>| id.and_then(|i| s.label_of(i));
 
         let identity_opts = self.item_options(
@@ -404,6 +404,9 @@ impl SshWorkspace {
         let agent_on = h.agent_forwarding;
         let cert_on = h.use_org_certificate;
         let color_now = h.color.clone();
+        let icon_now = h.icon.clone();
+        let os_glyph = os_icon(h.os.as_deref());
+        let icon_fill = parse_color(h.color.as_deref()).unwrap_or(t.accent);
         let vault_name = self.vault_name(draft.vault_id);
 
         qubit_pane(&t)
@@ -425,7 +428,7 @@ impl SshWorkspace {
                             .items_center()
                             .gap(px(8.0))
                             .min_w_0()
-                            .child(qubit_icon(os_icon(h.os.as_deref()), 16.0, accent))
+                            .child(host_squircle(host_glyph(h.icon.as_deref(), h.os.as_deref()), parse_color(h.color.as_deref()), alpha(t.ink, 0.08), t.ink_soft, 26.0))
                             .child(
                                 div()
                                     .truncate()
@@ -545,6 +548,35 @@ impl SshWorkspace {
                                         this.update_draft(cx, |h| h.color = v)
                                     }))
                             })),
+                            &t,
+                        )
+                        .into_any_element(),
+                        form_field(
+                            "Icon",
+                            // The first choice is the OS glyph (no icon set); the chosen one wears the host's colour.
+                            div().flex().flex_wrap().gap(px(6.0)).px(px(2.0)).children(
+                                std::iter::once(None).chain(HOST_ICONS.iter().map(|i| Some(*i))).map(|choice| {
+                                    let on = icon_now.as_deref().filter(|i| HOST_ICONS.contains(i)) == choice;
+                                    let glyph = choice.unwrap_or(os_glyph);
+                                    let v = choice.map(str::to_string);
+                                    div()
+                                        .id(SharedString::from(format!("host-icon-{}", choice.unwrap_or("os"))))
+                                        .cursor_pointer()
+                                        .rounded(px(26.0 * 0.3))
+                                        .when(!on, |d| d.hover(|s| s.opacity(0.75)))
+                                        .child(host_squircle(
+                                            glyph,
+                                            on.then_some(icon_fill),
+                                            alpha(t.ink, 0.07),
+                                            t.ink_soft,
+                                            26.0,
+                                        ))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let v = v.clone();
+                                            this.update_draft(cx, |h| h.icon = v)
+                                        }))
+                                }),
+                            ),
                             &t,
                         )
                         .into_any_element(),

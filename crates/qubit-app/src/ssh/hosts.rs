@@ -4,7 +4,8 @@
 
 use super::modal::{Modal, Sheet};
 use super::widgets::{
-    Tone, ago, blur_of, blur_text, btn, check, chips, empty_state, menu_row, os_icon, page_header,
+    host_glyph, host_squircle,
+    Tone, ago, blur_of, blur_text, btn, check, chips, empty_state, menu_row, page_header,
     parse_color, search_field, status_dot,
 };
 use super::{SshView, SshWorkspace, resolve};
@@ -40,6 +41,7 @@ pub struct HostRow {
     pub label: SharedString,
     pub target: SharedString,
     pub os: Option<String>,
+    pub icon: Option<String>,
     pub color: Option<Hsla>,
     pub tags: Vec<String>,
     pub last: Option<DateTime<Utc>>,
@@ -111,6 +113,7 @@ impl SshWorkspace {
                 label: resolve::display_name(h).into(),
                 target: target_of(h).into(),
                 os: h.os.clone(),
+                icon: h.icon.clone(),
                 color: parse_color(h.color.as_deref()).or(group_color),
                 tags: h.tags.clone(),
                 last: self.prefs.last_connected.get(&it.id).copied(),
@@ -668,7 +671,6 @@ impl SshWorkspace {
                                 let id = row.id;
                                 let is_sel = selected == Some(id);
                                 let st = status.get(&id).cloned();
-                                let accent = row.color.unwrap_or(t.ink_soft);
                                 let v_click = view.clone();
                                 let v_menu = view.clone();
                                 let v_dots = view.clone();
@@ -727,7 +729,7 @@ impl SshWorkspace {
                                                 });
                                                 cx.stop_propagation();
                                             })
-                                            .child(qubit_icon(os_icon(row.os.as_deref()), 15.0, accent))
+                                            .child(host_squircle(host_glyph(row.icon.as_deref(), row.os.as_deref()), row.color, alpha(t.ink, 0.08), t.ink_soft, 22.0))
                                             .child(
                                                 div()
                                                     .flex()
@@ -875,7 +877,6 @@ impl SshWorkspace {
                         let id = row.id;
                         let is_sel = selected == Some(id);
                         let st = status.get(&id).cloned();
-                        let accent = row.color.unwrap_or(t.ink_soft);
                         div()
                             .id(SharedString::from(format!("host-card-{id}")))
                             .w(px(226.0))
@@ -910,7 +911,7 @@ impl SshWorkspace {
                                     .flex()
                                     .items_center()
                                     .gap(px(8.0))
-                                    .child(qubit_icon(os_icon(row.os.as_deref()), 16.0, accent))
+                                    .child(host_squircle(host_glyph(row.icon.as_deref(), row.os.as_deref()), row.color, alpha(t.ink, 0.08), t.ink_soft, 24.0))
                                     .child(
                                         div()
                                             .flex_1()

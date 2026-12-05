@@ -129,8 +129,10 @@ pub struct Host {
     pub agent_forwarding: bool,
     /// Seconds between keepalives; 0 disables them.
     pub keepalive_secs: u32,
-    /// Accent color (hex, e.g. `#7c5cff`) shown on the host card and terminal tab.
+    /// Accent color (hex, e.g. `#7c5cff`): the fill of the host's squircle icon.
     pub color: Option<String>,
+    /// Icon drawn in the host's squircle (an icon name such as `database`); `None` uses the OS glyph.
+    pub icon: Option<String>,
     /// Detected or chosen OS, used for the host icon (`ubuntu`, `debian`, `macos`, `linux`, ...).
     pub os: Option<String>,
     pub notes: String,

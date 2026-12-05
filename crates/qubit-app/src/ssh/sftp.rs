@@ -3,7 +3,7 @@
 
 use super::modal::{Modal, Sheet};
 use super::widgets::{
-    Tone, btn, bytes, empty_state, field, icon_btn, list_page, menu_option, os_icon, page_header,
+    Tone, btn, bytes, empty_state, field, icon_btn, list_page, menu_option, page_header,
     parse_color, red, row_settle,
 };
 use super::{F, SshView, SshWorkspace, validate};
@@ -566,10 +566,10 @@ impl SshWorkspace {
             .filter(|tab| !matches!(tab.status, SshStatus::Disconnected(_)))
             .map(|tab| (tab.id, tab.title.to_string(), tab.status.clone()))
             .collect();
-        let hosts: Vec<(ItemId, String, String, Option<String>, Option<String>)> = self
+        let hosts: Vec<(ItemId, String, String, &'static str, Option<String>)> = self
             .scoped(ItemKind::Host)
             .filter_map(|i| match &i.item {
-                VaultItem::Host(h) => Some((i.id, super::resolve::display_name(h), super::hosts::target_of(h), h.os.clone(), h.color.clone())),
+                VaultItem::Host(h) => Some((i.id, super::resolve::display_name(h), super::hosts::target_of(h), super::widgets::host_glyph(h.icon.as_deref(), h.os.as_deref()), h.color.clone())),
                 _ => None,
             })
             .collect();
@@ -587,7 +587,7 @@ impl SshWorkspace {
         }
         for (id, name, target, os, color) in hosts {
             rows.push(
-                menu_option(SharedString::from(format!("sftp-host-{id}")), os_icon(os.as_deref()), parse_color(color.as_deref()), name, Some(target.into()), false, &t)
+                menu_option(SharedString::from(format!("sftp-host-{id}")), os, parse_color(color.as_deref()), name, Some(target.into()), false, &t)
                     .mx(px(6.0))
                     .on_click(cx.listener(move |this, _, window, cx| this.sftp_pick_host(id, window, cx)))
                     .into_any_element(),

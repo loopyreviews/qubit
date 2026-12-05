@@ -689,6 +689,35 @@ pub const HOST_COLORS: [&str; 8] = [
     "#3b6ff5", "#16a34a", "#b080f6", "#e06832", "#e5484d", "#0e9aa7", "#d4a017", "#7a7f77",
 ];
 
+/// Icons a host's squircle can wear (the editor's picker); unset means the OS glyph.
+pub const HOST_ICONS: [&str; 14] = [
+    "server", "database", "cloud", "world", "terminal", "box", "cpu", "network", "shield-lock", "rocket",
+    "brand-docker", "brand-kubernetes", "device-desktop", "building",
+];
+
+/// The glyph in a host's squircle: its chosen icon, else its OS.
+pub fn host_glyph(icon: Option<&str>, os: Option<&str>) -> &'static str {
+    icon.and_then(|i| HOST_ICONS.iter().copied().find(|x| *x == i)).unwrap_or_else(|| os_icon(os))
+}
+
+/// A host's icon: a squircle filled with its colour (`neutral` when it has none), the glyph on top.
+pub fn host_squircle(glyph: &str, color: Option<Hsla>, neutral: Hsla, neutral_ink: Hsla, size: f32) -> Div {
+    let (bg, fg) = match color {
+        Some(c) => (c, gpui::white()),
+        None => (neutral, neutral_ink),
+    };
+    div()
+        .size(px(size))
+        .flex_shrink_0()
+        // A continuous-corner look: a radius just under a third of the side.
+        .rounded(px(size * 0.3))
+        .bg(bg)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(qubit_icon(glyph, (size * 0.6).round(), fg))
+}
+
 /// OS glyph for a host's `os` field.
 pub fn os_icon(os: Option<&str>) -> &'static str {
     match os.map(|s| s.to_ascii_lowercase()) {

@@ -6,7 +6,7 @@ use super::resolve::{self, Defaults, ItemIndex};
 use super::terminal::{KeySource, PendingHostKey};
 use super::widgets::{
     Tone, badge, btn, bytes, empty_state, field, form_field, green, icon_btn, list_page, list_row,
-    menu_option, os_icon, page_header, parse_color, red, row_settle, search_field, status_dot, switch,
+    menu_option, page_header, parse_color, red, row_settle, search_field, status_dot, switch,
 };
 use super::{Dropdown, F, SshWorkspace, validate};
 use gpui::{AnyElement, Context, FontWeight, SharedString, Task, Window, div, prelude::*};
@@ -316,17 +316,17 @@ impl SshWorkspace {
                     .into_any_element()
             })
             .collect();
-        let hosts: Vec<(ItemId, String, String, Option<String>, Option<String>)> = self
+        let hosts: Vec<(ItemId, String, String, &'static str, Option<String>)> = self
             .all_of(ItemKind::Host)
             .filter_map(|i| match &i.item {
-                VaultItem::Host(h) => Some((i.id, resolve::display_name(h), super::hosts::target_of(h), h.os.clone(), h.color.clone())),
+                VaultItem::Host(h) => Some((i.id, resolve::display_name(h), super::hosts::target_of(h), super::widgets::host_glyph(h.icon.as_deref(), h.os.as_deref()), h.color.clone())),
                 _ => None,
             })
             .collect();
         let host_opts: Vec<AnyElement> = hosts
             .into_iter()
             .map(|(hid, name, target, os, color)| {
-                menu_option(SharedString::from(format!("fh-{hid}")), os_icon(os.as_deref()), parse_color(color.as_deref()), name, Some(target.into()), host == Some(hid), &t)
+                menu_option(SharedString::from(format!("fh-{hid}")), os, parse_color(color.as_deref()), name, Some(target.into()), host == Some(hid), &t)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_forward_modal(cx, |_, h, _| *h = Some(hid))))
                     .into_any_element()
             })

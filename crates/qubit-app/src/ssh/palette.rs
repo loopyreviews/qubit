@@ -81,7 +81,7 @@ impl SshWorkspace {
         let mut hosts: Vec<(ItemId, String, String, &'static str)> = self
             .all_of(ItemKind::Host)
             .filter_map(|i| match &i.item {
-                VaultItem::Host(h) => Some((i.id, resolve::display_name(h), super::hosts::target_of(h), super::widgets::os_icon(h.os.as_deref()))),
+                VaultItem::Host(h) => Some((i.id, resolve::display_name(h), super::hosts::target_of(h), super::widgets::host_glyph(h.icon.as_deref(), h.os.as_deref()))),
                 _ => None,
             })
             .collect();
