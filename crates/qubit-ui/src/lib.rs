@@ -18,7 +18,7 @@ pub use motion::{Ease, Spring, Transition, lerp, spring, spring_from, spring_tra
 pub use selectable::{
     GlobalTextSelection, SelectableText, active_selected_text, clear_active_selection,
     register_selection_focus, select_all_active_text, selectable_highlighted_text,
-    selectable_text,
+    selectable_line, selectable_text,
 };
 pub use syntax::{
     cli_command_highlights, highlight_cli_command, highlight_log_line, highlight_yaml_line,

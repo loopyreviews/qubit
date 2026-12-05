@@ -19,7 +19,7 @@ use qubit_kube::logs::{ContainerSel, LogEvent, LogLine, LogOptions, LogScope, ki
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
     FONT_MONO, FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_obsidian_pane,
-    qubit_spinner, selectable_highlighted_text, spx as px, tween, tween_from,
+    qubit_spinner, selectable_line, spx as px, tween, tween_from,
 };
 use std::collections::{HashSet, VecDeque};
 use std::ops::Range;
@@ -733,8 +733,9 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .when(!wrap, |d| d.whitespace_nowrap().overflow_hidden())
-                    .child(selectable_highlighted_text(
-                        format!("kc-log-{abs}"),
+                    .child(selectable_line(
+                        "kc-log",
+                        abs,
                         SharedString::from(l.text.clone()),
                         hl,
                         alpha(t.accent, 0.38),
