@@ -3,7 +3,7 @@
 //! enough for the script to finish before the capture). Steps:
 //! `kind:<kubectl name>`, `view:pf`, `find:<name part>`, `inspect:<row>`, `tab:<overview|yaml|exec|logs>`,
 //! `action:<pf|attach|edit|image|trigger|suspend|resume|cordon|uncordon|drain|node-shell>`,
-//! `delete`, `submit`, `close`, `menu` (row context menu), `actions` (inspector Actions menu),
+//! `delete`, `submit`, `close`, `apply` (the YAML editor), `replace:<from>=><to>` (editor text), `menu` (row context menu), `actions` (inspector Actions menu),
 //! `bench` (first forward), `type:<image|local|remote|requests|concurrency|path|grace|timeout>=<text>`,
 //! `toggle:<n>` (nth switch in the open sheet), `ro` (toggle read-only), `ctx` (context picker),
 //! `wait:<ms>`.
@@ -103,6 +103,14 @@ impl Workspace {
                 }
             }
             "submit" => self.ka_modal_submit(window, cx),
+            "apply" => self.ka_apply_edit(window, cx),
+            "replace" => {
+                if let Some((from, to)) = arg.split_once("=>") {
+                    let editor = self.ka.editor.clone();
+                    let t = editor.read(cx).text().replacen(from, to, 1);
+                    editor.update(cx, |e, cx| e.set_text(&t, cx));
+                }
+            }
             "close" => self.ka_close_modal(window, cx),
             "menu" => {
                 if let Some(uid) = self.selected_uid.clone() {

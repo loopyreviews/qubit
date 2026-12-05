@@ -158,7 +158,7 @@ impl Workspace {
                 let col = status_color(c.state.as_deref().unwrap_or(""), &t);
                 qubit_status_pill(l, col, &t)
             });
-            let mut chips: Vec<String> = c.ports.iter().cloned().collect();
+            let mut chips: Vec<String> = c.ports.clone();
             chips.extend(c.resources.iter().cloned());
             let name = c.name.clone();
             let actions = {

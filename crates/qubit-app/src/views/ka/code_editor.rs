@@ -183,9 +183,8 @@ impl TextBuffer {
         let before = &line[..byte_at(line, self.cursor.col)];
         let mut indent: String = before.chars().take_while(|c| *c == ' ').collect();
         let trimmed = before.trim_end();
-        if trimmed.ends_with(':') {
-            indent.push_str("  ");
-        } else if trimmed.trim_start().starts_with("- ") && trimmed.trim_start().contains(": ") {
+        let list_item_map = trimmed.trim_start().starts_with("- ") && trimmed.trim_start().contains(": ");
+        if trimmed.ends_with(':') || list_item_map {
             indent.push_str("  ");
         }
         self.insert(&format!("\n{indent}"));
@@ -291,12 +290,10 @@ impl TextBuffer {
     }
 
     pub fn move_h(&mut self, dir: isize, word: bool, extend: bool) {
-        if !extend {
-            if let Some((s, e)) = self.selection() {
-                self.anchor = None;
-                self.cursor = if dir < 0 { s } else { e };
-                return;
-            }
+        if let Some((s, e)) = self.selection().filter(|_| !extend) {
+            self.anchor = None;
+            self.cursor = if dir < 0 { s } else { e };
+            return;
         }
         self.begin_move(extend);
         let Pos { line, col } = self.cursor;
@@ -671,12 +668,11 @@ impl CodeEditor {
                 }
                 _ => {
                     handled = false;
-                    if !m.control && !m.function {
-                        if let Some(kc) = ks.key_char.as_ref().filter(|k| !k.is_empty() && !k.chars().any(|c| c.is_control())) {
-                            self.buf.insert(kc);
-                            edited = true;
-                            handled = true;
-                        }
+                    let typed = ks.key_char.as_ref().filter(|k| !k.is_empty() && !k.chars().any(|c| c.is_control()));
+                    if let Some(kc) = typed.filter(|_| !m.control && !m.function) {
+                        self.buf.insert(kc);
+                        edited = true;
+                        handled = true;
                     }
                 }
             }
@@ -696,8 +692,7 @@ impl CodeEditor {
         let (s, e) = self.buf.selection().unwrap_or((self.buf.cursor, self.buf.cursor));
         self.buf.checkpoint(false);
         let all = (s.line..=e.line).all(|i| self.buf.lines[i].trim_start().starts_with('#') || self.buf.lines[i].trim().is_empty());
-        for i in s.line..=e.line {
-            let l = &mut self.buf.lines[i];
+        for l in &mut self.buf.lines[s.line..=e.line] {
             let lead = l.len() - l.trim_start().len();
             if all {
                 if l[lead..].starts_with("# ") {
@@ -856,8 +851,9 @@ impl Render for CodeEditor {
                         window.with_content_mask(Some(gpui::ContentMask { bounds: text_bounds }), |window| {
                             // Selection.
                             if let Some((s, e)) = selection {
-                                for i in s.line.max(first)..=e.line.min(last.saturating_sub(1)) {
-                                    let len = char_len(&lines[i]);
+                                let (from, to) = (s.line.max(first), e.line.min(last.saturating_sub(1)));
+                                for (i, line) in lines.iter().enumerate().take(to + 1).skip(from) {
+                                    let len = char_len(line);
                                     let c0 = if i == s.line { s.col } else { 0 };
                                     let c1 = if i == e.line { e.col } else { len + 1 };
                                     if c1 > c0 {

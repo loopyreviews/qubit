@@ -601,6 +601,7 @@ impl Workspace {
         sheet
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn ka_toggle_row(
         &self,
         id: &'static str,
