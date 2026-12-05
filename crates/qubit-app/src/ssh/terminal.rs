@@ -1271,10 +1271,11 @@ fn tab_chip(title: SharedString, color: Option<Hsla>, glyph: SharedString, fg: H
 /// `lift` scales the shadow (the held tab floats higher than the active one).
 fn raised<E: Styled>(d: E, lift: f32, zoom: f32, t: &QubitTheme) -> E {
     let z = |v: f32| gpui::px(v * zoom);
+    // Solid, pre-mixed onto the strip: a tab held over another must hide it, not show it through.
     d.bg(gpui::linear_gradient(
         180.0,
-        gpui::linear_color_stop(alpha(t.obsidian_ink, 0.20), 0.0),
-        gpui::linear_color_stop(alpha(t.obsidian_ink, 0.09), 1.0),
+        gpui::linear_color_stop(qubit_ui::mix(t.obsidian_code, t.obsidian_ink, 0.20), 0.0),
+        gpui::linear_color_stop(qubit_ui::mix(t.obsidian_code, t.obsidian_ink, 0.09), 1.0),
     ))
     .shadow(vec![
         gpui::BoxShadow {
