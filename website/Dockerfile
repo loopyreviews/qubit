@@ -25,7 +25,7 @@ COPY crates/qubit-model crates/qubit-model
 COPY crates/qubit-vault crates/qubit-vault
 COPY crates/qubit-wasm crates/qubit-wasm
 COPY website/app/scripts/build-wasm.sh website/app/scripts/build-wasm.sh
-RUN sed -i -E '/"crates\/qubit-(ui|kube|ssh|app|server)"/d; /^qubit-(ui|kube|ssh) = /d' Cargo.toml
+RUN sed -i -E '/"crates\/qubit-(ui|kube|ssh|app|server|agent|cli)"/d; /^qubit-(ui|kube|ssh|agent) = /d' Cargo.toml
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,sharing=locked \
     sh website/app/scripts/build-wasm.sh
