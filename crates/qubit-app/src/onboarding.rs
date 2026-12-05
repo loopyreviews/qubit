@@ -15,11 +15,12 @@ struct Card {
     line: &'static str,
 }
 
-const CARDS: [Card; 5] = [
+const CARDS: [Card; 6] = [
     Card { title: "Meet Qubit", line: "Kubernetes and SSH, in one native app." },
     Card { title: "Every cluster, live.", line: "Resources, logs and a shell in any pod." },
     Card { title: "Every server, one keystroke away.", line: "Hosts, keys, port forwards and files." },
     Card { title: "Everything is ⌘K away.", line: "Jump to any cluster, view, pod or host." },
+    Card { title: "Give your agents access.", line: "Clusters and hosts, through the qubit CLI." },
     Card { title: "Sync your vault.", line: "Encrypted end to end, on all your Macs." },
 ];
 const LAST: usize = CARDS.len() - 1;

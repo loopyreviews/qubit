@@ -2,11 +2,13 @@
 """Art for the welcome tour: a soft noise gradient per step with the app floating on it, in light and
 dark, drawn as HTML and captured with headless Chrome. The tour's modal shows it beside the copy.
 
-Usage (repo root):  python3 scripts/onboarding-art.py
+Usage (repo root):  python3 scripts/onboarding-art.py [step name…]   (all steps, or only those named)
 Reads the website's app shots (website/site/assets/shot-*.webp); writes JPEGs to
 crates/qubit-ui/assets/onboarding/.
 """
 
+import re
+import sys
 import subprocess
 import tempfile
 from pathlib import Path
@@ -32,6 +34,9 @@ STEPS = [
               ("#4f1f66", "#6b1f4c", "#36246e", "#5c2347", "#2a1538")),
     ("palette", ("#ffd66b", "#ffb36b", "#ffe9a1", "#ff9f6b", "#ffd08a"),
                 ("#6b4f0f", "#6e3410", "#5c4a14", "#6b2a12", "#2e2008")),
+    # The agents card: the home page's keycaps, with the agents Qubit works with among them.
+    ("agents", ("#c9b8ff", "#a8d4ff", "#ffc9e0", "#b8f0ff", "#dcd6fb"),
+               ("#2c2366", "#13406b", "#5a1f4a", "#0f4a5c", "#120f2a")),
     ("members", ("#7fd4f0", "#8fb8ff", "#a0f0e0", "#b5a8ff", "#9fd8f2"),
                 ("#0f4560", "#1d3a7a", "#0f4d4a", "#33286e", "#0c2438")),
 ]
@@ -47,7 +52,93 @@ PLACE = {"overview": (190, 1040), "hosts": (190, 1040), "members": (190, 1040),
          "inspector": (210, 680), "palette": (200, 820)}
 
 
+# Logos for the agents card: Loopy's harness marks (Claude, OpenAI for Codex, Meta for Muse) and the
+# Qubit mark, drawn white on a cap in the maker's colour.
+LOGOS = ROOT / "crates/qubit-ui/assets/agents"
+SITE = (ROOT / "website/site/index.html").read_text()
+
+
+def symbol(name):
+    """A line icon from the website's sprite, as a standalone SVG."""
+    m = re.search(rf'<symbol id="{name}" viewBox="([^"]+)">(.*?)</symbol>', SITE, re.S)
+    return f'<svg class="line" viewBox="{m.group(1)}">{m.group(2)}</svg>'
+
+
+def logo(name):
+    svg = (LOGOS / f"{name}.svg").read_text()
+    return re.sub(r"<title>.*?</title>", "", svg).replace("<svg ", '<svg class="logo" ', 1)
+
+
+def mark():
+    svg = (ROOT / "assets/brand/mark-light.svg").read_text()
+    return svg.replace("<svg ", '<svg class="logo mark" ', 1)
+
+
+# (cap colour, content) row by row: four across, the agents and Qubit in the middle rows.
+CAPS = [
+    ("sky", "i-key"), ("mint", "i-terminal"), ("glass", "i-helm"), ("blue", "i-server"),
+    ("navy", "i-lock"), ("claude", "claude"), ("mint", "i-shield"), ("blue", "i-folder"),
+    ("peach", "i-route"), ("qubit", "qubit"), ("openai", "codex"), ("sky", "i-activity"),
+    ("glass", "i-cube"), ("navy", "i-command"), ("meta", "muse"), ("mint", "i-history"),
+    ("peach", "i-snippet"), ("blue", "i-stack"), ("navy", "i-file-code"), ("glass", "i-key"),
+    ("blue", "i-bolt"), ("sky", "i-lock"), ("peach", "i-terminal"), ("navy", "i-server"),
+]
+CAP_COLOURS = {
+    "mint": ("#8ff0c5", "#2fb08a"), "blue": ("#9fd0ff", "#2a78c8"), "peach": ("#ffd09a", "#ff7a59"),
+    "navy": ("#8fb4e6", "#1d4f8f"), "sky": ("#a8e4fb", "#1593c9"), "glass": ("#e8e8f2", "#8b8ba6"),
+    "claude": ("#f6b9a0", "#d0623d"), "openai": ("#77777f", "#141417"), "meta": ("#7fb8ff", "#0866ff"),
+    "qubit": ("#a8d8ff", "#3b8ddb"),
+}
+
+
+def caps_page(blobs, dark):
+    tl, tr, bl, br, base = blobs
+    drop = "rgba(0,0,0,.55)" if dark else "rgba(40,40,100,.28)"
+    items = []
+    for colour, what in CAPS:
+        c1, c2 = CAP_COLOURS[colour]
+        inner = symbol(what) if what.startswith("i-") else (mark() if what == "qubit" else logo(what))
+        items.append(f'<li class="cap" style="--c1:{c1};--c2:{c2}">{inner}</li>')
+    return f'''<!doctype html><html><head><meta charset="utf-8"><style>
+html, body {{ margin: 0; width: {W}px; height: {H}px; overflow: hidden; }}
+.field {{ position: absolute; inset: 0;
+  background:
+    radial-gradient(60% 55% at 8% 6%, {tl}, transparent 70%),
+    radial-gradient(55% 55% at 96% 4%, {tr}, transparent 70%),
+    radial-gradient(65% 60% at 12% 100%, {bl}, transparent 72%),
+    radial-gradient(60% 65% at 100% 96%, {br}, transparent 70%),
+    {base}; }}
+.field::after {{ content: ""; position: absolute; inset: 0; background-image: {NOISE};
+  mix-blend-mode: overlay; opacity: .5; }}
+.stage {{ position: absolute; inset: 0; perspective: 1400px; overflow: hidden; }}
+ul {{ position: absolute; top: 40px; left: 70px; margin: 0; padding: 0; list-style: none;
+  display: grid; grid-template-columns: repeat(4, 124px); gap: 36px 34px;
+  transform: rotateX(40deg) rotateZ(-24deg); transform-style: preserve-3d; }}
+.cap {{ display: grid; place-items: center; width: 124px; height: 100px; border-radius: 27px;
+  background:
+    radial-gradient(90% 70% at 30% 20%, rgba(255,255,255,.55), transparent 60%),
+    linear-gradient(150deg, var(--c1), var(--c2));
+  box-shadow:
+    inset 0 2px 1px rgba(255,255,255,.65),
+    inset 0 -6px 12px rgba(0,0,0,.25),
+    inset 0 0 0 1px rgba(255,255,255,.25),
+    0 14px 0 -4px color-mix(in srgb, var(--c2) 55%, #000),
+    0 30px 40px {drop}; }}
+.cap svg {{ width: 42px; height: 42px;
+  filter: drop-shadow(0 0 6px rgba(255,255,255,.9)) drop-shadow(0 0 14px rgba(255,255,255,.5)); }}
+.line {{ fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }}
+.logo {{ width: 46px; height: 46px; }}
+.logo path {{ fill: #fff; }}
+.mark {{ width: 52px; height: 52px; }}
+.mark path[fill="#a8d0f6"] {{ fill: rgba(255,255,255,.6); }}
+</style></head><body><div class="field"></div>
+<div class="stage"><ul>{"".join(items)}</ul></div>
+</body></html>'''
+
+
 def page(shot, blobs, dark):
+    if shot == "agents":
+        return caps_page(blobs, dark)
     tl, tr, bl, br, base = blobs
     top, width = PLACE[shot]
     ring = "rgba(255,255,255,.14)" if dark else "rgba(20,30,60,.10)"
@@ -82,8 +173,11 @@ def capture(html, out):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    only = set(sys.argv[1:])
     with tempfile.TemporaryDirectory() as tmp:
         for i, (shot, light, dark) in enumerate(STEPS, start=1):
+            if only and shot not in only:
+                continue
             for mode, blobs in (("light", light), ("dark", dark)):
                 png = Path(tmp) / f"{i}-{mode}.png"
                 capture(page(shot, blobs, mode == "dark"), png)
