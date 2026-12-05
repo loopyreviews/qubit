@@ -1,8 +1,13 @@
+pub mod api_resources;
 pub mod argo;
 pub mod ka;
+pub mod checks;
 pub mod inspector;
+pub mod kb;
 pub mod overview;
 pub mod palette;
+pub mod permissions;
 pub mod sidebar;
 pub mod table;
 pub mod topbar;
+pub mod xray;

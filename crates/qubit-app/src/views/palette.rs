@@ -258,6 +258,7 @@ impl PaletteItem {
             PaletteItem::ShowTour => 10u8.hash(&mut h),
             PaletteItem::OpenAgents => 11u8.hash(&mut h),
             PaletteItem::Ssh(item) => item.stable_key(&mut h),
+            PaletteItem::Kb(item) => item.stable_key(&mut h),
         }
         h.finish()
     }
@@ -345,6 +346,7 @@ impl PaletteItem {
                 "ACTION",
             ),
             PaletteItem::Ssh(item) => item.display(),
+            PaletteItem::Kb(item) => item.display(),
         }
     }
 }

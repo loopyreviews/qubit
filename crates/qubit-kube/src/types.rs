@@ -48,6 +48,8 @@ impl ResourceGroup {
                 ResourceKind::Nodes,
                 ResourceKind::Namespaces,
                 ResourceKind::Events,
+                ResourceKind::Xray,
+                ResourceKind::Checks,
             ],
             Self::Workloads => &[
                 ResourceKind::Pods,
@@ -81,8 +83,13 @@ impl ResourceGroup {
                 ResourceKind::ClusterRoles,
                 ResourceKind::RoleBindings,
                 ResourceKind::ClusterRoleBindings,
+                ResourceKind::Permissions,
             ],
-            Self::Extensions => &[ResourceKind::HelmReleases, ResourceKind::Crds],
+            Self::Extensions => &[
+                ResourceKind::HelmReleases,
+                ResourceKind::Crds,
+                ResourceKind::ApiResources,
+            ],
             Self::GitOps => &[ResourceKind::ArgoApps],
         }
     }
@@ -121,6 +128,16 @@ pub enum ResourceKind {
     ArgoApps,
     /// Qubit's own list of active port forwards (not an API kind).
     PortForwards,
+    /// Every kind the API server serves, grouped by API group (discovery).
+    ApiResources,
+    /// Instances of one discovered kind (the generic table; which kind lives in the app state).
+    Dynamic,
+    /// Tree of related resources.
+    Xray,
+    /// Cluster sanitizer report (k9s Popeye).
+    Checks,
+    /// Effective RBAC rules for a subject, and who is bound to a role.
+    Permissions,
 }
 
 impl ResourceKind {
@@ -186,6 +203,11 @@ impl ResourceKind {
             Self::Crds => "Custom Resources",
             Self::ArgoApps => "Argo CD",
             Self::PortForwards => "Port Forwards",
+            Self::ApiResources => "API Resources",
+            Self::Dynamic => "Resources",
+            Self::Xray => "Xray",
+            Self::Checks => "Checks",
+            Self::Permissions => "Permissions",
         }
     }
 
@@ -221,6 +243,11 @@ impl ResourceKind {
             Self::Crds => "crd",
             Self::ArgoApps => "applications.argoproj.io",
             Self::PortForwards => "portforwards",
+            Self::ApiResources => "api-resources",
+            Self::Dynamic => "dynamic",
+            Self::Xray => "xray",
+            Self::Checks => "checks",
+            Self::Permissions => "rbac",
         }
     }
 
@@ -254,6 +281,11 @@ impl ResourceKind {
             Self::Crds => "grid-dots",
             Self::ArgoApps => "logo:argocd",
             Self::PortForwards => "arrows-exchange",
+            Self::ApiResources => "layout-grid",
+            Self::Dynamic => "table",
+            Self::Xray => "hierarchy-2",
+            Self::Checks => "shield-check",
+            Self::Permissions => "key",
         }
     }
 
@@ -269,6 +301,18 @@ impl ResourceKind {
                 | Self::ClusterRoleBindings
                 | Self::Crds
                 | Self::PortForwards
+                | Self::ApiResources
+                | Self::Xray
+                | Self::Checks
+                | Self::Permissions
+        )
+    }
+
+    /// Views drawn by their own page rather than the resource table (no row count in the sidebar).
+    pub fn is_tool_view(self) -> bool {
+        matches!(
+            self,
+            Self::ApiResources | Self::Xray | Self::Checks | Self::Permissions
         )
     }
 
@@ -447,7 +491,13 @@ impl ResourceKind {
                 ("Destination", 170.0),
                 ("Age", 64.0),
             ],
-            Self::Overview | Self::PortForwards => &[],
+            Self::Overview
+            | Self::PortForwards
+            | Self::ApiResources
+            | Self::Dynamic
+            | Self::Xray
+            | Self::Checks
+            | Self::Permissions => &[],
         }
     }
 }
@@ -546,38 +596,9 @@ impl ResourceRow {
                     == Some(ns))
     }
 
+    /// Namespace scope plus the k9s-style filter (`text`, `-f fuzzy`, `-l selector`, `!inverse`).
     pub fn matches_filter(&self, query: &str, namespace: Option<&str>) -> bool {
-        if let Some(ns) = namespace {
-            if self.kind.is_namespaced() && !self.in_namespace(ns) {
-                return false;
-            }
-        }
-        if query.is_empty() {
-            return true;
-        }
-        let q = query.to_ascii_lowercase();
-        if self.name.to_ascii_lowercase().contains(&q)
-            || self.status.to_ascii_lowercase().contains(&q)
-            || self.subtitle.to_ascii_lowercase().contains(&q)
-            || self
-                .namespace
-                .as_deref()
-                .map(|n| n.to_ascii_lowercase().contains(&q))
-                .unwrap_or(false)
-            || self
-                .owner
-                .as_deref()
-                .map(|o| o.to_ascii_lowercase().contains(&q))
-                .unwrap_or(false)
-        {
-            return true;
-        }
-        if self.cells.iter().any(|c| c.to_ascii_lowercase().contains(&q)) {
-            return true;
-        }
-        self.labels
-            .iter()
-            .any(|(k, v)| k.to_ascii_lowercase().contains(&q) || v.to_ascii_lowercase().contains(&q))
+        crate::filter::TableFilter::parse(query).matches(self, namespace)
     }
 
     pub fn to_yaml(&self, strip_managed_fields: bool) -> String {

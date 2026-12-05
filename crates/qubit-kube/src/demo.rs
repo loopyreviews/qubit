@@ -280,13 +280,15 @@ pub fn demo_snapshot() -> ClusterSnapshot {
     resources.insert(ResourceKind::ArgoApps, crate::argo::demo_rows());
     resources.insert(ResourceKind::Events, events);
 
-    ClusterSnapshot {
+    let mut snap = ClusterSnapshot {
         overview,
         namespaces: ns_names.into_iter().map(String::from).collect(),
         resources,
         fetched_at: Some(Utc::now()),
         warnings: vec![],
-    }
+    };
+    crate::kb_demo::enrich(&mut snap);
+    snap
 }
 
 pub fn demo_logs_for_pod(pod: &str) -> Vec<String> {

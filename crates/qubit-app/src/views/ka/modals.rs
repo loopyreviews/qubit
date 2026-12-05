@@ -308,6 +308,11 @@ impl Workspace {
     }
 
     fn ka_run_delete(&mut self, targets: Vec<(ResourceKind, Option<String>, String)>, opts: DeleteOptions, cx: &mut Context<Self>) {
+        // Rows of a discovered kind go through discovery's dynamic API (default cascade, no force).
+        if targets.iter().any(|(k, _, _)| *k == ResourceKind::Dynamic) {
+            let generic = targets.into_iter().map(|(_, ns, name)| (ns, name)).collect();
+            return self.kb_bulk_delete_dynamic(generic, cx);
+        }
         let total = targets.len();
         let all_pods = targets.iter().all(|(k, _, _)| *k == ResourceKind::Pods);
         let single = (total == 1).then(|| targets[0].2.clone());

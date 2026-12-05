@@ -174,6 +174,7 @@ pub enum InspectorTab {
     CrdInstances,
     Events,
     Release,
+    Describe,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -412,6 +413,7 @@ pub enum PaletteItem {
     ShowTour,
     OpenAgents,
     Ssh(SshPaletteItem),
+    Kb(crate::views::kb::KbPaletteItem),
 }
 
 pub struct Workspace {
@@ -521,6 +523,8 @@ pub struct Workspace {
     pub updater: crate::updater::Updater,
     pub(crate) _update_loop: Option<Task<()>>,
     pub(crate) _update_on_quit: Option<Subscription>,
+    /// API discovery, generic tables, Xray, Checks and Permissions (views/kb.rs).
+    pub kb: crate::views::kb::KbState,
     _snapshot_task: Option<Task<()>>,
     _subs: Vec<Subscription>,
     /// Logs, Helm, plugins and hotkeys (see `crate::kc`).
@@ -756,6 +760,7 @@ impl Workspace {
             updater: crate::updater::Updater::new(std::env::var_os("QUBIT_SNAPSHOT").is_some()),
             _update_loop: None,
             _update_on_quit: None,
+            kb: crate::views::kb::KbState::new(window, cx),
             _snapshot_task: None,
             _subs: subs,
             kc: crate::kc::KcState::new(),
@@ -778,6 +783,7 @@ impl Workspace {
                         Some("exec") => InspectorTab::Exec,
                         Some("events") => InspectorTab::Events,
                         Some("release") => InspectorTab::Release,
+                        Some("describe") => InspectorTab::Describe,
                         _ => InspectorTab::Overview,
                     };
                     ws.select_resource_by_uid(&uid, window, cx);
@@ -789,6 +795,7 @@ impl Workspace {
             ws.palette_open = true;
         }
         ws.ka_start_script(window, cx);
+        ws.kb_apply_env(cx);
 
         // Optional scripted snapshot mode for automated GUI test runs on SSH MacBook!
         if let Ok(path) = std::env::var("QUBIT_SNAPSHOT") {
@@ -800,6 +807,7 @@ impl Workspace {
                 Some("exec") => InspectorTab::Exec,
                 Some("events") => InspectorTab::Events,
                 Some("release") => InspectorTab::Release,
+                Some("describe") => InspectorTab::Describe,
                 _ => InspectorTab::Overview,
             };
             let open_pal = std::env::var("QUBIT_PALETTE").ok().as_deref() == Some("1");
@@ -884,6 +892,7 @@ impl Workspace {
     /// Start initial cluster load & background live watch after the entity is registered in GPUI.
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.start_updater(cx);
+        self.kb_start(cx);
         if !self.is_demo_active() {
             self.refresh_cluster(cx);
         }
@@ -944,6 +953,7 @@ impl Workspace {
             self.table_page = 0;
             self.table_scroll.scroll_to_item(0, ScrollStrategy::Top);
             self.popover = ActivePopover::None;
+            self.kb_on_select(kind, cx);
             cx.notify();
         }
     }
@@ -968,6 +978,7 @@ impl Workspace {
         let Some(ctx_info) = self.contexts.get(self.active_context_idx).cloned() else {
             return;
         };
+        self.kb_on_refresh(cx);
         if ctx_info.is_demo {
             self.snapshot = demo_snapshot();
             self.snapshot_gen = self.snapshot_gen.wrapping_add(1);
@@ -1221,7 +1232,15 @@ impl Workspace {
     /// Zero `ResourceRow` clones on cache hit; sorts only `usize` indices on cache miss;
     /// materializes at most `table_page_size` rows per page so 13,000+ Events stay 120Hz.
     pub fn ensure_table_cache(&mut self) {
+        self.kb_restore_rows();
         if matches!(self.active_kind, ResourceKind::Overview | ResourceKind::ArgoApps | ResourceKind::PortForwards) {
+            return;
+        }
+        if self.active_kind.is_tool_view() {
+            // No table here; drop the last one so keyboard nav doesn't index into it.
+            if self.table_cache.key.is_some() {
+                self.table_cache = TableViewCache::default();
+            }
             return;
         }
         let next_key = TableCacheKey {
@@ -1252,13 +1271,13 @@ impl Workspace {
 
             let all_rows = self.snapshot.rows(self.active_kind);
             let ns = self.selected_namespace.as_deref();
-            let q = self.filter_query.trim();
+            let tf = qubit_kube::filter::TableFilter::parse(&self.filter_query);
 
             // 1. Filter by index (ZERO ResourceRow clones!)
             let mut indices: Vec<usize> = all_rows
                 .iter()
                 .enumerate()
-                .filter(|(_, r)| r.matches_filter(q, ns))
+                .filter(|(_, r)| tf.matches(r, ns))
                 .map(|(i, _)| i)
                 .collect();
 
@@ -1285,13 +1304,7 @@ impl Workspace {
                     SortColumn::Cell(ci, _) => {
                         let va = a.cells.get(ci).map(|s| s.as_str()).unwrap_or("");
                         let vb = b.cells.get(ci).map(|s| s.as_str()).unwrap_or("");
-                        let na = va.split('/').next().and_then(|s| s.trim().parse::<i64>().ok());
-                        let nb = vb.split('/').next().and_then(|s| s.trim().parse::<i64>().ok());
-                        match (na, nb) {
-                            (Some(x), Some(y)) => x.cmp(&y),
-                            _ => va.to_ascii_lowercase().cmp(&vb.to_ascii_lowercase()),
-                        }
-                        .then_with(|| a.name.cmp(&b.name))
+                        qubit_kube::filter::compare_cells(va, vb).then_with(|| a.name.cmp(&b.name))
                     }
                 };
                 if sort_asc { ord } else { ord.reverse() }
@@ -1455,12 +1468,12 @@ impl Workspace {
 
     pub fn filtered_rows(&self) -> Vec<ResourceRow> {
         let ns = self.selected_namespace.as_deref();
-        let q = self.filter_query.trim();
+        let tf = qubit_kube::filter::TableFilter::parse(&self.filter_query);
         let mut rows: Vec<ResourceRow> = self
             .snapshot
             .rows(self.active_kind)
             .iter()
-            .filter(|r| r.matches_filter(q, ns))
+            .filter(|r| tf.matches(r, ns))
             .cloned()
             .collect();
 
@@ -1482,13 +1495,7 @@ impl Workspace {
                 SortColumn::Cell(ci, _) => {
                     let va = a.cells.get(ci).map(|s| s.as_str()).unwrap_or("");
                     let vb = b.cells.get(ci).map(|s| s.as_str()).unwrap_or("");
-                    let na = va.split('/').next().and_then(|s| s.trim().parse::<i64>().ok());
-                    let nb = vb.split('/').next().and_then(|s| s.trim().parse::<i64>().ok());
-                    match (na, nb) {
-                        (Some(x), Some(y)) => x.cmp(&y),
-                        _ => va.to_ascii_lowercase().cmp(&vb.to_ascii_lowercase()),
-                    }
-                    .then_with(|| a.name.cmp(&b.name))
+                    qubit_kube::filter::compare_cells(va, vb).then_with(|| a.name.cmp(&b.name))
                 }
             };
             if self.sort_asc { ord } else { ord.reverse() }
@@ -1499,7 +1506,7 @@ impl Workspace {
     pub fn selected_resource(&self) -> Option<&ResourceRow> {
         let uid = self.selected_uid.as_deref()?;
         self.snapshot
-            .rows(self.active_kind)
+            .rows(self.inspect_kind())
             .iter()
             .find(|r| r.uid == uid)
     }
@@ -1850,6 +1857,7 @@ impl Workspace {
                 | ResourceKind::Jobs
                 | ResourceKind::CronJobs
                 | ResourceKind::Pvcs
+                | ResourceKind::Dynamic
         )
     }
 
@@ -1926,6 +1934,9 @@ impl Workspace {
             all.push(PaletteItem::ToggleSidebar);
             return Self::filter_palette(all, &q);
         }
+        if let Some(items) = self.kb_command_matches(&q) {
+            return items;
+        }
         all.push(PaletteItem::SwitchMode(true));
 
         // Core views
@@ -1991,7 +2002,7 @@ impl Workspace {
             all.extend(self.ssh.read(cx).palette_items().into_iter().map(PaletteItem::Ssh));
         }
 
-        Self::filter_palette(all, &q)
+        self.kb_extend_palette(Self::filter_palette(all, &q), &q)
     }
 
     fn filter_palette(all: Vec<PaletteItem>, q: &str) -> Vec<PaletteItem> {
@@ -2103,6 +2114,7 @@ impl Workspace {
                 cx.notify();
                 return;
             }
+            PaletteItem::Kb(item) => self.kb_execute(item, cx),
         }
         window.focus(&self.focus_handle);
         cx.notify();
@@ -2446,6 +2458,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_nav_up))
             .on_action(cx.listener(Self::on_nav_down))
             .on_action(cx.listener(Self::on_nav_confirm))
+            .on_key_down(cx.listener(Self::kb_on_key_down))
             .on_action(cx.listener(|this, _: &JumpOverview, _, cx| {
                 this.select_kind(ResourceKind::Overview, cx);
             }))
@@ -2586,6 +2599,8 @@ impl Render for Workspace {
                                 self.render_argo(window, cx).into_any_element()
                             } else if self.active_kind == ResourceKind::PortForwards {
                                 self.render_port_forwards(window, cx)
+                            } else if self.active_kind.is_tool_view() {
+                                self.render_kb_view(window, cx)
                             } else {
                                 self.render_resource_table(window, cx).into_any_element()
                             }),

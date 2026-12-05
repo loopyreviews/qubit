@@ -149,7 +149,7 @@ impl Workspace {
 
         let kind = self.active_kind;
         let active_group_by = self.group_by;
-        let all_columns = kind.columns();
+        let all_columns = self.table_columns();
         let inspector_open = self.selected_uid.is_some();
         let hidden_for_kind = self.hidden_columns.get(&kind);
         let hidden_count = hidden_for_kind.map(|s| s.len()).unwrap_or(0);
@@ -242,7 +242,7 @@ impl Workspace {
                                     .text_size(px(21.0))
                                     .line_height(px(26.0))
                                     .text_color(t.ink)
-                                    .child(kind.label()),
+                                    .child(self.table_title()),
                             )
                             .child(
                                 div()
@@ -259,6 +259,7 @@ impl Workspace {
                                         )
                                     }),
                             )
+                            .children(self.kb_table_header_extra(cx))
                             .when_some(self.selected_namespace.clone(), |d, ns| {
                                 d.child(
                                     div()
@@ -302,6 +303,7 @@ impl Workspace {
                                     .bg(t.card)
                                     .child(qubit_icon("search", 13.0, t.muted))
                                     .child(div().flex_1().min_w_0().child(self.filter_input.clone()))
+                                    .children(self.kb_filter_badge(cx))
                                     .when(!self.filter_query.is_empty(), |d| {
                                         d.child(
                                             div()
@@ -607,10 +609,10 @@ impl Workspace {
                                     .text_size(px(14.0))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(t.ink)
-                                    .child(if self.loading {
-                                        format!("Loading {}…", kind.label())
+                                    .child(if self.loading || self.kb_table_loading() {
+                                        format!("Loading {}…", self.table_title())
                                     } else {
-                                        format!("No {} match this view", kind.label())
+                                        format!("No {} match this view", self.table_title())
                                     }),
                             )
                             .child(
@@ -1913,11 +1915,11 @@ impl Workspace {
         let kubectl_cmd = match &row_ns {
             Some(ns) => format!(
                 "kubectl get {} {} -n {} -o yaml",
-                kind.kubectl_name(),
+                self.kubectl_resource_name(kind),
                 row_name,
                 ns
             ),
-            None => format!("kubectl get {} {} -o yaml", kind.kubectl_name(), row_name),
+            None => format!("kubectl get {} {} -o yaml", self.kubectl_resource_name(kind), row_name),
         };
         let bulk_del_targets: Vec<(ResourceKind, Option<String>, String)> = selected_rows
             .iter()
@@ -2158,6 +2160,7 @@ impl Workspace {
                             })
                             // Port forward, edit, set image, CronJob/node actions (views/ka)
                             .children(ka_rows)
+                            .children(self.kb_row_actions(&row, cx))
                             .child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
                             .child(
                                 menu_row("ctx-copy-name", "copy", "Copy Name".into(), false)
