@@ -48,6 +48,8 @@ impl ResourceGroup {
                 ResourceKind::Nodes,
                 ResourceKind::Namespaces,
                 ResourceKind::Events,
+                ResourceKind::Xray,
+                ResourceKind::Checks,
             ],
             Self::Workloads => &[
                 ResourceKind::Pods,
@@ -80,8 +82,13 @@ impl ResourceGroup {
                 ResourceKind::ClusterRoles,
                 ResourceKind::RoleBindings,
                 ResourceKind::ClusterRoleBindings,
+                ResourceKind::Permissions,
             ],
-            Self::Extensions => &[ResourceKind::HelmReleases, ResourceKind::Crds],
+            Self::Extensions => &[
+                ResourceKind::HelmReleases,
+                ResourceKind::Crds,
+                ResourceKind::ApiResources,
+            ],
             Self::GitOps => &[ResourceKind::ArgoApps],
         }
     }
@@ -118,6 +125,16 @@ pub enum ResourceKind {
     HelmReleases,
     Crds,
     ArgoApps,
+    /// Every kind the API server serves, grouped by API group (discovery).
+    ApiResources,
+    /// Instances of one discovered kind (the generic table; which kind lives in the app state).
+    Dynamic,
+    /// Tree of related resources.
+    Xray,
+    /// Cluster sanitizer report (k9s Popeye).
+    Checks,
+    /// Effective RBAC rules for a subject, and who is bound to a role.
+    Permissions,
 }
 
 impl ResourceKind {
@@ -182,6 +199,11 @@ impl ResourceKind {
             Self::HelmReleases => "Helm Releases",
             Self::Crds => "Custom Resources",
             Self::ArgoApps => "Argo CD",
+            Self::ApiResources => "API Resources",
+            Self::Dynamic => "Resources",
+            Self::Xray => "Xray",
+            Self::Checks => "Checks",
+            Self::Permissions => "Permissions",
         }
     }
 
@@ -216,6 +238,11 @@ impl ResourceKind {
             Self::HelmReleases => "secrets",
             Self::Crds => "crd",
             Self::ArgoApps => "applications.argoproj.io",
+            Self::ApiResources => "api-resources",
+            Self::Dynamic => "dynamic",
+            Self::Xray => "xray",
+            Self::Checks => "checks",
+            Self::Permissions => "rbac",
         }
     }
 
@@ -248,6 +275,11 @@ impl ResourceKind {
             Self::HelmReleases => "helm",
             Self::Crds => "grid-dots",
             Self::ArgoApps => "logo:argocd",
+            Self::ApiResources => "layout-grid",
+            Self::Dynamic => "table",
+            Self::Xray => "hierarchy-2",
+            Self::Checks => "shield-check",
+            Self::Permissions => "key",
         }
     }
 
@@ -262,6 +294,18 @@ impl ResourceKind {
                 | Self::ClusterRoles
                 | Self::ClusterRoleBindings
                 | Self::Crds
+                | Self::ApiResources
+                | Self::Xray
+                | Self::Checks
+                | Self::Permissions
+        )
+    }
+
+    /// Views drawn by their own page rather than the resource table (no row count in the sidebar).
+    pub fn is_tool_view(self) -> bool {
+        matches!(
+            self,
+            Self::ApiResources | Self::Xray | Self::Checks | Self::Permissions
         )
     }
 
@@ -440,7 +484,12 @@ impl ResourceKind {
                 ("Destination", 170.0),
                 ("Age", 64.0),
             ],
-            Self::Overview => &[],
+            Self::Overview
+            | Self::ApiResources
+            | Self::Dynamic
+            | Self::Xray
+            | Self::Checks
+            | Self::Permissions => &[],
         }
     }
 }
