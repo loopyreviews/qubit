@@ -1,0 +1,264 @@
+/* The bento frame: a 46px top bar on the page colour, then the sidebar and content panes with
+   6px gutters (views/topbar.rs, workspace.rs, ssh/sidebar.rs). */
+
+.app {
+  min-height: 100dvh;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 46px;
+  padding: 0 12px 0 14px;
+  background: var(--page);
+}
+.topbar-left,
+.topbar-right {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.topbar-left {
+  gap: 10px;
+}
+.topbar-right {
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  border-radius: 8px;
+}
+
+.lockup {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.lockup-mark {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.lockup-face,
+.lockup-sliver {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.lockup-face {
+  color: var(--brand-mark);
+}
+.lockup-sliver {
+  color: var(--brand-sliver);
+}
+.lockup-mark svg,
+.lockup-word svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.lockup-word {
+  display: inline-block;
+  flex-shrink: 0;
+  color: var(--brand-ink);
+}
+
+/* The organization switcher pill (ssh/topbar.rs render_vault_pill). */
+.org-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--pill);
+  transition: background-color 0.15s ease;
+}
+.org-pill:hover,
+.org-pill.is-open {
+  background: var(--pill-hover);
+}
+.org-pill-icon,
+.org-pill-chev {
+  color: var(--muted);
+}
+.org-pill-chev {
+  transition: transform 0.18s var(--ease);
+}
+.org-pill.is-open .org-pill-chev {
+  transform: rotate(180deg);
+}
+.org-pill-name {
+  max-width: 220px;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.avatar-btn {
+  display: inline-flex;
+  margin-left: 4px;
+  border-radius: 50%;
+}
+
+.bento {
+  display: flex;
+  gap: var(--gap);
+  padding: 0 var(--gap) var(--gap);
+}
+
+.pane {
+  border-radius: var(--pane-radius);
+  background: var(--pane);
+}
+
+.sidebar {
+  position: sticky;
+  top: 46px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+  width: 236px;
+  height: calc(100dvh - 46px - var(--gap));
+  padding: 10px 8px;
+  overflow-y: auto;
+}
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.nav-group-title {
+  padding: 5px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+/* The tree guide on the left and the active pill gliding between rows. */
+.nav-rows {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5px;
+  margin-left: 9px;
+  padding-left: 3px;
+  border-left: 1px solid var(--rule);
+}
+.nav-pill {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 3px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--card);
+  transition: transform 0.26s var(--ease);
+}
+.nav-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12.5px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.nav-row:not(.is-active):hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.nav-row.is-active {
+  color: var(--ink);
+  font-weight: 500;
+}
+.nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-count {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  min-height: calc(100dvh - 46px - var(--gap));
+  padding: 14px;
+}
+.content.is-entering > * {
+  animation: settle 0.22s var(--ease);
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.mobile-only {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .sidebar {
+    display: none;
+  }
+  .mobile-only {
+    display: inline-flex;
+  }
+  .content {
+    padding: 12px;
+  }
+  .topbar {
+    padding: 0 8px 0 8px;
+  }
+}
+
+@media (max-width: 520px) {
+  .brand .lockup-word {
+    display: none;
+  }
+  .org-pill-name {
+    max-width: 150px;
+  }
+}
+
+/* Signed-out pages: centred on the page colour. */
+.standalone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 100dvh;
+  padding: 24px 16px;
+}
+.standalone-brand {
+  margin-bottom: 8px;
+}

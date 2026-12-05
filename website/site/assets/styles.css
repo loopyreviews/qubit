@@ -816,7 +816,7 @@ main {
   :root { --radius: 14px; }
   .top { padding: 0 6px 0 18px; height: 54px; }
   .nav .btn-grey { display: none; }
-  .nav a:not(.btn) { display: none; }
+  .nav a:not(.btn):not(.signin) { display: none; }
   .hero { grid-template-columns: 1fr; height: auto; }
   .hero-copy { padding: 120px 20px 36px; }
   .hero-stage { height: 380px; }

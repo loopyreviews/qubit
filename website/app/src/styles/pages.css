@@ -1,0 +1,440 @@
+/* ---------------------------------------------------------------- Sign in */
+
+.signin {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 56px 16px 32px;
+  background: var(--page);
+}
+.signin-corner {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+}
+.signin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 400px;
+  max-width: 100%;
+  padding: 30px 28px 26px;
+  border-radius: var(--pane-radius);
+  background: var(--pane);
+}
+.signin-brand {
+  display: flex;
+  justify-content: center;
+}
+.signin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.signin-title {
+  margin-bottom: 2px;
+  font-size: 21px;
+  line-height: 26px;
+  font-weight: 500;
+  text-align: center;
+}
+.signin-form .btn {
+  margin-top: 4px;
+}
+.signin-note {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.signin-buttons {
+  display: flex;
+  gap: 8px;
+}
+.signin-buttons .btn {
+  flex: 1;
+}
+.signin-download {
+  padding-top: 20px;
+  border-top: 1px solid var(--rule);
+}
+.field-code input {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  letter-spacing: 0.3em;
+}
+
+/* Inputs at 16px on phones so iOS doesn't zoom into them. */
+@media (max-width: 760px) {
+  .field-box input,
+  .search input {
+    font-size: 16px;
+  }
+}
+
+/* ---------------------------------------------------------------- Members */
+
+.row-member {
+  min-height: 52px;
+}
+.row-menu-slot {
+  display: flex;
+  justify-content: flex-end;
+  width: 30px;
+  flex-shrink: 0;
+}
+.invite-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--pill);
+  color: var(--ink-soft);
+}
+
+@media (max-width: 760px) {
+  .wide-only {
+    display: none;
+  }
+  .page-actions {
+    flex: 1 1 100%;
+  }
+  .page-actions .search {
+    flex: 1;
+    width: auto;
+  }
+  /* An invitation's actions drop under its email on a phone. */
+  .row-invite {
+    flex-wrap: wrap;
+  }
+  .row-invite .row-main {
+    flex-basis: calc(100% - 40px);
+  }
+  .row-invite .row-meta {
+    margin-left: 40px;
+    margin-right: auto;
+  }
+}
+
+/* ---------------------------------------------------------------- Billing */
+
+.plan-summary {
+  max-width: 860px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 18px 18px 20px;
+}
+.plan-summary-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.plan-summary-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.plan-summary-title h2 {
+  font-size: 21px;
+  line-height: 26px;
+  font-weight: 500;
+}
+.plan-summary-line {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.plan-summary-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+.plan-summary-action {
+  flex-shrink: 0;
+}
+.meter {
+  display: block;
+  width: min(260px, 100%);
+  height: 5px;
+  margin: 2px 0;
+  border-radius: 999px;
+  background: var(--pill-hover);
+  overflow: hidden;
+}
+.meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--green);
+}
+.meter-fill.is-high {
+  background: var(--orange);
+}
+.meter-fill.is-full {
+  background: var(--red);
+}
+.confirming {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: var(--pill);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* The website's pricing cards (site/assets/styles.css .plan), at dashboard scale. */
+.plan-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 860px;
+  margin-top: 10px;
+}
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 22px 22px 24px;
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 1px var(--rule-strong);
+}
+.plan-card.is-current {
+  background: var(--card);
+  box-shadow: inset 0 0 0 1.5px var(--green);
+}
+.plan-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.plan-card h3 {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.plan-card-for {
+  color: var(--muted);
+  font-size: 13px;
+}
+.plan-card-price {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 6px;
+}
+.plan-card-price b {
+  font-size: 38px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+.plan-card-price span {
+  max-width: 5em;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.plan-card-note {
+  margin-bottom: 14px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.plan-card-plus {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.checks {
+  display: grid;
+  gap: 10px;
+}
+.checks li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+.check-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--pill);
+}
+.plan-card .bone {
+  margin: 4px 0;
+}
+
+@media (max-width: 760px) {
+  .plan-summary {
+    flex-wrap: wrap;
+  }
+  .plan-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------------------------------------------------------------- Audit log */
+
+/* Columns line up row to row: action, who, what, where from, when. */
+.row-audit {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 200px) minmax(0, 1fr) 120px 84px;
+  min-height: 40px;
+  gap: 12px;
+}
+.row-audit .mono-pill {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.audit-actor,
+.audit-target {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.audit-target {
+  color: var(--ink-soft);
+}
+.audit-ip {
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-audit .tip-anchor {
+  justify-content: flex-end;
+}
+.audit-time {
+  color: var(--muted);
+  font-size: 11.5px;
+  text-align: right;
+  white-space: nowrap;
+  border-radius: 4px;
+}
+
+@media (max-width: 1100px) {
+  .row-audit {
+    grid-template-columns: 150px minmax(0, 160px) minmax(0, 1fr) 84px;
+  }
+  .audit-ip {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .row-audit {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding: 8px 10px;
+  }
+  .row-audit .mono-pill {
+    grid-column: 1;
+  }
+  .row-audit .tip-anchor {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .audit-actor {
+    grid-column: 1 / -1;
+  }
+  .audit-target {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------------------------------------------------------------- Profile */
+
+.profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 6px 0 16px;
+  padding: 0 4px;
+}
+.profile-who {
+  min-width: 0;
+}
+.profile-who h2 {
+  font-size: 18px;
+  line-height: 23px;
+  font-weight: 500;
+}
+.profile-who p {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+}
+
+.settings {
+  max-width: 860px;
+}
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  padding: 12px 16px;
+}
+.setting + .setting {
+  border-top: 1px solid var(--rule);
+}
+.setting-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.setting-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+.setting-why {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.setting-value {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+
+@media (max-width: 520px) {
+  .setting {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .setting-value {
+    justify-content: flex-start;
+  }
+}

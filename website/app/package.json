@@ -1,0 +1,26 @@
+{
+  "name": "qubit-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node mock/dev.mjs",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "mock": "node mock/server.mjs",
+    "verify-kdf": "node scripts/verify-kdf.mjs",
+    "test:worker": "node scripts/test-worker.mjs"
+  },
+  "dependencies": {
+    "hash-wasm": "^4.13.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  }
+}

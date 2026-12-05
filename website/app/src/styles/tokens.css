@@ -1,0 +1,130 @@
+/* Tokens mirror crates/qubit-ui/src/theme.rs (QubitTheme::new) and the SSH widgets
+   (crates/qubit-app/src/ssh/widgets.rs) so the web dashboard and the Mac app read as one product. */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../fonts/inter.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: light;
+  --page: #ffffff;
+  --pane: #f2f2f0;
+  --paper: #f5f5f4;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --ink: #181d16;
+  --ink-soft: rgba(24, 29, 22, 0.62);
+  /* One step darker than theme.rs muted (#737b6f), as on the website: 4.9:1 on the pane. */
+  --muted: #646c60;
+  --rule: rgba(24, 29, 22, 0.11);
+  --rule-strong: rgba(24, 29, 22, 0.22);
+  --hover: rgba(24, 29, 22, 0.045);
+  --pill: rgba(24, 29, 22, 0.055);
+  --pill-hover: rgba(24, 29, 22, 0.095);
+  --obsidian: #0c0c0d;
+  --obsidian-ink: #f0f0f2;
+  --accent: #2a78c8;
+  --err: #d93848;
+  --warn: #e06832;
+  --amber: #c78816;
+  --ok: #1f9d60;
+  --brand-ink: #16305a;
+  --brand-mark: #4a9ae0;
+  --brand-sliver: #a8d0f6;
+  /* ssh/widgets.rs neutral(): solid grey for secondary buttons. */
+  --neutral: #5c6358;
+  /* Native download button: black in light, white in dark (website .btn-mac). */
+  --mac-bg: #141513;
+  --mac-ink: #ffffff;
+  --skeleton: rgba(24, 29, 22, 0.07);
+  --scroll-thumb: rgba(24, 29, 22, 0.22);
+
+  /* Solid fills shared by both themes (ssh/widgets.rs). White text on green is about 3.3:1,
+     the same deliberate choice as the app's buttons. */
+  --green: #16a34a;
+  --red: #e5484d;
+  /* Vibrant yellow takes black text: white on it is unreadable. */
+  --yellow: #f5c518;
+  --orange: #f76b15;
+  --blue: #3b6ff5;
+  --role-owner: #b3202a;
+  --role-admin: #f05462;
+  --role-member: #3b6ff5;
+  --role-read: #6e736b;
+  --you: #7a7f77;
+
+  --pane-radius: 14px;
+  --card-radius: 11px;
+  --gap: 6px;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0c0c0d;
+    --pane: #151517;
+    --paper: #0c0c0d;
+    --card: #1e1e21;
+    --popover: #1a1a1d;
+    --ink: #f0f0f2;
+    --ink-soft: rgba(240, 240, 242, 0.68);
+    --muted: #8e8e94;
+    --rule: rgba(240, 240, 242, 0.12);
+    --rule-strong: rgba(240, 240, 242, 0.22);
+    --hover: rgba(240, 240, 242, 0.06);
+    --pill: rgba(240, 240, 242, 0.075);
+    --pill-hover: rgba(240, 240, 242, 0.13);
+    --obsidian: #09090a;
+    --accent: #5aa8ee;
+    --err: #ff6369;
+    --warn: #ff8b5d;
+    --amber: #f5b841;
+    --ok: #3dd68c;
+    --brand-ink: #b5d6f7;
+    --brand-mark: #4a9ae0;
+    --brand-sliver: #2a6fb8;
+    --neutral: #3a3a40;
+    --mac-bg: #ececea;
+    --mac-ink: #111211;
+    --skeleton: rgba(240, 240, 242, 0.08);
+    --scroll-thumb: rgba(240, 240, 242, 0.22);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0c0c0d;
+  --pane: #151517;
+  --paper: #0c0c0d;
+  --card: #1e1e21;
+  --popover: #1a1a1d;
+  --ink: #f0f0f2;
+  --ink-soft: rgba(240, 240, 242, 0.68);
+  --muted: #8e8e94;
+  --rule: rgba(240, 240, 242, 0.12);
+  --rule-strong: rgba(240, 240, 242, 0.22);
+  --hover: rgba(240, 240, 242, 0.06);
+  --pill: rgba(240, 240, 242, 0.075);
+  --pill-hover: rgba(240, 240, 242, 0.13);
+  --obsidian: #09090a;
+  --accent: #5aa8ee;
+  --err: #ff6369;
+  --warn: #ff8b5d;
+  --amber: #f5b841;
+  --ok: #3dd68c;
+  --brand-ink: #b5d6f7;
+  --brand-mark: #4a9ae0;
+  --brand-sliver: #2a6fb8;
+  --neutral: #3a3a40;
+  --mac-bg: #ececea;
+  --mac-ink: #111211;
+  --skeleton: rgba(240, 240, 242, 0.08);
+  --scroll-thumb: rgba(240, 240, 242, 0.22);
+}

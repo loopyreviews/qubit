@@ -1,6 +1,9 @@
 // Copies site/ to dist/, renaming every file under assets/ to name.<hash>.ext and
 // rewriting references in HTML and CSS, so the Worker can cache assets/ forever.
+// Then builds the dashboard (app/, Vite) into dist/app.html + dist/app-assets/ (hashed by Vite).
+import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 
@@ -32,6 +35,15 @@ for (const name of order) {
   map.set(`/assets/${name}`, `/assets/${hashed}`);
 }
 
+// The dashboard: its HTML joins the site's pages below, so its /assets/ links get hashed too.
+const app = join(root, "app");
+if (!existsSync(join(app, "node_modules"))) {
+  execSync("npm ci", { cwd: app, stdio: "inherit" });
+}
+execSync("npm run build", { cwd: app, stdio: "inherit" });
+await cp(join(app, "dist", "app.html"), join(out, "app.html"));
+await cp(join(app, "dist", "app-assets"), join(out, "app-assets"), { recursive: true });
+
 for (const name of await readdir(out)) {
   if (extname(name) !== ".html") continue;
   const path = join(out, name);
@@ -42,4 +54,4 @@ function rewrite(text) {
   return text.replace(/\/assets\/[A-Za-z0-9._-]+/g, (ref) => map.get(ref) ?? ref);
 }
 
-console.log(`Built dist/ with ${map.size} hashed assets.`);
+console.log(`Built dist/ with ${map.size} hashed site assets and the dashboard (app.html, app-assets/).`);

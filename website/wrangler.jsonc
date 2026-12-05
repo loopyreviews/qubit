@@ -17,5 +17,7 @@
     { "pattern": "usequbit.app", "custom_domain": true },
     { "pattern": "www.usequbit.app", "custom_domain": true }
   ],
+  // The Qubit server the dashboard's /api/* calls are proxied to (src/api-proxy.js).
+  "vars": { "API_ORIGIN": "https://cloud.usequbit.app" },
   "observability": { "enabled": true }
 }
