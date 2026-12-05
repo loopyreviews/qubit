@@ -2,10 +2,13 @@
 //! a gradient tile with the app on it), ending on the choice to create an account, sign in,
 //! or carry on without one. Shown once per Mac; the palette can open it again.
 
+use crate::agents::{AgentInfo, install_all};
 use crate::workspace::Workspace;
 use gpui::{
     Context, FontWeight, KeyDownEvent, ObjectFit, SharedString, Window, div, img, prelude::*, relative,
 };
+use qubit_agent::cli_link::{InstallResult, LinkState};
+use qubit_agent::skills::{Outcome, State};
 use qubit_model::VaultState;
 use qubit_ui::{FONT_SANS, QubitTheme, Transition, alpha, qubit_lockup, spx as px, tween, tween_from};
 use std::path::PathBuf;
@@ -24,6 +27,8 @@ const CARDS: [Card; 6] = [
     Card { title: "Sync your vault.", line: "Encrypted end to end, on all your Macs." },
 ];
 const LAST: usize = CARDS.len() - 1;
+/// The card that sets up Claude Code, Codex and Muse.
+const AGENTS: usize = 4;
 /// Headline size, in points.
 const HEADLINE: f32 = 32.0;
 
@@ -108,6 +113,45 @@ impl Workspace {
         }
     }
 
+    /// The agents card's Install: the command line link (when it can be made) and the skill in
+    /// every agent found. Results land in the Agents page's setup state, so the card's checks follow.
+    fn tour_install_agents(&mut self, cx: &mut Context<Self>) {
+        if self.agents.busy.is_some() {
+            return;
+        }
+        if crate::agents::read_only(None) {
+            self.show_toast("Read-only mode is on: turn it off to install".into(), cx);
+            return;
+        }
+        let cli = self.agents.setup.as_ref().is_some_and(|s| s.cli == LinkState::NotInstalled);
+        self.agents.busy = Some("tour".into());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let report = install_all(cli).await;
+            let _ = this.update(cx, |ws, cx| {
+                ws.agents.busy = None;
+                let failed: Vec<String> = report
+                    .agents
+                    .iter()
+                    .filter_map(|(a, o)| match o {
+                        Outcome::Failed(e) => Some(format!("{}: {e}", a.name)),
+                        _ => None,
+                    })
+                    .chain(match &report.cli {
+                        Some(InstallResult::Refused(why)) => Some(format!("Command line tool: {why}")),
+                        _ => None,
+                    })
+                    .collect();
+                if let Some(first) = failed.first() {
+                    ws.show_toast(first.clone(), cx);
+                }
+                ws.agents_refresh_setup(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn tour_finish(&mut self, how: Finish, window: &mut Window, cx: &mut Context<Self>) {
         self.tour = None;
         remember_done();
@@ -170,8 +214,47 @@ impl Workspace {
                 .child(label)
         };
 
+        // The agents card: each agent found on this Mac, its logo with a check once it has the skill.
+        let found: Vec<AgentInfo> = self
+            .agents
+            .setup
+            .as_ref()
+            .map(|s| s.agents.iter().filter(|a| a.executable.is_some()).cloned().collect())
+            .unwrap_or_default();
+        let cli_missing = self.agents.setup.as_ref().is_some_and(|s| s.cli == LinkState::NotInstalled);
+        let needs_install = cli_missing || found.iter().any(|a| a.state != Some(State::Current) && a.state != Some(State::Kept));
+        let installing = self.agents.busy.as_deref() == Some("tour");
+        let offer_install = step == AGENTS && needs_install && !crate::agents::read_only(None);
+        let agent_row = (step == AGENTS && !found.is_empty()).then(|| {
+            div().mt(px(22.0)).flex().flex_wrap().gap(px(8.0)).children(found.iter().map(|a| {
+                let done = matches!(a.state, Some(State::Current | State::Kept));
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(7.0))
+                    .h(px(30.0))
+                    .pl(px(9.0))
+                    .pr(px(11.0))
+                    .rounded(px(999.0))
+                    .bg(t.pill_secondary)
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.ink_soft)
+                    .child(crate::agents::view::agent_logo(Some(a.kind), 15.0, &t))
+                    .child(a.name)
+                    .when(done, |d| d.child(qubit_ui::qubit_icon("check", 13.0, t.ok)))
+            }))
+        });
+
         let buttons = div().flex().flex_wrap().items_center().gap(px(8.0)).map(|d| {
-            if step < LAST {
+            if offer_install {
+                d.child(
+                    pill("tour-install", if installing { "Installing…" } else { "Install" }, true)
+                        .on_click(cx.listener(|this, _, _, cx| this.tour_install_agents(cx))),
+                )
+                .child(pill("tour-next", "Continue", false).on_click(cx.listener(move |this, _, _, cx| this.tour_go(step + 1, cx))))
+                .child(pill("tour-back", "Back", false).on_click(cx.listener(move |this, _, _, cx| this.tour_go(step - 1, cx))))
+            } else if step < LAST {
                 d.child(pill("tour-next", "Continue", true).on_click(cx.listener(move |this, _, _, cx| this.tour_go(step + 1, cx))))
                     .when(step > 0, |d| {
                         d.child(pill("tour-back", "Back", false).on_click(cx.listener(move |this, _, _, cx| this.tour_go(step - 1, cx))))
@@ -273,7 +356,8 @@ impl Workspace {
                     .line_height(relative(1.14))
                     .font_weight(FontWeight::MEDIUM)
                     .child(headline)
-                    .child(div().text_color(t.muted).child(line)),
+                    .child(div().text_color(t.muted).child(line))
+                    .children(agent_row),
             )
             .child(div().mt(px(28.0)).child(buttons));
 

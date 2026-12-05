@@ -6,7 +6,7 @@
 //! The welcome tour uses [`detected`] and [`install_all`].
 
 pub mod backend;
-mod view;
+pub(crate) mod view;
 
 use crate::workspace::{Workspace, tokio_rt};
 use futures::StreamExt;
@@ -88,7 +88,6 @@ pub struct AgentInfo {
 }
 
 /// What [`install_all`] did.
-#[allow(dead_code)] // the welcome tour's
 #[derive(Clone, Debug)]
 pub struct InstallReport {
     /// The `/usr/local/bin/qubit` link, when it was asked for.
@@ -183,7 +182,6 @@ pub fn detected() -> Vec<AgentInfo> {
 
 /// Installs (or updates) the skill in every agent found, and the command line link when `cli`.
 /// Runs on its own thread, so any executor can await it.
-#[allow(dead_code)] // the welcome tour's
 pub async fn install_all(cli: bool) -> InstallReport {
     let (tx, rx) = oneshot::channel();
     std::thread::spawn(move || {
@@ -397,7 +395,8 @@ impl Workspace {
                 Err(e) => self.agents.server_error = Some(format!("{e:#}")),
             }
         }
-        if self.agents.open {
+        // The Agents page and the welcome tour's agents card both show what's installed.
+        if self.agents.open || self.tour.is_some() {
             self.agents_refresh_setup(cx);
         }
         let Some(mut rx) = self.agents.rx.take() else { return };
