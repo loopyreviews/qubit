@@ -236,10 +236,49 @@ impl Workspace {
         }
         dock.collapsed = !dock.collapsed;
         if !dock.collapsed {
-            if let Some(RunBody::Terminal { term, .. }) = dock.runs.get(dock.active).map(|r| &r.body) {
-                window.focus(&term.read(cx).focus_handle(cx));
-            }
+            self.kc_focus_active_run(window, cx);
         }
+        cx.notify();
+    }
+
+    /// Puts keyboard focus in the active tab's terminal, if it has one.
+    fn kc_focus_active_run(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let dock = &self.kc.dock;
+        if let Some(RunBody::Terminal { term, .. }) = dock.runs.get(dock.active).map(|r| &r.body) {
+            window.focus(&term.read(cx).focus_handle(cx));
+        }
+    }
+
+    /// ⌘W: closes the dock's active tab while the dock is showing.
+    pub fn kc_close_active_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dock = &self.kc.dock;
+        if dock.collapsed {
+            return;
+        }
+        let Some(id) = dock.runs.get(dock.active).map(|r| r.id) else { return };
+        self.kc_close_run(id, cx);
+        self.kc_focus_active_run(window, cx);
+    }
+
+    /// ⌘⇧] / ⌘⇧[ and ⌃Tab: the next or previous tab, wrapping, showing the dock.
+    pub fn kc_cycle_run(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ssh_mode || self.kc.dock.runs.is_empty() {
+            return;
+        }
+        let n = self.kc.dock.runs.len() as isize;
+        let next = (self.kc.dock.active as isize + delta).rem_euclid(n) as usize;
+        self.kc_select_run(next, window, cx);
+    }
+
+    /// ⌘1–9 in the dock: that tab.
+    pub fn kc_select_run(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let dock = &mut self.kc.dock;
+        if ix >= dock.runs.len() {
+            return;
+        }
+        dock.active = ix;
+        dock.collapsed = false;
+        self.kc_focus_active_run(window, cx);
         cx.notify();
     }
 
@@ -835,6 +874,7 @@ impl Workspace {
             .pb(t.pane_gap)
             .child(
                 qubit_obsidian_pane(&t)
+                    .key_context("QubitDock")
                     .flex()
                     .flex_col()
                     // A drag let go outside the strip still ends (and the tab springs home).

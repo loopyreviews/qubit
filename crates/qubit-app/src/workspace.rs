@@ -50,6 +50,19 @@ actions!(
         ZoomReset,
         ToggleMode,
         ToggleDock,
+        DockNewTab,
+        DockCloseTab,
+        DockNextTab,
+        DockPrevTab,
+        DockTab1,
+        DockTab2,
+        DockTab3,
+        DockTab4,
+        DockTab5,
+        DockTab6,
+        DockTab7,
+        DockTab8,
+        DockTab9,
         SshNewConnection,
         SshCloseTab,
         SshNextTab,
@@ -96,6 +109,29 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-6", JumpEvents, ctx),
         KeyBinding::new("cmd-shift-m", ToggleMode, ctx),
         KeyBinding::new("ctrl-`", ToggleDock, Some("QubitWorkspace && !ssh_mode")),
+    ]);
+    // The dock's tabs, like the SSH terminal's: ⌘T, ⌘W, ⌘⇧[ / ⌘⇧], ⌃Tab, and ⌘1–9 while the dock
+    // has focus (elsewhere ⌘1–6 still jump between views).
+    let k8s = Some("QubitWorkspace && !ssh_mode");
+    let dock = Some("QubitWorkspace && !ssh_mode && QubitDock");
+    cx.bind_keys([
+        KeyBinding::new("cmd-t", DockNewTab, k8s),
+        KeyBinding::new("cmd-w", DockCloseTab, k8s),
+        KeyBinding::new("cmd-shift-]", DockNextTab, k8s),
+        KeyBinding::new("cmd-}", DockNextTab, k8s),
+        KeyBinding::new("cmd-shift-[", DockPrevTab, k8s),
+        KeyBinding::new("cmd-{", DockPrevTab, k8s),
+        KeyBinding::new("ctrl-tab", DockNextTab, k8s),
+        KeyBinding::new("ctrl-shift-tab", DockPrevTab, k8s),
+        KeyBinding::new("cmd-1", DockTab1, dock),
+        KeyBinding::new("cmd-2", DockTab2, dock),
+        KeyBinding::new("cmd-3", DockTab3, dock),
+        KeyBinding::new("cmd-4", DockTab4, dock),
+        KeyBinding::new("cmd-5", DockTab5, dock),
+        KeyBinding::new("cmd-6", DockTab6, dock),
+        KeyBinding::new("cmd-7", DockTab7, dock),
+        KeyBinding::new("cmd-8", DockTab8, dock),
+        KeyBinding::new("cmd-9", DockTab9, dock),
     ]);
     // SSH mode: registered after the Kubernetes keys so they win at the same context depth.
     let ssh = Some("QubitWorkspace && ssh_mode");
@@ -2458,6 +2494,27 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open_palette))
             .on_action(cx.listener(Self::on_toggle_sidebar))
             .on_action(cx.listener(Self::on_toggle_dock))
+            .on_action(cx.listener(|this, _: &DockNewTab, window, cx| {
+                if !this.ssh_mode {
+                    this.kc_open_shell(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &DockCloseTab, window, cx| {
+                if !this.ssh_mode {
+                    this.kc_close_active_run(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &DockNextTab, window, cx| this.kc_cycle_run(1, window, cx)))
+            .on_action(cx.listener(|this, _: &DockPrevTab, window, cx| this.kc_cycle_run(-1, window, cx)))
+            .on_action(cx.listener(|this, _: &DockTab1, w, cx| this.kc_select_run(0, w, cx)))
+            .on_action(cx.listener(|this, _: &DockTab2, w, cx| this.kc_select_run(1, w, cx)))
+            .on_action(cx.listener(|this, _: &DockTab3, w, cx| this.kc_select_run(2, w, cx)))
+            .on_action(cx.listener(|this, _: &DockTab4, w, cx| this.kc_select_run(3, w, cx)))
+            .on_action(cx.listener(|this, _: &DockTab5, w, cx| this.kc_select_run(4, w, cx)))
+            .on_action(cx.listener(|this, _: &DockTab6, w, cx| this.kc_select_run(5, w, cx)))
+            .on_action(cx.listener(|this, _: &DockTab7, w, cx| this.kc_select_run(6, w, cx)))
+            .on_action(cx.listener(|this, _: &DockTab8, w, cx| this.kc_select_run(7, w, cx)))
+            .on_action(cx.listener(|this, _: &DockTab9, w, cx| this.kc_select_run(8, w, cx)))
             .on_action(cx.listener(Self::on_refresh))
             .on_action(cx.listener(Self::on_toggle_theme))
             .on_action(cx.listener(Self::on_focus_filter))
