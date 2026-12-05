@@ -1,4 +1,5 @@
 pub mod argo;
+pub mod ka;
 pub mod inspector;
 pub mod overview;
 pub mod palette;

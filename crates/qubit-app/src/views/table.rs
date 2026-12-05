@@ -1569,8 +1569,8 @@ impl Workspace {
                     })
                     // Floating Bulk Action Bar when 2+ rows are drag- or Cmd/Shift-selected
                     .when(multi_count > 1, |d| {
-                        let can_del = Self::is_deletable(kind);
-                        let can_restart = kind.supports_restart();
+                        let can_del = Self::is_deletable(kind) && !self.read_only();
+                        let can_restart = kind.supports_restart() && !self.read_only();
                         let kill_label = if kind == ResourceKind::Pods {
                             format!("Kill {multi_count} Pods")
                         } else {
@@ -1707,9 +1707,10 @@ impl Workspace {
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .cursor_pointer()
                                                     .hover(|s| s.bg(alpha(t.err, 0.34)))
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        this.trigger_bulk_delete(
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        this.ka_confirm_delete(
                                                             del_targets.clone(),
+                                                            window,
                                                             cx,
                                                         );
                                                     }))
@@ -1890,13 +1891,15 @@ impl Workspace {
         let is_bulk = selected_rows.len() > 1;
         let bulk_count = selected_rows.len();
         let kind = row.kind;
-        let can_del = Self::is_deletable(kind);
-        let can_restart = kind.supports_restart();
+        let ro = self.read_only();
+        let can_del = Self::is_deletable(kind) && !ro;
+        let can_restart = kind.supports_restart() && !ro;
 
         // Clamp menu inside viewport so right-clicking near bottom/right edges never clips
         let vp = window.viewport_size();
         let menu_w = 232.0f32 * self.zoom;
-        let menu_h = if is_bulk { 188.0 } else { 290.0 } * self.zoom;
+        let ka_count = if is_bulk { 0 } else { self.ka_menu_actions(&row).len() };
+        let menu_h = (if is_bulk { 188.0 } else { 290.0 } + 32.0 * ka_count as f32) * self.zoom;
         let x = raw_x.min((f32::from(vp.width) - menu_w - 10.0).max(8.0)).max(8.0);
         let y = raw_y.min((f32::from(vp.height) - menu_h - 10.0).max(8.0)).max(8.0);
 
@@ -1963,6 +1966,11 @@ impl Workspace {
                         .truncate()
                         .child(label),
                 )
+        };
+        let ka_rows = if is_bulk {
+            Vec::new()
+        } else {
+            self.ka_menu_rows(&row, |id, icon, label| menu_row(id, icon, label.to_string(), false), cx)
         };
 
         div()
@@ -2073,10 +2081,11 @@ impl Workspace {
                                 d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
                                     .child(
                                         menu_row("ctx-bulk-kill", "trash", kill_lbl, true)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                            .on_click(cx.listener(move |this, _, window, cx| {
                                                 this.popover = ActivePopover::None;
-                                                this.trigger_bulk_delete(
+                                                this.ka_confirm_delete(
                                                     bulk_del_targets.clone(),
+                                                    window,
                                                     cx,
                                                 );
                                             })),
@@ -2117,7 +2126,7 @@ impl Workspace {
                                         })),
                                 )
                             })
-                            .when(kind.supports_exec(), |d| {
+                            .when(kind.supports_exec() && !ro, |d| {
                                 d.child(
                                     menu_row("ctx-exec", "terminal", "Exec Shell".into(), false)
                                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -2146,6 +2155,8 @@ impl Workspace {
                                     })),
                                 )
                             })
+                            // Port forward, edit, set image, CronJob/node actions (views/ka)
+                            .children(ka_rows)
                             .child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
                             .child(
                                 menu_row("ctx-copy-name", "copy", "Copy Name".into(), false)
@@ -2188,17 +2199,20 @@ impl Workspace {
                             .when(can_del, |d| {
                                 d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
                                     .child(menu_row("ctx-kill", "trash", del_lbl, true).on_click(
-                                        cx.listener(move |this, _, _, cx| {
+                                        cx.listener(move |this, _, window, cx| {
                                             this.popover = ActivePopover::None;
                                             this.selected_uids.clear();
-                                            this.trigger_delete(
-                                                kind,
-                                                ns_del.clone(),
-                                                name_del.clone(),
+                                            this.ka_confirm_delete(
+                                                vec![(kind, ns_del.clone(), name_del.clone())],
+                                                window,
                                                 cx,
                                             );
                                         }),
                                     ))
+                            })
+                            .when(ro, |d| {
+                                d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
+                                    .child(self.ka_read_only_row(&t))
                             })
                             .into_any_element()
                     }),

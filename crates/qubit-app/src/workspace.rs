@@ -69,7 +69,7 @@ actions!(
 
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some("QubitWorkspace");
-    let non_term = Some("QubitWorkspace && !GhosttyTerminal");
+    let non_term = Some("QubitWorkspace && !GhosttyTerminal && !CodeEditor");
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-=", ZoomIn, None),
@@ -484,9 +484,9 @@ pub struct Workspace {
     // Persistent Interactive Pod Exec (Ghostty VT)
     pub exec_terminal: Entity<GhosttyTerminal>,
     pub exec_status: ExecStatus,
-    exec_session: Option<ExecSessionHandle>,
-    exec_task: Option<Task<()>>,
-    exec_session_gen: u64,
+    pub(crate) exec_session: Option<ExecSessionHandle>,
+    pub(crate) exec_task: Option<Task<()>>,
+    pub(crate) exec_session_gen: u64,
 
     // Dynamic CRD Instances
     pub crd_instances: Vec<(String, Option<String>, String, serde_json::Value)>,
@@ -505,6 +505,9 @@ pub struct Workspace {
     pub ssh_mode: bool,
     pub mode_gen: usize,
     toast_gen: u64,
+
+    /// Acting on resources: port forwards, edit, drain, read-only mode… (views/ka).
+    pub ka: crate::views::ka::KaState,
 
     // Background Tasks & Subscriptions
     fetch_gen: u64,
@@ -554,6 +557,7 @@ impl Workspace {
             Some("crds") => ResourceKind::Crds,
             Some("argo") => ResourceKind::ArgoApps,
             Some("secrets") => ResourceKind::Secrets,
+            Some("portforwards") => ResourceKind::PortForwards,
             _ => ResourceKind::Overview,
         };
 
@@ -657,7 +661,9 @@ impl Workspace {
             None => GroupBy::None,
         };
 
+        let ka = crate::views::ka::KaState::new(window, cx);
         let mut ws = Self {
+            ka,
             focus_handle,
             contexts,
             active_context_idx,
@@ -777,6 +783,7 @@ impl Workspace {
         if std::env::var("QUBIT_PALETTE").ok().as_deref() == Some("1") {
             ws.palette_open = true;
         }
+        ws.ka_start_script(window, cx);
 
         // Optional scripted snapshot mode for automated GUI test runs on SSH MacBook!
         if let Ok(path) = std::env::var("QUBIT_SNAPSHOT") {
@@ -1207,7 +1214,7 @@ impl Workspace {
     /// Zero `ResourceRow` clones on cache hit; sorts only `usize` indices on cache miss;
     /// materializes at most `table_page_size` rows per page so 13,000+ Events stay 120Hz.
     pub fn ensure_table_cache(&mut self) {
-        if matches!(self.active_kind, ResourceKind::Overview | ResourceKind::ArgoApps) {
+        if matches!(self.active_kind, ResourceKind::Overview | ResourceKind::ArgoApps | ResourceKind::PortForwards) {
             return;
         }
         let next_key = TableCacheKey {
@@ -1508,7 +1515,7 @@ impl Workspace {
 
         // Reset tab if invalid for this resource kind
         let supports_logs = self.selected_resource().map(|r| r.kind.supports_logs()).unwrap_or(false);
-        let supports_exec = self.selected_resource().map(|r| r.kind.supports_exec()).unwrap_or(false);
+        let supports_exec = self.selected_resource().map(|r| self.exec_allowed(r)).unwrap_or(false);
         let is_crd = self.selected_resource().and_then(|r| r.crd_meta.as_ref()).is_some();
         if (self.inspector_tab == InspectorTab::Logs && !supports_logs)
             || (self.inspector_tab == InspectorTab::Exec && !supports_exec)
@@ -1658,6 +1665,7 @@ impl Workspace {
         self.exec_session = None;
         self.exec_task = None;
         self.exec_status = ExecStatus::Idle;
+        self.ka_exec_stopped();
     }
 
     /// Open a persistent interactive Ghostty VT shell over Kubernetes WebSocket exec
@@ -1667,12 +1675,16 @@ impl Workspace {
         let Some(row) = self.selected_resource().cloned() else {
             return;
         };
-        if !row.kind.supports_exec() {
+        if !self.exec_allowed(&row) {
+            return;
+        }
+        if row.kind == ResourceKind::Nodes {
+            self.ka_start_node_shell(row, window, cx);
             return;
         }
 
-        let ns = row.namespace.unwrap_or_else(|| "default".into());
-        let pod = row.name;
+        let ns = row.namespace.clone().unwrap_or_else(|| "default".into());
+        let pod = row.name.clone();
         let container = self.active_container.clone();
         let ctx_name = self.active_context_name();
         let is_demo = self.is_demo_active();
@@ -1682,14 +1694,11 @@ impl Workspace {
         window.focus(&self.exec_terminal.read(cx).focus_handle(cx));
         self.exec_status = ExecStatus::Connecting;
         self.exec_session_gen = self.exec_session_gen.wrapping_add(1);
-        let session_gen = self.exec_session_gen;
 
         let pod_for_preset = pod.clone();
         let (handle, mut rx) = {
             let _guard = tokio_rt().enter();
-            qubit_kube::spawn_pod_exec_session(
-                ctx_name, is_demo, ns, pod, container, cols, rows,
-            )
+            self.ka_spawn_pod_session(&row, ctx_name, is_demo, ns, pod, container, cols, rows)
         };
         // Drain any immediately available events (e.g. demo banner/prompt) synchronously so frame 0 is live.
         let mut init_buf = Vec::new();
@@ -1712,6 +1721,17 @@ impl Workspace {
             self.exec_terminal
                 .update(cx, |term, cx| term.feed_bytes(&init_buf, cx));
         }
+        self.pump_exec_session(handle, rx, cx);
+    }
+
+    /// Own a started exec/attach session and stream its events into the Exec terminal.
+    pub(crate) fn pump_exec_session(
+        &mut self,
+        handle: ExecSessionHandle,
+        mut rx: tokio::sync::mpsc::UnboundedReceiver<ExecSessionEvent>,
+        cx: &mut Context<Self>,
+    ) {
+        let session_gen = self.exec_session_gen;
         self.exec_session = Some(handle);
         cx.notify();
 
@@ -1768,9 +1788,11 @@ impl Workspace {
                                 ws.exec_terminal.update(cx, |term, cx| {
                                     term.write_local_notice(&notice, cx);
                                 });
+                                ws.ka_exec_stopped();
                             } else if channel_ended {
                                 ws.exec_session = None;
                                 ws.exec_status = ExecStatus::Disconnected(None);
+                                ws.ka_exec_stopped();
                             }
                             cx.notify();
                             !channel_ended
@@ -1823,6 +1845,10 @@ impl Workspace {
         replicas: i32,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only() {
+            self.show_toast("Read-only".into(), cx);
+            return;
+        }
         let ctx_name = self.active_context_name();
         let is_demo = self.is_demo_active();
         let name_toast = name.clone();
@@ -1855,6 +1881,10 @@ impl Workspace {
         name: String,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only() {
+            self.show_toast("Read-only".into(), cx);
+            return;
+        }
         let ctx_name = self.active_context_name();
         let is_demo = self.is_demo_active();
         let name_toast = name.clone();
@@ -1872,41 +1902,6 @@ impl Workspace {
                             ws.refresh_cluster(cx);
                         }
                         Err(e) => ws.toast = Some(format!("Restart failed: {e}")),
-                    }
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-    }
-
-    pub fn trigger_delete(
-        &mut self,
-        kind: ResourceKind,
-        namespace: Option<String>,
-        name: String,
-        cx: &mut Context<Self>,
-    ) {
-        let ctx_name = self.active_context_name();
-        let is_demo = self.is_demo_active();
-        let name_toast = name.clone();
-        let (tx, rx) = futures::channel::oneshot::channel();
-        tokio_rt().spawn(async move {
-            let res =
-                qubit_kube::delete_resource(&ctx_name, is_demo, kind, namespace.as_deref(), &name)
-                    .await;
-            let _ = tx.send(res);
-        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(res) = rx.await {
-                let _ = this.update(cx, |ws, cx| {
-                    match res {
-                        Ok(()) => {
-                            ws.toast = Some(format!("Deleted `{name_toast}`"));
-                            ws.close_inspector(cx);
-                            ws.refresh_cluster(cx);
-                        }
-                        Err(e) => ws.toast = Some(format!("Delete failed: {e}")),
                     }
                     cx.notify();
                 });
@@ -1933,70 +1928,15 @@ impl Workspace {
         )
     }
 
-    pub fn trigger_bulk_delete(
-        &mut self,
-        targets: Vec<(ResourceKind, Option<String>, String)>,
-        cx: &mut Context<Self>,
-    ) {
-        if targets.is_empty() {
-            return;
-        }
-        let total = targets.len();
-        let all_pods = targets.iter().all(|(k, _, _)| *k == ResourceKind::Pods);
-        let ctx_name = self.active_context_name();
-        let is_demo = self.is_demo_active();
-        let (tx, rx) = futures::channel::oneshot::channel();
-        tokio_rt().spawn(async move {
-            let futs = targets.into_iter().map(|(kind, ns, name)| {
-                let ctx_name = ctx_name.clone();
-                async move {
-                    qubit_kube::delete_resource(&ctx_name, is_demo, kind, ns.as_deref(), &name)
-                        .await
-                }
-            });
-            let results = futures::future::join_all(futs).await;
-            let ok_count = results.iter().filter(|r| r.is_ok()).count();
-            let err_count = results.len() - ok_count;
-            let first_err = results.into_iter().find_map(|r| r.err()).map(|e| e.to_string());
-            let _ = tx.send((ok_count, err_count, first_err));
-        });
-        self.selected_uids.clear();
-        self.selection_anchor = None;
-        self.toast = Some(if all_pods {
-            format!("Killing {total} pods…")
-        } else {
-            format!("Deleting {total} resources…")
-        });
-        cx.notify();
-
-        cx.spawn(async move |this, cx| {
-            if let Ok((ok_count, err_count, first_err)) = rx.await {
-                let _ = this.update(cx, |ws, cx| {
-                    ws.toast = Some(if err_count == 0 {
-                        if all_pods {
-                            format!("Killed {ok_count} pods")
-                        } else {
-                            format!("Deleted {ok_count} resources")
-                        }
-                    } else {
-                        format!(
-                            "Deleted {ok_count}/{total} ({err_count} failed: {})",
-                            first_err.unwrap_or_default()
-                        )
-                    });
-                    ws.refresh_cluster(cx);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-    }
-
     pub fn trigger_bulk_restart(
         &mut self,
         targets: Vec<(ResourceKind, String, String)>,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only() {
+            self.show_toast("Read-only".into(), cx);
+            return;
+        }
         if targets.is_empty() {
             return;
         }
@@ -2069,6 +2009,7 @@ impl Workspace {
             all.push(PaletteItem::OpenKind(k));
         }
         all.push(PaletteItem::OpenKind(ResourceKind::ArgoApps));
+        all.push(PaletteItem::OpenKind(ResourceKind::PortForwards));
 
         // Actions
         all.push(PaletteItem::ToggleTheme);
@@ -2327,6 +2268,10 @@ impl Workspace {
         }
         if self.palette_open {
             self.palette_open = false;
+        } else if self.ka.modal.is_some() {
+            if !self.ka.modal_busy {
+                self.ka_close_modal(window, cx);
+            }
         } else if self.popover != ActivePopover::None {
             self.popover = ActivePopover::None;
         } else if self.log_search_open {
@@ -2346,6 +2291,9 @@ impl Workspace {
     }
 
     fn on_nav_up(&mut self, _: &NavUp, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.palette_open && self.ka.modal.is_some() {
+            return;
+        }
         if self.palette_open {
             self.palette_idx = self.palette_idx.saturating_sub(1);
             cx.notify();
@@ -2374,6 +2322,9 @@ impl Workspace {
     }
 
     fn on_nav_down(&mut self, _: &NavDown, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.palette_open && self.ka.modal.is_some() {
+            return;
+        }
         if self.palette_open {
             let max = self.palette_matches(cx).len().saturating_sub(1);
             self.palette_idx = (self.palette_idx + 1).min(max);
@@ -2403,6 +2354,10 @@ impl Workspace {
     }
 
     fn on_nav_confirm(&mut self, _: &NavConfirm, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.palette_open && self.ka.modal.is_some() {
+            self.ka_modal_submit(window, cx);
+            return;
+        }
         if self.palette_open {
             let items = self.palette_matches(cx);
             if let Some(item) = items.get(self.palette_idx).cloned() {
@@ -2697,6 +2652,8 @@ impl Render for Workspace {
                                 self.render_overview(window, cx).into_any_element()
                             } else if self.active_kind == ResourceKind::ArgoApps {
                                 self.render_argo(window, cx).into_any_element()
+                            } else if self.active_kind == ResourceKind::PortForwards {
+                                self.render_port_forwards(window, cx)
                             } else {
                                 self.render_resource_table(window, cx).into_any_element()
                             }),
@@ -2767,6 +2724,8 @@ impl Render for Workspace {
             .when(ssh_mode, |d| {
                 d.child(self.ssh.update(cx, |s, cx| s.render_overlays(window, cx)))
             })
+            // Kubernetes action sheets (port forward, delete, drain…)
+            .when(!ssh_mode, |d| d.child(self.render_ka_overlays(window, cx)))
             // Command Palette Modal (`⌘K`)
             .child(self.render_palette(window, cx))
             // The welcome tour, a modal over everything else

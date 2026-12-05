@@ -27,7 +27,7 @@ impl Workspace {
         let t = QubitTheme::of(cx);
         let tab = self.inspector_tab;
         let show_logs = row.kind.supports_logs();
-        let show_exec = row.kind.supports_exec();
+        let show_exec = self.exec_allowed(row);
         let show_crd = row.crd_meta.is_some();
         let actions_open = self.popover == ActivePopover::InspectorActions;
 
@@ -40,7 +40,8 @@ impl Workspace {
             tabs.push((InspectorTab::Logs, "tab-logs", "Logs", 54.0));
         }
         if show_exec {
-            tabs.push((InspectorTab::Exec, "tab-exec", "Exec", 54.0));
+            let label = if row.kind == ResourceKind::Nodes { "Shell" } else { "Exec" };
+            tabs.push((InspectorTab::Exec, "tab-exec", label, 54.0));
         }
         if show_crd {
             tabs.push((InspectorTab::CrdInstances, "tab-crd", "Instances", 82.0));
@@ -212,8 +213,11 @@ impl Workspace {
                         InspectorTab::Overview => {
                             self.render_inspector_overview(row, cx).into_any_element()
                         }
+                        InspectorTab::Yaml if self.ka_editing(row) => {
+                            self.render_ka_yaml_editor(row, window, cx)
+                        }
                         InspectorTab::Yaml => {
-                            self.render_inspector_yaml(row, cx).into_any_element()
+                            self.render_inspector_yaml(row, window, cx).into_any_element()
                         }
                         InspectorTab::Logs => {
                             self.render_inspector_logs(row, window, cx).into_any_element()
@@ -278,6 +282,8 @@ impl Workspace {
 
         let name_copy = row_name.clone();
         let cmd_copy = kubectl_cmd;
+        let ro = self.read_only();
+        let ka_rows = self.ka_menu_rows(&row, |id, icon, label| action_menu_row(id, icon, label, false, &t), cx);
 
         div()
             .id("insp-actions-backdrop")
@@ -330,7 +336,7 @@ impl Workspace {
                                 })),
                         )
                     })
-                    .when(row_kind.supports_exec(), |d| {
+                    .when(row_kind.supports_exec() && !ro, |d| {
                         d.child(
                             action_menu_row("act-open-exec", "terminal", "Exec Shell", false, &t)
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -340,7 +346,7 @@ impl Workspace {
                         )
                     })
                     // Workload Scale row
-                    .when(row_kind.supports_scale(), |d| {
+                    .when(row_kind.supports_scale() && !ro, |d| {
                         let cur = desired_replicas.unwrap_or(1);
                         let ns_dec = row_ns.clone().unwrap_or_else(|| "default".into());
                         let name_dec = row_name.clone();
@@ -431,7 +437,7 @@ impl Workspace {
                         )
                     })
                     // Rollout Restart row
-                    .when(row_kind.supports_restart(), |d| {
+                    .when(row_kind.supports_restart() && !ro, |d| {
                         let ns_r = row_ns.clone().unwrap_or_else(|| "default".into());
                         let name_r = row_name.clone();
                         d.child(
@@ -448,6 +454,8 @@ impl Workspace {
                             })),
                         )
                     })
+                    // Port forward, edit, set image, CronJob/node actions (views/ka)
+                    .children(ka_rows)
                     // Copy utilities
                     .child(
                         action_menu_row("act-copy-name", "copy", "Copy Name", false, &t).on_click(
@@ -486,22 +494,25 @@ impl Workspace {
                         })),
                     )
                     // Destructive Delete row
-                    .when(can_delete, |d| {
+                    .when(can_delete && !ro, |d| {
                         let ns_del = row_ns.clone();
                         let name_del = row_name.clone();
                         d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
                             .child(
                                 action_menu_row("delete-res-btn", "trash", "Delete", true, &t)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         this.popover = ActivePopover::None;
-                                        this.trigger_delete(
-                                            row_kind,
-                                            ns_del.clone(),
-                                            name_del.clone(),
+                                        this.ka_confirm_delete(
+                                            vec![(row_kind, ns_del.clone(), name_del.clone())],
+                                            window,
                                             cx,
                                         );
                                     })),
                             )
+                    })
+                    .when(ro, |d| {
+                        d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
+                            .child(self.ka_read_only_row(&t))
                     }),
             )
             .into_any_element()
@@ -636,148 +647,8 @@ impl Workspace {
                         d.child(kv_row("Message", msg, false, &t))
                     }),
             )
-            // Containers Card (Pods / Deployments)
-            .when(!row.containers.is_empty(), |d| {
-                d.child(
-                    qubit_card(&t)
-                        .p(px(14.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(10.0))
-                        .child(section_title(
-                            &format!("Containers ({})", row.containers.len()),
-                            &t,
-                        ))
-                        .children(row.containers.iter().enumerate().map(|(i, c)| {
-                            let c_name_logs = c.name.clone();
-                            let c_name_exec = c.name.clone();
-                            let is_pod = row.kind == ResourceKind::Pods;
-                            div()
-                                .id(("ctr-card", i))
-                                .p(px(10.0))
-                                .rounded(px(9.0))
-                                .bg(t.pane)
-                                .flex()
-                                .flex_col()
-                                .gap(px(6.0))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .gap(px(7.0))
-                                                .child(
-                                                    div()
-                                                        .size(px(7.0))
-                                                        .rounded(px(999.0))
-                                                        .bg(if c.ready { t.ok } else { t.warn }),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .font_weight(FontWeight::MEDIUM)
-                                                        .text_size(px(13.0))
-                                                        .text_color(t.ink)
-                                                        .child(selectable_text(
-                                                            format!("ctr-name-{}-{i}", row.uid),
-                                                            c.name.clone(),
-                                                            alpha(t.accent, 0.28),
-                                                        )),
-                                                ),
-                                        )
-                                        .child(qubit_status_pill(
-                                            if c.restarts > 0 {
-                                                format!("{} · {} restarts", c.state, c.restarts)
-                                            } else {
-                                                c.state.clone()
-                                            },
-                                            status_color(&c.state, &t),
-                                            &t,
-                                        )),
-                                )
-                                .child(
-                                    div()
-                                        .font_family(FONT_MONO)
-                                        .text_size(px(11.0))
-                                        .text_color(t.muted)
-                                        .child(selectable_text(
-                                            format!("ctr-img-{}-{i}", row.uid),
-                                            c.image.clone(),
-                                            alpha(t.accent, 0.28),
-                                        )),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap(px(6.0))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .flex_wrap()
-                                                .gap(px(4.0))
-                                                .child(qubit_tag_pill(
-                                                    format!("CPU {}/{}", c.cpu_req, c.cpu_lim),
-                                                    &t,
-                                                ))
-                                                .child(qubit_tag_pill(
-                                                    format!("MEM {}/{}", c.mem_req, c.mem_lim),
-                                                    &t,
-                                                )),
-                                        )
-                                        .when(is_pod, |act| {
-                                            act.child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap(px(5.0))
-                                                    .child(
-                                                        qubit_pill_secondary(
-                                                            ("ctr-logs", i),
-                                                            "Logs",
-                                                            &t,
-                                                        )
-                                                        .on_click(cx.listener(
-                                                            move |this, _, window, cx| {
-                                                                this.active_container =
-                                                                    Some(c_name_logs.clone());
-                                                                this.set_inspector_tab(
-                                                                    InspectorTab::Logs,
-                                                                    window,
-                                                                    cx,
-                                                                );
-                                                            },
-                                                        )),
-                                                    )
-                                                    .child(
-                                                        qubit_pill_secondary(
-                                                            ("ctr-exec", i),
-                                                            "Shell",
-                                                            &t,
-                                                        )
-                                                        .on_click(cx.listener(
-                                                            move |this, _, window, cx| {
-                                                                this.active_container =
-                                                                    Some(c_name_exec.clone());
-                                                                this.set_inspector_tab(
-                                                                    InspectorTab::Exec,
-                                                                    window,
-                                                                    cx,
-                                                                );
-                                                            },
-                                                        )),
-                                                    ),
-                                            )
-                                        }),
-                                )
-                        })),
-                )
-            })
+            // Containers Card (views/ka: ports, probes, per-container actions)
+            .children(self.render_ka_containers(row, cx))
             // Conditions Card
             .when(!row.conditions.is_empty(), |d| {
                 d.child(
@@ -927,7 +798,12 @@ impl Workspace {
             })
     }
 
-    fn render_inspector_yaml(&self, row: &ResourceRow, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_inspector_yaml(
+        &self,
+        row: &ResourceRow,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let yaml = row.to_yaml(self.strip_managed_fields);
         let yaml_for_copy = yaml.clone();
@@ -949,6 +825,7 @@ impl Workspace {
                     .items_center()
                     .justify_end()
                     .gap(px(6.0))
+                    .children(self.ka_yaml_toolbar_pills(row, cx))
                     .child(
                         qubit_obsidian_pill(
                             "toggle-managed-fields",
@@ -973,6 +850,7 @@ impl Workspace {
                         ),
                     ),
             )
+            .children(self.ka_yaml_banner(row, window, cx))
             // Scrollable drag-selectable syntax-highlighted YAML document
             .child({
                 let capped: Vec<String> = lines.into_iter().take(1200).collect();
@@ -1480,6 +1358,7 @@ impl Workspace {
                             .items_center()
                             .gap(px(4.0))
                             .flex_shrink_0()
+                            .children(self.ka_exec_mode_pills(row, cx))
                             // Live session status pill
                             .child(
                                 div()

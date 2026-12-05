@@ -174,6 +174,7 @@ impl Workspace {
                                     .text_color(t.ink)
                                     .child(SharedString::from(ctx_name)),
                             )
+                            .children(self.ka_context_pill_lock(&t))
                             .child(
                                 qubit_icon("chevron-down", 12.0, t.muted)
                                     .with_transformation(Transformation::rotate(radians(
@@ -460,8 +461,11 @@ impl Workspace {
                                                     ),
                                             ),
                                     )
+                                    .children(self.ka_context_row_lock(&ctx.name, &t))
                                     .when(selected, |d| d.child(qubit_icon("check", 13.0, t.ink)))
-                            })),
+                            }))
+                            // Read-only switches (views/ka)
+                            .child(self.render_ka_read_only_toggles(window, cx)),
                     )
                     .into_any_element()
             }
