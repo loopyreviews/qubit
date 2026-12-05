@@ -12,6 +12,13 @@ use lettre::transport::smtp::extension::ClientId;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use serde::{Deserialize, Serialize};
 
+use lettre::message::header::ContentType;
+use lettre::message::{Attachment, MultiPart, SinglePart};
+
+mod template;
+
+use template::{Block, Email};
+
 /// How long an SMTP connection, login or send may take.
 const SMTP_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -229,35 +236,44 @@ impl Mailer {
         }
     }
 
-    async fn send(&self, to: &str, subject: &str, body: String) -> Result<()> {
-        let msg = Message::builder()
-            .from(self.from.clone())
-            .to(to.parse().context("invalid recipient address")?)
-            .subject(subject)
-            .body(body)?;
+    /// Send `text` as the plain-text part and `html` (with the inline header images) as the
+    /// HTML part, so every client shows one or the other.
+    async fn send(&self, to: &str, subject: &str, text: String, html: &Email<'_>) -> Result<()> {
+        let msg = message(self.from.clone(), to, subject, text, html)?;
         self.transport.send(msg).await.map_err(|e| anyhow::anyhow!(smtp_error(&e)))?;
         Ok(())
     }
 
     /// A one-time sign-in link for the web dashboard.
     pub async fn send_magic_link(&self, to: &str, link: &str, minutes: u64) -> Result<()> {
-        let body = format!(
+        let text = format!(
             "Open this link to sign in to Qubit:\n\n  {link}\n\n\
              It works once and expires in {minutes} minutes. If you didn't ask for it, ignore this \
              email: nobody can sign in without opening the link.\n\n\
              Email sign-in opens the web dashboard only. Your vault stays locked until you enter \
              your master password in the Qubit app.\n"
         );
-        self.send(to, "Sign in to Qubit", body).await
+        let expiry = format!("It works once and expires in {minutes} minutes.");
+        let blocks = magic_link_blocks(link, &expiry);
+        let html = Email { preheader: &expiry, title: "Sign in to Qubit", heading: None, blocks: &blocks };
+        self.send(to, "Sign in to Qubit", text, &html).await
     }
 
     /// The admin's "Send test email".
     pub async fn send_test(&self, to: &str, server: &str) -> Result<()> {
-        let body = format!(
+        let text = format!(
             "This is a test email from your Qubit server ({server}).\n\n\
              Email works: Qubit can now send sign-in links and organization invites.\n"
         );
-        self.send(to, "Qubit test email", body).await
+        let rows = [("Server", server), ("Sent to", to)];
+        let blocks = test_blocks(&rows);
+        let html = Email {
+            preheader: "Qubit can now send sign-in links and organization invites.",
+            title: "Email works",
+            heading: None,
+            blocks: &blocks,
+        };
+        self.send(to, "Qubit test email", text, &html).await
     }
 
     pub async fn send_invite(
@@ -272,20 +288,77 @@ impl Mailer {
             Some(l) => format!("Open this link on the computer where Qubit is installed:\n\n  {l}\n\n"),
             None => String::new(),
         };
-        let body = format!(
+        let text = format!(
             "{inviter} invited you to join \"{org_name}\" on Qubit.\n\n{open}\
              Or, in Qubit, choose Organizations > Accept invite and paste this code:\n\n  {token}\n\n\
              You need a Qubit account on this server with the address {to}. After you accept, an \
              admin confirms your key fingerprint before shared vaults unlock for you.\n"
         );
-        let msg = Message::builder()
-            .from(self.from.clone())
-            .to(to.parse().context("invalid invitee email")?)
-            .subject(format!("You're invited to {org_name} on Qubit"))
-            .body(body)?;
-        self.transport.send(msg).await.map_err(|e| anyhow::anyhow!(smtp_error(&e)))?;
-        Ok(())
+        let lead = format!("{inviter} invited you to {org_name}.");
+        let blocks = invite_blocks(inviter, &lead, token, link);
+        let title = format!("Join {org_name} on Qubit");
+        let html = Email { preheader: &lead, title: &title, heading: Some(("Join", org_name)), blocks: &blocks };
+        self.send(to, &format!("You're invited to {org_name} on Qubit"), text, &html).await
     }
+}
+
+/// `text` as the plain-text part and `html` (with its inline header images) as the HTML part,
+/// so every client shows one or the other.
+fn message(from: Mailbox, to: &str, subject: &str, text: String, html: &Email<'_>) -> Result<Message> {
+    let jpeg = ContentType::parse("image/jpeg")?;
+    let body = MultiPart::alternative().singlepart(SinglePart::plain(text)).multipart(
+        MultiPart::related()
+            .singlepart(SinglePart::html(template::render(html)))
+            .singlepart(Attachment::new_inline("header-light".into()).body(template::HEADER_LIGHT.to_vec(), jpeg.clone()))
+            .singlepart(Attachment::new_inline("header-dark".into()).body(template::HEADER_DARK.to_vec(), jpeg.clone()))
+            .singlepart(Attachment::new_inline("footer-grid".into()).body(template::FOOTER_GRID.to_vec(), jpeg))
+            .singlepart(
+                Attachment::new_inline("footer-lockup".into())
+                    .body(template::FOOTER_LOCKUP.to_vec(), ContentType::parse("image/png")?),
+            ),
+    );
+    Ok(Message::builder()
+        .from(from)
+        .to(to.parse().context("invalid recipient address")?)
+        .subject(subject)
+        .multipart(body)?)
+}
+
+fn magic_link_blocks<'a>(link: &'a str, expiry: &'a str) -> [Block<'a>; 3] {
+    [
+        Block::Lede { avatar: None, lead: "Here's your sign-in link.", rest: expiry },
+        Block::Button { label: "Sign in to Qubit", url: link },
+        Block::Note("Didn't ask for this? Ignore this email: nobody can sign in without opening the link."),
+    ]
+}
+
+fn test_blocks<'a>(rows: &'a [(&'a str, &'a str)]) -> [Block<'a>; 3] {
+    [
+        Block::Lede {
+            avatar: None,
+            lead: "Your Qubit server can send email.",
+            rest: "Sign-in links and organization invites will arrive from this address.",
+        },
+        Block::Status { ok: "Delivered", rows },
+        Block::Note("You're getting this because an admin pressed Send test email in the Qubit dashboard."),
+    ]
+}
+
+fn invite_blocks<'a>(inviter: &'a str, lead: &'a str, token: &'a str, link: Option<&'a str>) -> Vec<Block<'a>> {
+    let mut b = vec![Block::Lede {
+        avatar: Some(inviter),
+        lead,
+        rest: "Accept on the Mac where Qubit is installed.",
+    }];
+    match link {
+        Some(url) => b.push(Block::Button { label: "Accept invite", url }),
+        // No public URL to link to: the code is the only way in.
+        None => b.push(Block::Code {
+            caption: "In Qubit, choose Organizations \u{203a} Accept invite and paste this code:",
+            value: token,
+        }),
+    }
+    b
 }
 
 /// A one-line description of an SMTP failure, including the server's reply when there is one.
@@ -372,6 +445,58 @@ mod tests {
         .unwrap();
         assert_eq!(m.hello_name(), Some("mail.example.com"));
         assert!(Mailer::new("smtps://h:465", "not an address", None).is_err());
+    }
+
+    #[test]
+    fn message_has_text_html_and_inline_headers() {
+        let rows = [("Server", "https://q.example.com")];
+        let blocks = test_blocks(&rows);
+        let e = Email { preheader: "p", title: "Email works", heading: None, blocks: &blocks };
+        let m = message("Qubit <noreply@example.com>".parse().unwrap(), "a@example.com", "Hi", "plain".into(), &e)
+            .unwrap();
+        let raw = String::from_utf8(m.formatted()).unwrap();
+        for part in ["multipart/alternative", "multipart/related", "text/plain", "text/html", "image/jpeg"] {
+            assert!(raw.contains(part), "missing {part}");
+        }
+        for id in ["header-light", "header-dark", "footer-grid", "footer-lockup"] {
+            assert!(raw.contains(&format!("Content-ID: <{id}>")), "missing {id}");
+        }
+        assert!(message("a@b.co".parse().unwrap(), "not an address", "Hi", "x".into(), &e).is_err());
+    }
+
+    /// `cargo test -p qubit-server write_email_previews -- --ignored` writes each email as a
+    /// standalone HTML file (header images inlined) to look at in a browser.
+    #[test]
+    #[ignore]
+    fn write_email_previews() {
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/email-previews");
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, e: &Email| {
+            let html = template::render(e)
+                .replace("cid:header-light", &format!("data:image/jpeg;base64,{}", b64(template::HEADER_LIGHT)))
+                .replace("cid:header-dark", &format!("data:image/jpeg;base64,{}", b64(template::HEADER_DARK)))
+                .replace("cid:footer-grid", &format!("data:image/jpeg;base64,{}", b64(template::FOOTER_GRID)))
+                .replace("cid:footer-lockup", &format!("data:image/png;base64,{}", b64(template::FOOTER_LOCKUP)));
+            std::fs::write(dir.join(name), html).unwrap();
+        };
+        let link = "https://qubit.example.com/magic?token=3f9c2a7e5b1d4c8a";
+        let expiry = "It works once and expires in 15 minutes.";
+        let blocks = magic_link_blocks(link, expiry);
+        write("magic-link.html", &Email { preheader: expiry, title: "Sign in to Qubit", heading: None, blocks: &blocks });
+        let rows = [("Server", "https://qubit.example.com"), ("Sent to", "ada@example.com")];
+        let blocks = test_blocks(&rows);
+        write("test.html", &Email { preheader: "", title: "Email works", heading: None, blocks: &blocks });
+        let lead = "grace@example.com invited you to Platform Team.";
+        let blocks = invite_blocks(
+            "grace@example.com",
+            lead,
+            "qbi_7KX2-M9PQ-4RTV-8WZD",
+            Some("https://qubit.example.com/invite/qbi_7KX2-M9PQ-4RTV-8WZD"),
+        );
+        let heading = Some(("Join", "Platform Team"));
+        write("invite.html", &Email { preheader: lead, title: "Join Platform Team on Qubit", heading, blocks: &blocks });
+        println!("{}", dir.display());
     }
 
     #[test]
