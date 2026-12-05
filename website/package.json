@@ -4,9 +4,9 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "deploy": "node build.mjs && wrangler deploy"
+    "start": "node server.mjs"
   },
-  "devDependencies": {
-    "wrangler": "^4.40.0"
+  "engines": {
+    "node": ">=22"
   }
 }

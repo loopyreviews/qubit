@@ -1,7 +1,7 @@
 // Mock backend for the dashboard.
 //   node mock/server.mjs             dev: the Worker's own /api proxy (src/api-proxy.js: cookie <->
 //                                    bearer, CSRF, blocked paths) in front of the mock API
-//   node mock/server.mjs --upstream  the bare mock API with Bearer auth, as API_ORIGIN for `wrangler dev`
+//   node mock/server.mjs --upstream  the bare mock API with Bearer auth, as API_ORIGIN for server.mjs
 // Env: MOCK_PORT (8788), MOCK_BILLING=off (a self-hosted server without Stripe), MOCK_SITE_ORIGIN.
 import { createServer } from "node:http";
 import { proxyApi } from "../../src/api-proxy.js";

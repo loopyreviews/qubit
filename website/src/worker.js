@@ -1,4 +1,5 @@
-// Serves the static site and the dashboard SPA from ./dist with security and cache headers, and
+// The site's request handler (run by server.mjs): serves the static site and the dashboard SPA from
+// ./dist with security and cache headers, and
 // proxies the dashboard's /api/* calls to the Qubit server (see api-proxy.js).
 // www.usequbit.app and plain HTTP redirect (301) to https://usequbit.app.
 

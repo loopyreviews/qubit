@@ -1,6 +1,6 @@
 // A mock of the Qubit server's /api/v1 (crates/qubit-server/src/api) plus the billing contract,
 // with Bearer sessions like the real one. Request -> Response, so it can sit behind the Worker's
-// proxy code in dev or answer plain HTTP as an upstream for `wrangler dev`.
+// proxy code in dev or answer plain HTTP as an upstream for server.mjs.
 import { randomBytes, randomUUID } from "node:crypto";
 import { deriveAuthKey } from "../src/auth/derive.ts";
 import { buildState, KDF, loadPublicKeys, PASSWORD, TOTP_CODE } from "./fixtures.mjs";

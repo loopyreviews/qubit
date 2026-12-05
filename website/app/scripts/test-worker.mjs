@@ -1,5 +1,5 @@
-// Runs the real Worker (src/worker.js) under `wrangler dev` in local mode against the built dist/
-// and the mock API, and checks routing, headers, the cookie <-> bearer swap and CSRF. Never deploys.
+// Runs the real web server (website/server.mjs, which wraps src/worker.js) against the built dist/
+// and the mock API, and checks routing, headers, the cookie <-> bearer swap and CSRF.
 //   cd website && npm run build && cd app && node scripts/test-worker.mjs
 // A recording relay sits between the Worker and the mock so the test can see exactly what the
 // Worker sends upstream, and it adds an upstream Set-Cookie the Worker must drop.
@@ -11,14 +11,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { startMock } from "../mock/server.mjs";
 import { deriveAuthKey } from "../src/auth/derive.ts";
 
-// wrangler's local https uses a self-signed certificate.
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 
 const WEBSITE = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const MOCK_PORT = 8791;
 const RELAY_PORT = 8790;
 const WORKER_PORT = Number(process.env.WORKER_PORT ?? 8787);
-const SITE = `https://localhost:${WORKER_PORT}`;
+// The server speaks plain HTTP (TLS ends at the gateway) and treats every request as https, so the
+// browser's Origin is the https one.
+const SITE = `http://127.0.0.1:${WORKER_PORT}`;
+const ORIGIN = `https://127.0.0.1:${WORKER_PORT}`;
 const PASSWORD = "correct horse battery staple";
 
 const mock = await startMock({ port: MOCK_PORT, upstream: true });
@@ -46,14 +47,14 @@ const relay = createServer(async (req, res) => {
 });
 await new Promise((r) => relay.listen(RELAY_PORT, "127.0.0.1", r));
 
-const wrangler = spawn(
-  "npx",
-  ["wrangler", "dev", "--local", "--port", String(WORKER_PORT), "--local-protocol", "https", "--var", `API_ORIGIN:http://127.0.0.1:${RELAY_PORT}`, "--show-interactive-dev-session=false"],
-  { cwd: WEBSITE, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false" } },
-);
+const server = spawn(process.execPath, ["server.mjs"], {
+  cwd: WEBSITE,
+  stdio: ["ignore", "pipe", "pipe"],
+  env: { ...process.env, PORT: String(WORKER_PORT), API_ORIGIN: `http://127.0.0.1:${RELAY_PORT}` },
+});
 let log = "";
-wrangler.stdout.on("data", (d) => (log += d));
-wrangler.stderr.on("data", (d) => (log += d));
+server.stdout.on("data", (d) => (log += d));
+server.stderr.on("data", (d) => (log += d));
 
 let failures = 0;
 let passes = 0;
@@ -68,7 +69,7 @@ function check(name, ok, detail = "") {
 }
 
 async function shutdown(code) {
-  wrangler.kill("SIGINT");
+  server.kill("SIGTERM");
   relay.close();
   mock.close();
   await sleep(300);
@@ -83,10 +84,10 @@ try {
   }
   if (!up) {
     console.log(log);
-    throw new Error("wrangler dev did not start");
+    throw new Error("the web server did not start");
   }
 
-  const web = { origin: SITE, "x-qubit-web": "1", "content-type": "application/json" };
+  const web = { origin: ORIGIN, "x-qubit-web": "1", "content-type": "application/json" };
   const get = (path, headers = {}) => fetch(SITE + path, { headers, redirect: "manual" });
   const post = (path, body, headers = web) => fetch(SITE + path, { method: "POST", headers, body: JSON.stringify(body ?? {}), redirect: "manual" });
 
@@ -131,7 +132,7 @@ try {
   console.log("CSRF");
   {
     const email = { email: "ada@acme.dev" };
-    let r = await post("/api/v1/auth/prelogin", email, { origin: SITE, "content-type": "application/json" });
+    let r = await post("/api/v1/auth/prelogin", email, { origin: ORIGIN, "content-type": "application/json" });
     check("POST without X-Qubit-Web -> 403", r.status === 403, `${r.status}`);
     r = await post("/api/v1/auth/prelogin", email, { ...web, origin: "https://evil.example" });
     check("POST with a foreign Origin -> 403", r.status === 403, `${r.status}`);
