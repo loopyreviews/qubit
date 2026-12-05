@@ -4,9 +4,12 @@ import { Button, DownloadButton } from "./components/controls.tsx";
 import { Lockup } from "./components/icon.tsx";
 import { Bone, Card, EmptyState, PageHeader, RowsSkeleton } from "./components/page.tsx";
 import { AccountPage } from "./pages/account.tsx";
+import { AdminPage } from "./pages/admin.tsx";
 import { AuditPage } from "./pages/audit.tsx";
 import { BillingPage } from "./pages/billing.tsx";
+import { MagicPage } from "./pages/magic.tsx";
 import { MembersPage } from "./pages/members.tsx";
+import { SetupPage } from "./pages/setup.tsx";
 import { SignInPage } from "./pages/signin.tsx";
 import { navigate, orgPath, parseRoute, safeNext, signinPath, useLocation } from "./router.ts";
 import { useSession } from "./session.tsx";
@@ -30,14 +33,26 @@ export function App() {
 
   useEffect(() => {
     const org = route.name === "org" ? session.orgs.find((o) => o.id === route.orgId) : null;
-    const page = route.name === "org" && route.section ? TITLES[route.section] : route.name === "account" ? "Profile" : null;
-    if (route.name !== "signin") {
+    const page = route.name === "org" && route.section ? TITLES[route.section] : route.name === "account" ? "Profile" : route.name === "admin" ? "Server" : null;
+    if (route.name !== "signin" && route.name !== "magic" && route.name !== "setup") {
       document.title = [page, org?.name, "Qubit"].filter(Boolean).join(" · ");
     }
   }, [route, session.orgs]);
 
   if (session.status === "loading" || redirect) {
-    return route.name === "signin" ? null : <LoadingShell />;
+    return route.name === "signin" || route.name === "magic" || route.name === "setup" ? null : <LoadingShell />;
+  }
+  if (route.name === "setup") {
+    return <SetupPage />;
+  }
+  if (route.name === "magic") {
+    return (
+      <MagicPage
+        onSignedIn={async () => {
+          await session.refresh();
+        }}
+      />
+    );
   }
   if (session.status === "error") {
     return (
@@ -49,6 +64,7 @@ export function App() {
   if (route.name === "signin") {
     return (
       <SignInPage
+        magicLink={session.server?.magic_link === true}
         onSignedIn={async () => {
           await session.refresh();
         }}
@@ -62,6 +78,13 @@ export function App() {
     return (
       <Shell orgId={null} active="profile">
         <AccountPage />
+      </Shell>
+    );
+  }
+  if (route.name === "admin") {
+    return (
+      <Shell orgId={null} active="admin">
+        <AdminPage />
       </Shell>
     );
   }
@@ -93,6 +116,14 @@ function useRedirect(route: ReturnType<typeof parseRoute>, url: URL, session: Re
     return null;
   }
   const signedIn = session.status === "signed-in";
+  // The setup wizard and an email link run on their own; a fresh server sends everything else to
+  // the wizard.
+  if (route.name === "setup" || route.name === "magic") {
+    return null;
+  }
+  if (session.server?.setup_needed) {
+    return "/setup";
+  }
   if (route.name === "signin") {
     if (!signedIn) {
       return null;
@@ -109,6 +140,9 @@ function useRedirect(route: ReturnType<typeof parseRoute>, url: URL, session: Re
   }
   if (!signedIn) {
     return signinPath(url.pathname + url.search);
+  }
+  if (route.name === "admin" && !session.account?.is_admin) {
+    return "/orgs";
   }
   if (route.name === "orgs" && session.orgs[0]) {
     return orgPath(session.orgs[0].id);

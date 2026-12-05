@@ -12,6 +12,11 @@ export interface ServerInfo {
   smtp_enabled: boolean;
   /** Being added: false on self-hosted servers without Stripe. Missing = false. */
   billing?: boolean;
+  /** No accounts yet: every route goes to the first-run setup at /setup. */
+  setup_needed?: boolean;
+  /** Email sign-in links are available (email configured and the dashboard URL known). */
+  magic_link?: boolean;
+  web_url?: string | null;
 }
 
 export interface PreloginResponse {
@@ -26,6 +31,8 @@ export interface Account {
   name: string;
   totp_enabled: boolean;
   public_keys: PublicKeys;
+  /** Server administrator (set up the server, manages its email provider). */
+  is_admin?: boolean;
 }
 
 export interface Org {
@@ -101,4 +108,39 @@ export interface UrlResponse {
 
 export function canManage(role: Role) {
   return role === "owner" || role === "admin";
+}
+
+// ------------------------------------------------------------------ First-run setup and admin
+
+/** POST /setup/account and /auth/register body: built by the vault's own code (src/wasm). */
+export type RegisterRequest = Record<string, unknown> & { email: string; name: string };
+
+export type EmailProvider = "ses" | "smtp";
+export type SmtpSecurity = "tls" | "starttls" | "none";
+
+export interface EmailView {
+  configured: boolean;
+  source: "env" | "settings" | null;
+  provider: EmailProvider | null;
+  from: string | null;
+  ses?: { region: string; access_key_id: string } | null;
+  smtp?: { host: string; port: number; security: SmtpSecurity; username: string | null } | null;
+  /** False when the server's environment sets it. */
+  editable: boolean;
+  /** An email-link (web) session: changes need a master-password sign-in. */
+  password_required: boolean;
+}
+
+export type EmailSettings =
+  | { provider: "ses"; region: string; access_key_id: string; secret_access_key?: string; from: string }
+  | { provider: "smtp"; host: string; port: number; security: SmtpSecurity; username?: string; password?: string; from: string };
+
+export interface AdminOverview {
+  version: string;
+  users: number;
+  orgs: number;
+  signups_allowed: boolean;
+  public_url: string | null;
+  web_url: string | null;
+  email: EmailView;
 }

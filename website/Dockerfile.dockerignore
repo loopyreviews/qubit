@@ -1,0 +1,10 @@
+# website/Dockerfile builds from the repository root; BuildKit reads this file for it.
+**/node_modules
+**/target
+website/dist
+website/app/dist
+website/app/src/wasm
+website/.wrangler
+website/.cloudflare
+website/screenshots
+website/app/screenshots

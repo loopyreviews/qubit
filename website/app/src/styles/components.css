@@ -337,7 +337,8 @@
 
 .menu {
   position: fixed;
-  z-index: 60;
+  /* Above the modal (70): pickers open inside modals. Below tooltips (80). */
+  z-index: 75;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -363,6 +364,27 @@
     opacity: 1;
     transform: none;
   }
+}
+
+/* A picker's search sits at the top of its menu, at the option rows' height, and stays put while the list scrolls. */
+.menu-search {
+  position: sticky;
+  top: -6px;
+  z-index: 1;
+  flex: none;
+  margin: -6px -6px 4px;
+  padding: 6px 6px 0;
+  background: var(--popover);
+}
+.menu-search .search {
+  width: 100%;
+  height: 34px;
+}
+.menu-empty {
+  padding: 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
 }
 
 .menu-option {

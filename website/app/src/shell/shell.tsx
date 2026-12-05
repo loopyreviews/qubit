@@ -10,7 +10,7 @@ import { displayName } from "../lib/format.ts";
 import { navigate, orgPath, type OrgSection } from "../router.ts";
 import { useSession } from "../session.tsx";
 
-export type NavKey = OrgSection | "profile";
+export type NavKey = OrgSection | "profile" | "admin";
 
 interface NavItem {
   key: NavKey;
@@ -21,7 +21,7 @@ interface NavItem {
 }
 
 function useNav(org: Org | null): { title: string; items: NavItem[] }[] {
-  const { billing } = useSession();
+  const { billing, account } = useSession();
   const groups: { title: string; items: NavItem[] }[] = [];
   if (org) {
     const items: NavItem[] = [
@@ -36,6 +36,9 @@ function useNav(org: Org | null): { title: string; items: NavItem[] }[] {
     groups.push({ title: "Organization", items });
   }
   groups.push({ title: "Account", items: [{ key: "profile", label: "Profile", icon: "user", href: "/account" }] });
+  if (account?.is_admin) {
+    groups.push({ title: "Admin", items: [{ key: "admin", label: "Server", icon: "server", href: "/admin" }] });
+  }
   return groups;
 }
 

@@ -1,6 +1,6 @@
 // Who is signed in, their organizations and what the server offers, loaded once at start.
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, ApiError } from "./api/client.ts";
+import { api, ApiError, SESSION_ENDED } from "./api/client.ts";
 import type { Account, Org, ServerInfo } from "./api/types.ts";
 
 export interface Session {
@@ -61,6 +61,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    const ended = () => {
+      setAccount(null);
+      setOrgs([]);
+      setStatus("signed-out");
+    };
+    window.addEventListener(SESSION_ENDED, ended);
+    return () => window.removeEventListener(SESSION_ENDED, ended);
+  }, []);
 
   const value: Session = { status, server, account, orgs, billing: server?.billing === true, refresh, signOut };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

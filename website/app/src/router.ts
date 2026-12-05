@@ -3,6 +3,9 @@ import { useSyncExternalStore } from "react";
 
 export type Route =
   | { name: "signin" }
+  | { name: "magic" }
+  | { name: "setup" }
+  | { name: "admin" }
   | { name: "account" }
   | { name: "orgs" }
   | { name: "org"; orgId: string; section: OrgSection | null }
@@ -48,6 +51,15 @@ export function parseRoute(pathname: string): Route {
   const p = pathname.replace(/\/+$/, "") || "/";
   if (p === "/signin") {
     return { name: "signin" };
+  }
+  if (p === "/signin/magic") {
+    return { name: "magic" };
+  }
+  if (p === "/setup") {
+    return { name: "setup" };
+  }
+  if (p === "/admin") {
+    return { name: "admin" };
   }
   if (p === "/account") {
     return { name: "account" };

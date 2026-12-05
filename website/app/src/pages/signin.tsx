@@ -7,7 +7,7 @@ import { kdfAcceptable } from "../auth/derive.ts";
 import { deriveInWorker } from "../auth/kdf.ts";
 import { Button, DownloadButton } from "../components/controls.tsx";
 import { PasswordField, TextField } from "../components/fields.tsx";
-import { Lockup } from "../components/icon.tsx";
+import { Icon, Lockup } from "../components/icon.tsx";
 import { ErrorLine } from "../components/page.tsx";
 import { emailError, passwordError, totpError } from "../lib/validation.ts";
 import { useTheme } from "../lib/theme.ts";
@@ -17,13 +17,14 @@ const MESSAGES: Record<string, string> = {
   invalid_credentials: "Wrong email or master password.",
   totp_invalid: "That code is wrong or was already used.",
   rate_limited: "Too many attempts. Try again in a minute.",
+  email_not_configured: "Email sign-in isn’t set up on this server. Use your master password.",
 };
 
-export function SignInPage({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
+export function SignInPage({ onSignedIn, magicLink = false }: { onSignedIn: () => Promise<void>; magicLink?: boolean }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-  const [step, setStep] = useState<"password" | "totp">("password");
+  const [step, setStep] = useState<"password" | "totp" | "magic" | "sent">("password");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -102,6 +103,32 @@ export function SignInPage({ onSignedIn }: { onSignedIn: () => Promise<void> }) 
     }
   };
 
+  const submitMagic = async (e: FormEvent) => {
+    e.preventDefault();
+    setSubmitted(true);
+    if (emailError(email)) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/auth/magic/start", { method: "POST", body: { email: email.trim().toLowerCase() } });
+      setStep("sent");
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toMagic = () => {
+    setStep("magic");
+    setPassword("");
+    setError(null);
+    setSubmitted(false);
+    setTouched({});
+  };
+
   const back = () => {
     setStep("password");
     setCode("");
@@ -146,8 +173,51 @@ export function SignInPage({ onSignedIn }: { onSignedIn: () => Promise<void> }) 
             <Button type="submit" tone="primary" size="pill" block busy={busy} disabled={submitted && !!(emailError(email) || passwordError(password))}>
               Sign in
             </Button>
+            {magicLink ? (
+              <Button tone="secondary" size="pill" icon="mail" block onClick={toMagic}>
+                Email me a link
+              </Button>
+            ) : null}
             <p className="signin-note">Your master password never leaves this browser.</p>
           </form>
+        ) : step === "magic" ? (
+          <form className="signin-form" onSubmit={submitMagic} noValidate>
+            <h1 className="signin-title">Email me a link</h1>
+            <TextField
+              label="Email"
+              icon="mail"
+              type="email"
+              autoComplete="username"
+              autoFocus
+              value={email}
+              onChange={setEmail}
+              onBlur={() => setTouched((t) => ({ ...t, email: true }))}
+              error={emailErr}
+            />
+            {error ? <ErrorLine>{error}</ErrorLine> : null}
+            <div className="signin-buttons">
+              <Button tone="secondary" size="pill" onClick={back} disabled={busy}>
+                Back
+              </Button>
+              <Button type="submit" tone="primary" size="pill" icon="send" busy={busy} disabled={submitted && !!emailError(email)}>
+                Send link
+              </Button>
+            </div>
+          </form>
+        ) : step === "sent" ? (
+          <div className="signin-result">
+            <span className="signin-result-pic">
+              <Icon name="mail" size={22} />
+              <span className="result-check">
+                <Icon name="check" size={11} />
+              </span>
+            </span>
+            <h1 className="signin-title">Check your email</h1>
+            <p className="signin-result-line">Open the link we sent to {email.trim().toLowerCase()}.</p>
+            <Button tone="secondary" size="pill" block onClick={back}>
+              Back to sign in
+            </Button>
+          </div>
         ) : (
           <form className="signin-form" onSubmit={submitCode} noValidate>
             <h1 className="signin-title">Two-factor code</h1>

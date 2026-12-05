@@ -4,6 +4,7 @@ import markFace from "../brand/mark-face.svg?raw";
 import markSliver from "../brand/mark-sliver.svg?raw";
 import wordmark from "../brand/wordmark.svg?raw";
 import apple from "../brand/apple.svg?raw";
+import aws from "../brand/aws.svg?raw";
 
 const files = import.meta.glob<string>("../icons/*.svg", { query: "?raw", import: "default", eager: true });
 
@@ -39,11 +40,16 @@ export type IconName =
   | "mail"
   | "moon"
   | "plus"
+  | "refresh"
   | "search"
+  | "send"
+  | "server"
   | "shield"
   | "shield-check"
   | "shield-lock"
   | "sun"
+  | "terminal-2"
+  | "trash"
   | "user"
   | "user-plus"
   | "users"
@@ -65,6 +71,11 @@ export function AppleLogo({ size = 16 }: { size?: number }) {
   return (
     <span className="icon" style={{ width: size, height: size }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: strip(apple) }} />
   );
+}
+
+/** The AWS mark: the wordmark in the text colour, the smile in AWS orange. */
+export function AwsLogo({ size = 16 }: { size?: number }) {
+  return <span className="icon aws-logo" style={{ width: size, height: size }} aria-hidden="true" dangerouslySetInnerHTML={{ __html: strip(aws) }} />;
 }
 
 function strip(svg: string) {

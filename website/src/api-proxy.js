@@ -7,8 +7,13 @@ export const SESSION_COOKIE = "qubit_session";
 export const DEFAULT_API_ORIGIN = "https://cloud.usequbit.app";
 
 // Account creation, recovery and vault sync need the app's own cryptography; the web only manages.
+// First-run setup (/setup/*) is for self-hosted servers, which serve the dashboard themselves;
+// Qubit Cloud never needs it.
 const BLOCKED_EXACT = new Set(["/api/v1/auth/register", "/api/v1/sync/push", "/api/v1/sync/pull"]);
-const BLOCKED_PREFIX = ["/api/v1/auth/recover/"];
+const BLOCKED_PREFIX = ["/api/v1/auth/recover/", "/api/v1/setup/"];
+
+// Answers that carry a new session token: it goes into the HttpOnly cookie, never to the page.
+const SESSION_PATHS = new Set(["/api/v1/auth/login", "/api/v1/auth/magic/finish"]);
 
 // Only these request headers reach the server; cookies and the browser's Authorization never do.
 const FORWARD_HEADERS = ["content-type", "accept", "accept-language", "user-agent"];
@@ -46,7 +51,7 @@ export async function proxyApi(request, env, fetchImpl = fetch) {
     }
   }
   const token = readCookie(request.headers.get("cookie"), SESSION_COOKIE);
-  const isLogin = path === "/api/v1/auth/login";
+  const isLogin = SESSION_PATHS.has(path);
   if (token && !isLogin) {
     headers.set("authorization", `Bearer ${token}`);
   }

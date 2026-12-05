@@ -44,7 +44,7 @@ const APP_CSP = [
 ].join("; ");
 
 // Paths the SPA renders; each gets the app's HTML. Anything else under them is a 404.
-const APP_ROUTES = /^\/(signin|account|orgs(\/[A-Za-z0-9-]{1,64}(\/(members|billing|audit))?)?)\/?$/;
+const APP_ROUTES = /^\/(setup|admin|signin(\/magic)?|account|orgs(\/[A-Za-z0-9-]{1,64}(\/(members|billing|audit))?)?)\/?$/;
 const APP_HTML = "/app";
 
 // Files under /assets/ (build.mjs) and /app-assets/ (Vite) carry a content hash in their name.

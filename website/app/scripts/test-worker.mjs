@@ -4,6 +4,7 @@
 // A recording relay sits between the Worker and the mock so the test can see exactly what the
 // Worker sends upstream, and it adds an upstream Set-Cookie the Worker must drop.
 import { spawn } from "node:child_process";
+import { readdir } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -104,7 +105,7 @@ try {
   console.log("Dashboard routes");
   const appHtml = await (await get("/signin")).text();
   const assetJs = appHtml.match(/\/app-assets\/[^"]+\.js/)?.[0];
-  for (const path of ["/signin", "/signin?next=billing", "/account", "/orgs", "/orgs/0b8e2a4c-1d2e-4f50-9a6b-7c8d9e0f1a2b", "/orgs/abc/members", "/orgs/abc/billing", "/orgs/abc/audit/"]) {
+  for (const path of ["/signin", "/signin?next=billing", "/signin/magic", "/setup", "/admin", "/account", "/orgs", "/orgs/0b8e2a4c-1d2e-4f50-9a6b-7c8d9e0f1a2b", "/orgs/abc/members", "/orgs/abc/billing", "/orgs/abc/audit/"]) {
     const r = await get(path);
     const html = await r.text();
     const csp = r.headers.get("content-security-policy") ?? "";
@@ -114,7 +115,7 @@ try {
       `${r.status}`,
     );
   }
-  for (const path of ["/orgs/abc/settings", "/orgs/a/b/c", "/app-nope", "/account/x"]) {
+  for (const path of ["/orgs/abc/settings", "/orgs/a/b/c", "/app-nope", "/account/x", "/setup/x", "/signin/magic/x", "/admin/email"]) {
     const r = await get(path);
     await r.arrayBuffer();
     check(`${path} -> 404`, r.status === 404, `${r.status}`);
@@ -127,6 +128,15 @@ try {
     await h.arrayBuffer();
     check("app HTML revalidates", h.headers.get("cache-control") === "public, max-age=0, must-revalidate", h.headers.get("cache-control"));
     check("app HTML has HSTS and DENY framing", !!h.headers.get("strict-transport-security") && h.headers.get("x-frame-options") === "DENY");
+    // The vault's account creation (crates/qubit-wasm) ships as a hashed asset next to its worker.
+    const wasm = (await readdir(join(WEBSITE, "dist/app-assets"))).find((n) => n.endsWith(".wasm"));
+    const w = wasm ? await get(`/app-assets/${wasm}`) : null;
+    const bytes = w ? new Uint8Array(await w.arrayBuffer()) : new Uint8Array();
+    check(
+      `/app-assets/${wasm} is application/wasm, immutable, with the app CSP`,
+      !!w && w.status === 200 && w.headers.get("content-type") === "application/wasm" && !!w.headers.get("cache-control")?.includes("immutable") && (w.headers.get("content-security-policy") ?? "").includes("'wasm-unsafe-eval'") && bytes[0] === 0 && bytes[1] === 0x61,
+      `${wasm} ${w?.status} ${w?.headers.get("content-type")}`,
+    );
   }
 
   console.log("CSRF");
@@ -156,6 +166,10 @@ try {
     ["POST", "/api/v1/auth/recover/finish"],
     ["POST", "/api/v1/sync/push"],
     ["GET", "/api/v1/sync/pull"],
+    // First-run setup is for self-hosted servers serving the dashboard themselves.
+    ["POST", "/api/v1/setup/check"],
+    ["POST", "/api/v1/setup/account"],
+    ["POST", "/api/v1/setup"],
   ]) {
     seen = [];
     const r = method === "GET" ? await get(path) : await post(path, {});
@@ -226,6 +240,35 @@ try {
     const role = await fetch(`${SITE}/api/v1/orgs/${acme.id}/members/x/role`, { method: "PUT", headers: { cookie: jar, "content-type": "application/json" }, body: '{"role":"admin"}' });
     await role.arrayBuffer();
     check("PUT with the cookie but no X-Qubit-Web -> 403", role.status === 403, `${role.status}`);
+  }
+
+  console.log("Email sign-in links");
+  {
+    seen = [];
+    const bad = await post("/api/v1/auth/magic/finish", { token: "qbm_nope" }, { ...web, cookie: "qubit_session=stale" });
+    const badBody = await bad.json();
+    check("unknown link -> 401 magic_link_invalid, no session cookie", bad.status === 401 && badBody.error === "magic_link_invalid" && !bad.headers.getSetCookie().some((c) => /^qubit_session=qbs_/.test(c)), `${bad.status} ${badBody.error}`);
+    check("magic finish sends no Authorization upstream", !seen.at(-1)?.headers.authorization, seen.at(-1)?.headers.authorization);
+
+    const totp = await post("/api/v1/auth/magic/finish", { token: "qbm_demo_grace" });
+    const totpBody = await totp.json();
+    check("two-factor account -> 401 totp_required, no cookie", totp.status === 401 && totpBody.error === "totp_required" && !totp.headers.getSetCookie().some((c) => /^qubit_session=qbs_/.test(c)));
+
+    const r = await post("/api/v1/auth/magic/finish", { token: "qbm_demo_ada" }, { ...web, authorization: "Bearer forged" });
+    const body = await r.json();
+    const set = r.headers.getSetCookie().find((c) => c.startsWith("qubit_session="));
+    check("magic finish -> 200 sets qubit_session HttpOnly; Secure; SameSite=Lax", r.status === 200 && !!set && /HttpOnly/.test(set) && /Secure/.test(set) && /SameSite=Lax/.test(set) && /^qubit_session=qbs_/.test(set), set);
+    check("magic finish strips token from the JSON", !("token" in body) && body.account?.email === "ada@acme.dev", JSON.stringify(Object.keys(body)));
+    const magicJar = set.split(";")[0];
+
+    const acct = await (await get("/api/v1/account", { cookie: magicJar })).json();
+    check("the link's cookie is a session (GET /account, is_admin)", acct.email === "ada@acme.dev" && acct.is_admin === true);
+    const overview = await get("/api/v1/admin/overview", { cookie: magicJar });
+    const ov = await overview.json();
+    check("GET /admin/overview through the proxy -> 200, web session flagged", overview.status === 200 && ov.email?.password_required === true, `${overview.status}`);
+    const put = await fetch(`${SITE}/api/v1/admin/email`, { method: "PUT", headers: { ...web, cookie: magicJar }, body: JSON.stringify({ provider: "smtp", host: "smtp.example.com", port: 587, security: "starttls", from: "noreply@example.com" }) });
+    const putBody = await put.json();
+    check("PUT /admin/email with a web session -> 403 password_required", put.status === 403 && putBody.error === "password_required", `${put.status} ${putBody.error}`);
   }
   {
     const r = await post("/api/v1/auth/logout", {}, { ...web, cookie: jar });

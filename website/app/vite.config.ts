@@ -7,7 +7,7 @@ import { defineConfig, type Plugin } from "vite";
 const MOCK_PORT = Number(process.env.MOCK_PORT ?? 8788);
 
 // The same SPA routes the Worker answers with the app's HTML (src/worker.js APP_ROUTES).
-const APP_ROUTES = /^\/(signin|account|orgs(\/[A-Za-z0-9-]{1,64}(\/(members|billing|audit))?)?)\/?$/;
+const APP_ROUTES = /^\/(setup|admin|signin(\/magic)?|account|orgs(\/[A-Za-z0-9-]{1,64}(\/(members|billing|audit))?)?)\/?$/;
 
 const spaRoutes: Plugin = {
   name: "qubit-spa-routes",

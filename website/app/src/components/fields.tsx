@@ -1,6 +1,6 @@
 // Filled pill fields as ssh/widgets.rs field(): optional icon, red ring when invalid, the error as a
 // red line directly under the field (a column, never beside it).
-import { useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { Icon, type IconName } from "./icon.tsx";
 import { Menu, MenuOption } from "./overlay.tsx";
 
@@ -83,11 +83,44 @@ export interface PickerOption<T extends string> {
 }
 
 /** Dropdown trigger (visible fill at rest, rotating chevron) over our own menu. */
-export function Picker<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: PickerOption<T>[]; onChange: (v: T) => void }) {
+export function Picker<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  searchable = false,
+}: {
+  label: string;
+  value: T;
+  options: PickerOption<T>[];
+  onChange: (v: T) => void;
+  /** A search field on top of the menu, for long lists. */
+  searchable?: boolean;
+}) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const current = options.find((o) => o.value === value) ?? options[0];
   const id = useId();
+  const q = query.trim().toLowerCase();
+  const shown = q ? options.filter((o) => o.title.toLowerCase().includes(q) || o.desc?.toLowerCase().includes(q)) : options;
+  const choose = (v: T) => {
+    onChange(v);
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
+  useEffect(() => {
+    if (!open || !searchable) {
+      return;
+    }
+    setQuery("");
+    // After the menu has placed itself and focused its first option.
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => search.current?.focus({ preventScroll: true })));
+    return () => cancelAnimationFrame(raf);
+  }, [open, searchable]);
+
   return (
     <div className="field">
       <span id={id} className="field-label">
@@ -111,7 +144,28 @@ export function Picker<T extends string>({ label, value, options, onChange }: { 
         <Icon name="chevron-down" size={12} className="picker-chev" />
       </button>
       <Menu anchor={trigger} open={open} onClose={() => setOpen(false)} label={label} width={Math.max(300, trigger.current?.offsetWidth ?? 0)}>
-        {options.map((o) => (
+        {searchable ? (
+          <div className="menu-search">
+            <div className="search">
+              <Icon name="search" size={13} className="search-icon" />
+              <input
+                ref={search}
+                type="search"
+                aria-label={`Search ${label.toLowerCase()}`}
+                placeholder="Search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && shown[0]) {
+                    e.preventDefault();
+                    choose(shown[0].value);
+                  }
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
+        {shown.map((o) => (
           <MenuOption
             key={o.value}
             icon={o.icon}
@@ -119,14 +173,76 @@ export function Picker<T extends string>({ label, value, options, onChange }: { 
             title={o.title}
             desc={o.desc}
             selected={o.value === value}
-            onSelect={() => {
-              onChange(o.value);
-              setOpen(false);
-              trigger.current?.focus();
-            }}
+            onSelect={() => choose(o.value)}
           />
         ))}
+        {searchable && !shown.length ? <span className="menu-empty">No matches</span> : null}
       </Menu>
     </div>
+  );
+}
+
+/** A segmented switch: one pill slides to the chosen tab. */
+export function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string; icon?: ReactNode }[];
+  onChange: (v: T) => void;
+}) {
+  const i = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  );
+  return (
+    <div
+      className="segmented"
+      role="tablist"
+      aria-label={label}
+      style={{
+        ["--seg-n" as string]: options.length,
+        ["--seg-i" as string]: i,
+      }}
+    >
+      <span className="segmented-pill" aria-hidden="true" />
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="tab"
+          aria-selected={o.value === value}
+          className={`segmented-tab ${o.value === value ? "is-active" : ""}`}
+          onClick={() => onChange(o.value)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+              e.preventDefault();
+              const next = options[(i + (e.key === "ArrowRight" ? 1 : options.length - 1)) % options.length];
+              onChange(next.value);
+              const tabs = e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role=tab]");
+              tabs?.[options.indexOf(next)]?.focus();
+            }
+          }}
+        >
+          {o.icon}
+          <span>{o.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Our own checkbox: a row with a drawn check, never the browser's. */
+export function CheckRow({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={checked} className={`check-row ${checked ? "is-checked" : ""}`} onClick={() => onChange(!checked)}>
+      <span className="check-box" aria-hidden="true">
+        {checked ? <Icon name="check" size={11} /> : null}
+      </span>
+      <span>{children}</span>
+    </button>
   );
 }
