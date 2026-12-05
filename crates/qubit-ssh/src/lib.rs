@@ -276,6 +276,25 @@ impl SftpSession {
     ) -> Result<()> {
         self.upload_impl(local, remote, progress).await
     }
+    /// Upload local files and folders (recursively) into the remote directory `dir`, reporting
+    /// `(bytes_done, bytes_total)` for the whole batch.
+    pub async fn upload_many(
+        &self,
+        locals: Vec<std::path::PathBuf>,
+        dir: &str,
+        progress: mpsc::UnboundedSender<(u64, u64)>,
+    ) -> Result<()> {
+        self.upload_many_impl(locals, dir, progress).await
+    }
+    /// Download each `(remote, local, is_dir)`, folders recursively, reporting
+    /// `(bytes_done, bytes_total)` for the whole batch.
+    pub async fn download_many(
+        &self,
+        items: Vec<(String, std::path::PathBuf, bool)>,
+        progress: mpsc::UnboundedSender<(u64, u64)>,
+    ) -> Result<()> {
+        self.download_many_impl(items, progress).await
+    }
     pub async fn mkdir(&self, path: &str) -> Result<()> {
         self.mkdir_impl(path).await
     }

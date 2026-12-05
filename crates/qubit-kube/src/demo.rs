@@ -530,6 +530,17 @@ fn make_sts(name: &str, ns: &str, desired: i32, ready: i32, svc: &str, age: &str
     }
 }
 
+/// `"443:8443/TCP, 80:8080/TCP"` → a Service's `spec.ports`.
+fn demo_ports(spec: &str) -> serde_json::Value {
+    spec.split(',')
+        .filter_map(|p| {
+            let p = p.trim().trim_end_matches("/TCP");
+            let (port, target) = p.split_once(':').unwrap_or((p, p));
+            Some(json!({ "port": port.parse::<u16>().ok()?, "targetPort": target.parse::<u16>().ok()?, "protocol": "TCP" }))
+        })
+        .collect()
+}
+
 fn make_service(name: &str, ns: &str, ty: &str, cip: &str, eip: &str, ports: &str, age: &str, ts: i64) -> ResourceRow {
     ResourceRow {
         uid: format!("svc-{ns}-{name}"),
@@ -557,7 +568,7 @@ fn make_service(name: &str, ns: &str, ty: &str, cip: &str, eip: &str, ports: &st
             "apiVersion": "v1",
             "kind": "Service",
             "metadata": { "name": name, "namespace": ns },
-            "spec": { "type": ty, "clusterIP": cip }
+            "spec": { "type": ty, "clusterIP": cip, "selector": { "app": name }, "ports": demo_ports(ports) }
         }),
     }
 }

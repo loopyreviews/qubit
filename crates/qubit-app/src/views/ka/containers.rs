@@ -144,6 +144,9 @@ impl Workspace {
             format!("Containers ({running_count})")
         };
         let uid = row.uid.clone();
+        // Live per-container usage from Prometheus or VictoriaMetrics (views/usage), for pods.
+        let usage = if is_pod { self.usage_for(row) } else { None };
+        let range_switch = usage.is_some().then(|| self.usage_range_switch(&t, cx));
         let cards = details.into_iter().enumerate().map(|(i, c)| {
             let fwd_ports = is_pod && !c.ports.is_empty() && !c.init;
             let running = c.state.as_deref() == Some("Running");
@@ -158,8 +161,16 @@ impl Workspace {
                 let col = status_color(c.state.as_deref().unwrap_or(""), &t);
                 qubit_status_pill(l, col, &t)
             });
+            let summary = row.containers.iter().find(|s| s.name == c.name);
+            let live = usage
+                .and_then(|u| u.containers.iter().find(|x| x.name == c.name))
+                .zip(summary)
+                .map(|(u, s)| crate::views::usage::container_usage(s, u, row, &t));
             let mut chips: Vec<String> = c.ports.clone();
-            chips.extend(c.resources.iter().cloned());
+            // With live usage the bars carry request and limit.
+            if live.is_none() {
+                chips.extend(c.resources.iter().cloned());
+            }
             let name = c.name.clone();
             let actions = {
                 let mut a = div().flex().items_center().flex_wrap().gap(px(5.0));
@@ -247,6 +258,7 @@ impl Workspace {
                     c.image.clone(),
                     alpha(t.accent, 0.28),
                 )))
+                .when_some(live, |d, l| d.child(l))
                 .when(!chips.is_empty(), |d| {
                     d.child(div().flex().items_center().flex_wrap().gap(px(4.0)).children(chips.into_iter().map(|c| qubit_tag_pill(c, &t))))
                 })
@@ -269,7 +281,14 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .gap(px(10.0))
-                .child(div().text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(t.muted).child(title))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_size(px(11.5)).font_weight(FontWeight::MEDIUM).text_color(t.muted).child(title))
+                        .children(range_switch),
+                )
                 .children(cards)
                 .into_any_element(),
         )

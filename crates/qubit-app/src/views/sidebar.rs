@@ -154,10 +154,10 @@ impl Workspace {
                                         })
                                         .children(group.kinds().iter().copied().map(|kind| {
                                             let active = self.kb_sidebar_kind() == kind;
-                                            let count = if kind == ResourceKind::PortForwards {
-                                                self.ka.forwards.len()
-                                            } else {
-                                                self.snapshot.count(kind, ns_filter)
+                                            let count = match kind {
+                                                ResourceKind::PortForwards => self.ka.forwards.len(),
+                                                ResourceKind::Forwards => self.forwards.list.len(),
+                                                _ => self.snapshot.count(kind, ns_filter),
                                             };
                                             let is_warn = kind == ResourceKind::Events
                                                 && self.snapshot.overview.warning_events > 0;

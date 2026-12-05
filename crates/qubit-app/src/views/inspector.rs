@@ -538,6 +538,8 @@ impl Workspace {
     ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let reveal_secrets = self.reveal_secrets;
+        let usage = self.usage_for(row);
+        let extras = usage.and_then(|u| super::usage::pod_extras(u, &t));
 
         div()
             .id("insp-overview-scroll")
@@ -639,6 +641,8 @@ impl Workspace {
                         .child(meter_row("Memory", fmt_gib(u.mem_gib), u.mem_pct, t.accent)),
                 )
             })
+            // Network and volume fill, beside the pod's own usage.
+            .when_some(extras, |d, e| d.child(e))
             // Summary Metadata Card
             .child(
                 qubit_card(&t)

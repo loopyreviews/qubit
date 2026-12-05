@@ -142,6 +142,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-}", SshNextTab, ssh),
         KeyBinding::new("cmd-shift-[", SshPrevTab, ssh),
         KeyBinding::new("cmd-{", SshPrevTab, ssh),
+        // Ctrl+Tab cycles sessions like a browser; bound here so the terminal never sees it.
+        KeyBinding::new("ctrl-tab", SshNextTab, ssh),
+        KeyBinding::new("ctrl-shift-tab", SshPrevTab, ssh),
         KeyBinding::new("cmd-n", SshNewHost, ssh),
         KeyBinding::new("cmd-l", SshLock, ssh),
         KeyBinding::new("cmd-1", SshTab1, ssh),
@@ -502,6 +505,8 @@ pub struct Workspace {
     pub row_drag_anchor: Option<usize>,
     pub context_menu_pos: Option<(f32, f32)>,
     pub context_menu_uid: Option<String>,
+    pub forwards: crate::views::forwards::ForwardState,
+    pub usage: crate::views::usage::UsageState,
     pub hidden_columns: HashMap<ResourceKind, HashSet<&'static str>>,
 
     // Inspector State
@@ -602,6 +607,7 @@ impl Workspace {
             Some("helm") => ResourceKind::HelmReleases,
             Some("crds") => ResourceKind::Crds,
             Some("argo") => ResourceKind::ArgoApps,
+            Some("forwards") => ResourceKind::Forwards,
             Some("secrets") => ResourceKind::Secrets,
             Some("portforwards") => ResourceKind::PortForwards,
             _ => ResourceKind::Overview,
@@ -758,6 +764,8 @@ impl Workspace {
             row_drag_anchor: None,
             context_menu_pos: None,
             context_menu_uid: None,
+            forwards: Default::default(),
+            usage: Default::default(),
             hidden_columns: HashMap::new(),
             selected_uid: None,
             last_inspected_row: None,
@@ -864,6 +872,19 @@ impl Workspace {
                         .await;
                     let ready = this
                         .update(cx, |ws, cx| {
+                            // Snapshots of the Forwards view need something in it.
+                            if !ws.loading && ws.active_kind == ResourceKind::Forwards && ws.forwards.list.is_empty() {
+                                let services: Vec<serde_json::Value> = ws
+                                    .snapshot
+                                    .rows(ResourceKind::Services)
+                                    .iter()
+                                    .take(4)
+                                    .map(|r| r.raw_json.clone())
+                                    .collect();
+                                for s in &services {
+                                    ws.forward_object(ResourceKind::Services, s, cx);
+                                }
+                            }
                             if ws.ssh_mode {
                                 ws.ssh.read(cx).settled
                             } else {
@@ -1272,7 +1293,7 @@ impl Workspace {
     /// materializes at most `table_page_size` rows per page so 13,000+ Events stay 120Hz.
     pub fn ensure_table_cache(&mut self) {
         self.kb_restore_rows();
-        if matches!(self.active_kind, ResourceKind::Overview | ResourceKind::ArgoApps | ResourceKind::PortForwards) {
+        if matches!(self.active_kind, ResourceKind::Overview | ResourceKind::ArgoApps | ResourceKind::PortForwards | ResourceKind::Forwards) {
             return;
         }
         if self.active_kind.is_tool_view() {
@@ -2377,6 +2398,9 @@ impl Render for Workspace {
         let selected_row = self.selected_resource().cloned();
         if let Some(ref row) = selected_row {
             self.last_inspected_row = Some(row.clone());
+            if !self.ssh_mode && self.inspector_tab == InspectorTab::Overview {
+                self.ensure_pod_usage(row, cx);
+            }
         }
         let ssh_mode = self.ssh_mode;
         let ssh_unlocked = self.ssh.read(cx).is_unlocked();
@@ -2670,6 +2694,8 @@ impl Render for Workspace {
                                 self.render_port_forwards(window, cx)
                             } else if self.active_kind.is_tool_view() {
                                 self.render_kb_view(window, cx)
+                            } else if self.active_kind == ResourceKind::Forwards {
+                                self.render_forwards(window, cx).into_any_element()
                             } else {
                                 self.render_resource_table(window, cx).into_any_element()
                             }),
@@ -2750,6 +2776,8 @@ impl Render for Workspace {
             // The welcome tour, a modal over everything else
             .when_some(self.tour, |d, tour| d.child(self.render_tour(tour, window, cx)))
             .children(self.render_agents_layer(window, cx))
+            // SFTP transfer cards, bottom right, above the toast while it shows
+            .child(self.ssh.update(cx, |s, cx| s.render_transfers(toast_p * 46.0, window, cx)))
             // Bottom-Right Pill Toast Notification (left circular icon badge + message + right × dismiss)
             .when_some(self.toast.clone(), |d, msg| {
                 let lower = msg.to_ascii_lowercase();

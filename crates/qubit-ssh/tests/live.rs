@@ -512,6 +512,34 @@ async fn sftp_round_trip() {
             .unwrap()
             .is_empty()
     );
+    // A folder tree plus a loose file up in one batch, then back down.
+    let tree = local_dir.join("tree");
+    std::fs::create_dir_all(tree.join("a/b")).unwrap();
+    std::fs::write(tree.join("top.txt"), b"top").unwrap();
+    std::fs::write(tree.join("a/b/deep.bin"), &data[..200_000]).unwrap();
+    let (ptx, mut prx) = mpsc::unbounded_channel();
+    sftp.upload_many(vec![tree.clone(), src.clone()], &dir, ptx).await.unwrap();
+    let mut last = (0, 0);
+    while let Ok(p) = prx.try_recv() {
+        last = p;
+    }
+    assert_eq!(last, (data.len() as u64 + 200_003, data.len() as u64 + 200_003));
+    assert_eq!(sftp.list_dir(&format!("{dir}/tree/a/b")).await.unwrap()[0].size, 200_000);
+    let back = local_dir.join("back");
+    let (ptx, _prx) = mpsc::unbounded_channel();
+    sftp.download_many(
+        vec![(format!("{dir}/tree"), back.join("tree"), true), (format!("{dir}/up.bin"), back.join("up.bin"), false)],
+        ptx,
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(back.join("tree/a/b/deep.bin")).unwrap(), &data[..200_000]);
+    assert_eq!(std::fs::read(back.join("tree/top.txt")).unwrap(), b"top");
+    assert_eq!(std::fs::read(back.join("up.bin")).unwrap(), data);
+    // Uploading the same folder again merges into it.
+    let (ptx, _prx) = mpsc::unbounded_channel();
+    sftp.upload_many(vec![tree.clone()], &dir, ptx).await.unwrap();
+
     // Recursive delete of a non-empty tree.
     sftp.mkdir(&format!("{dir}/sub/deeper")).await.unwrap();
     let (ptx, _prx) = mpsc::unbounded_channel();

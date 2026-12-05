@@ -1909,6 +1909,8 @@ impl Workspace {
         let row_uid_insp = row.uid.clone();
         let row_uid_logs = row.uid.clone();
         let row_uid_exec = row.uid.clone();
+        let row_obj_fwd = row.raw_json.clone();
+        let row_ns_fwd = row.name.clone();
         let row_name = row.name.clone();
         let row_ns = row.namespace.clone();
         let row_yaml = row.to_yaml(self.strip_managed_fields);
@@ -2136,6 +2138,24 @@ impl Workspace {
                                             this.popover = ActivePopover::None;
                                             this.select_resource_by_uid(&row_uid_exec, window, cx);
                                             this.set_inspector_tab(InspectorTab::Exec, window, cx);
+                                        })),
+                                )
+                            })
+                            .when(kind.supports_forward(), |d| {
+                                d.child(
+                                    menu_row("ctx-forward", "arrows-exchange", "Forward as .qubit".into(), false)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.popover = ActivePopover::None;
+                                            this.forward_object(kind, &row_obj_fwd, cx);
+                                        })),
+                                )
+                            })
+                            .when(kind == ResourceKind::Namespaces, |d| {
+                                d.child(
+                                    menu_row("ctx-forward-ns", "arrows-exchange", "Forward namespace".into(), false)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.popover = ActivePopover::None;
+                                            this.forward_namespace(&row_ns_fwd, cx);
                                         })),
                                 )
                             })

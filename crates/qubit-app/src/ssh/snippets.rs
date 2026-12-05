@@ -4,7 +4,7 @@
 use super::modal::{Modal, Sheet};
 use super::widgets::{
     Tone, btn, chips, empty_state, field, form_field, icon_btn, list_page, list_row, menu_option,
-    os_icon, page_header, parse_color, row_settle, search_field,
+    page_header, parse_color, row_settle, search_field,
 };
 use super::{F, SshWorkspace, validate};
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*};
@@ -72,10 +72,10 @@ impl SshWorkspace {
             .filter(|tab| tab.status == SshStatus::Connected)
             .map(|tab| (tab.id, tab.title.to_string()))
             .collect();
-        let hosts: Vec<(ItemId, String, Option<String>, Option<String>)> = self
+        let hosts: Vec<(ItemId, String, &'static str, Option<String>)> = self
             .all_of(ItemKind::Host)
             .filter_map(|i| match &i.item {
-                VaultItem::Host(h) => Some((i.id, super::resolve::display_name(h), h.os.clone(), h.color.clone())),
+                VaultItem::Host(h) => Some((i.id, super::resolve::display_name(h), super::widgets::host_glyph(h.icon.as_deref(), h.os.as_deref()), h.color.clone())),
                 _ => None,
             })
             .collect();
@@ -94,7 +94,7 @@ impl SshWorkspace {
             rows.push(
                 menu_option(
                     SharedString::from(format!("run-host-{host}")),
-                    os_icon(os.as_deref()),
+                    os,
                     parse_color(color.as_deref()),
                     name,
                     Some("New session".into()),

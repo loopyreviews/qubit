@@ -30,7 +30,7 @@ pub enum Modal {
     ImportConfig { hosts: Vec<ImportedHost>, selected: HashSet<usize>, error: Option<String> },
     ImportKnownHosts { entries: Vec<KnownHost>, selected: HashSet<usize>, error: Option<String> },
     SftpName { mkdir: bool, from: Option<String> },
-    SftpDelete { path: String, is_dir: bool },
+    SftpDelete { items: Vec<(String, bool)> },
     NewVault,
     NewOrg,
     JoinOrg,
@@ -199,8 +199,8 @@ impl SshWorkspace {
                 self.submit_import_known_hosts(entries, selected, window, cx)
             }
             Modal::SftpName { mkdir, from } => self.submit_sftp_name(mkdir, from, window, cx),
-            Modal::SftpDelete { path, is_dir } => {
-                self.sftp_remove(path, is_dir, cx);
+            Modal::SftpDelete { items } => {
+                self.sftp_remove(items, cx);
                 self.close_modal(window, cx);
             }
             Modal::NewVault => self.submit_new_vault(window, cx),
@@ -246,17 +246,7 @@ impl SshWorkspace {
                 self.sheet_import_known_hosts(entries, selected, error, cx)
             }
             Modal::SftpName { mkdir, .. } => self.sheet_sftp_name(mkdir, window, cx),
-            Modal::SftpDelete { path, is_dir } => Sheet::new(format!(
-                "Delete {}?",
-                path.rsplit('/').next().unwrap_or(&path)
-            ))
-            .line(if is_dir {
-                "The folder is removed from the server."
-            } else {
-                "The file is removed from the server."
-            })
-            .primary("Delete", Tone::Danger, true)
-            .width(400.0),
+            Modal::SftpDelete { items } => self.sheet_sftp_delete(&items),
             Modal::NewVault => self.sheet_name("New vault", "Create", window, cx),
             Modal::NewOrg => self.sheet_name("New organization", "Create", window, cx),
             Modal::JoinOrg => self.sheet_join_org(window, cx),
@@ -303,6 +293,11 @@ impl SshWorkspace {
                 layer = layer.child(self.sheet_frame(sheet, "ssh-modal", p, open, window, cx));
                 any = true;
             }
+        }
+
+        if let Some((x, y)) = self.sftp.as_ref().and_then(|s| s.menu).filter(|_| self.view == super::SshView::Sftp) {
+            layer = layer.child(self.render_sftp_menu(x, y, window, cx));
+            any = true;
         }
 
         if let Some((host_id, x, y)) = self.context_menu {

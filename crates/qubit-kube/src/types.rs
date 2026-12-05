@@ -62,6 +62,7 @@ impl ResourceGroup {
             ],
             Self::Network => &[
                 ResourceKind::Services,
+                ResourceKind::Forwards,
                 ResourceKind::Ingresses,
                 ResourceKind::Endpoints,
                 ResourceKind::NetworkPolicies,
@@ -138,6 +139,8 @@ pub enum ResourceKind {
     Checks,
     /// Effective RBAC rules for a subject, and who is bound to a role.
     Permissions,
+    /// Qubit's own port forwards (not a cluster resource).
+    Forwards,
 }
 
 impl ResourceKind {
@@ -174,6 +177,7 @@ impl ResourceKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
+            Self::Forwards => ".qubit Forwards",
             Self::Nodes => "Nodes",
             Self::Namespaces => "Namespaces",
             Self::Events => "Events",
@@ -214,6 +218,7 @@ impl ResourceKind {
     pub fn kubectl_name(self) -> &'static str {
         match self {
             Self::Overview => "all",
+            Self::Forwards => "portforward",
             Self::Nodes => "nodes",
             Self::Namespaces => "namespaces",
             Self::Events => "events",
@@ -254,6 +259,7 @@ impl ResourceKind {
     pub fn icon(self) -> &'static str {
         match self {
             Self::Overview => "gauge",
+            Self::Forwards => "arrows-exchange",
             Self::Nodes => "server",
             Self::Namespaces => "folder",
             Self::Events => "activity",
@@ -293,6 +299,7 @@ impl ResourceKind {
         !matches!(
             self,
             Self::Overview
+                | Self::Forwards
                 | Self::Nodes
                 | Self::Namespaces
                 | Self::Pvs
@@ -326,6 +333,14 @@ impl ResourceKind {
 
     pub fn supports_logs(self) -> bool {
         crate::logs::kind_has_logs(self)
+    }
+
+    /// Whether right-click offers Port forward.
+    pub fn supports_forward(self) -> bool {
+        matches!(
+            self,
+            Self::Services | Self::Pods | Self::Deployments | Self::StatefulSets | Self::DaemonSets | Self::ReplicaSets
+        )
     }
 
     pub fn supports_exec(self) -> bool {
@@ -493,6 +508,7 @@ impl ResourceKind {
             ],
             Self::Overview
             | Self::PortForwards
+            | Self::Forwards
             | Self::ApiResources
             | Self::Dynamic
             | Self::Xray

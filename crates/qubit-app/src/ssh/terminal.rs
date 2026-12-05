@@ -8,7 +8,7 @@
 use super::hosts::session_color;
 use super::modal::{Modal, Sheet};
 use super::resolve::{self, Defaults, ItemIndex};
-use super::widgets::{Tone, btn, empty_state, field, mono_pill, os_icon, parse_color, red, status_dot};
+use super::widgets::{Tone, btn, empty_state, field, host_glyph, host_squircle, mono_pill, parse_color, red, status_dot};
 use super::{Dropdown, F, SshView, SshWorkspace};
 use gpui::{
     AnyElement, Context, Entity, Focusable, FontWeight, Hsla, MouseButton, SharedString, Subscription, Task,
@@ -17,8 +17,8 @@ use gpui::{
 use qubit_model::{HostKeyInfo, ItemId, ItemKind, KnownHost, SshStatus, VaultItem};
 use qubit_ssh::{HostKeyReply, SshConfig, SshEvent, SshSessionHandle};
 use qubit_ui::{
-    Ease, FONT_MONO, FONT_SANS, GhosttyTerminal, QubitTheme, TerminalEvent, Transition, alpha,
-    qubit_icon, qubit_obsidian_pane, qubit_spinner, spx as px, tween, tween_from,
+    hex, Ease, FONT_MONO, FONT_SANS, GhosttyTerminal, QubitTheme, TerminalEvent, Transition, alpha,
+    Spring, qubit_icon, qubit_obsidian_pane, qubit_spinner, spring, spring_from, spring_track, spx as px, tween, tween_from,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -49,8 +49,22 @@ pub struct ClosingTab {
     pub id: u64,
     pub title: SharedString,
     pub color: Option<Hsla>,
+    pub glyph: SharedString,
     pub width: f32,
+    /// Where it sat in the strip, so it shrinks in place while its neighbours slide over.
+    pub x: f32,
 }
+
+/// A tab following the pointer: `x` is its left edge in strip units, `grab` where it was held.
+#[derive(Clone, Copy, Debug)]
+pub struct TabDrag {
+    pub id: u64,
+    pub grab: f32,
+    pub x: f32,
+}
+
+/// GPUI drag payload for a tab; the strip renders the tab itself, so the drag view is empty.
+struct DraggedSshTab;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeySource {
@@ -66,6 +80,10 @@ pub struct PendingHostKey {
 }
 
 const TAB_W: f32 = 196.0;
+/// Space between tabs in the strip.
+const TAB_GAP: f32 = 2.0;
+/// Strip height.
+const TAB_H: f32 = 30.0;
 
 impl SshWorkspace {
     fn tab(&self, id: u64) -> Option<&SshTab> {
@@ -402,11 +420,24 @@ impl SshWorkspace {
         self.focus_active_terminal(window, cx);
     }
 
+    /// A tab's squircle: its host's colour and icon as they are now (edits show up live).
+    fn tab_look(&self, tab: &SshTab) -> (Option<Hsla>, SharedString) {
+        let host = tab.host_id.and_then(|h| self.host(h));
+        let color = host.and_then(|h| parse_color(h.color.as_deref())).or(tab.color);
+        let glyph = host_glyph(host.and_then(|h| h.icon.as_deref()), host.and_then(|h| h.os.as_deref()));
+        (color, SharedString::from(glyph.to_string()))
+    }
+
     pub fn close_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.tabs.iter().position(|t| t.id == id) else { return };
+        let x: f32 = self.tabs[..ix].iter().map(|t| tab_width(&t.title) + TAB_GAP).sum();
+        if self.tab_drag.is_some_and(|d| d.id == id) {
+            self.tab_drag = None;
+        }
+        let (color, glyph) = self.tab_look(&self.tabs[ix]);
         let tab = self.tabs.remove(ix);
         let w = tab_width(&tab.title);
-        self.closing_tabs.push(ClosingTab { id: tab.id, title: tab.title.clone(), color: tab.color, width: w });
+        self.closing_tabs.push(ClosingTab { id: tab.id, title: tab.title.clone(), color, glyph, width: w, x });
         if self.sftp.as_ref().is_some_and(|s| s.tab_id == id) {
             self.sftp = None;
         }
@@ -747,7 +778,6 @@ impl SshWorkspace {
             .enumerate()
             .filter_map(|(i, id)| {
                 let h = self.host(*id)?.clone();
-                let accent = parse_color(h.color.as_deref()).unwrap_or(t.ink_soft);
                 let st = status.get(id).cloned();
                 let id = *id;
                 Some(
@@ -769,7 +799,7 @@ impl SshWorkspace {
                             this.modal = None;
                             this.connect(id, true, window, cx);
                         }))
-                        .child(qubit_icon(os_icon(h.os.as_deref()), 14.0, accent))
+                        .child(host_squircle(host_glyph(h.icon.as_deref(), h.os.as_deref()), parse_color(h.color.as_deref()), alpha(t.ink, 0.08), t.ink_soft, 22.0))
                         .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(t.ink).child(resolve::display_name(&h)))
                         .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(t.muted).child(super::hosts::target_of(&h)))
                         .when_some(st, |d, s| d.child(status_dot(session_color(&s, &t), 7.0)))
@@ -815,6 +845,46 @@ impl SshWorkspace {
         s
     }
 
+    // -- Dragging tabs --------------------------------------------------------------------------
+
+    fn begin_tab_drag(&mut self, id: u64, grab: f32, cx: &mut Context<Self>) {
+        let Some(ix) = self.tabs.iter().position(|t| t.id == id) else { return };
+        let x: f32 = self.tabs[..ix].iter().map(|t| tab_width(&t.title) + TAB_GAP).sum();
+        self.tab_drag = Some(TabDrag { id, grab, x });
+        cx.notify();
+    }
+
+    /// Moves the dragged tab's left edge to `x` and reorders once its centre passes a neighbour's.
+    fn drag_tab_to(&mut self, x: f32, cx: &mut Context<Self>) {
+        let Some(mut drag) = self.tab_drag else { return };
+        let Some(ix) = self.tabs.iter().position(|t| t.id == drag.id) else {
+            self.tab_drag = None;
+            return;
+        };
+        let w = tab_width(&self.tabs[ix].title);
+        let total: f32 = self.tabs.iter().map(|t| tab_width(&t.title) + TAB_GAP).sum::<f32>() - TAB_GAP;
+        drag.x = x.clamp(0.0, (total - w).max(0.0));
+        let centre = drag.x + w / 2.0;
+        let tab = self.tabs.remove(ix);
+        let (mut slot, mut edge) = (0, 0.0);
+        for t in &self.tabs {
+            let tw = tab_width(&t.title);
+            if centre > edge + tw / 2.0 {
+                slot += 1;
+            }
+            edge += tw + TAB_GAP;
+        }
+        self.tabs.insert(slot, tab);
+        self.tab_drag = Some(drag);
+        cx.notify();
+    }
+
+    fn end_tab_drag(&mut self, cx: &mut Context<Self>) {
+        if self.tab_drag.take().is_some() {
+            cx.notify();
+        }
+    }
+
     // -- Rendering ------------------------------------------------------------------------------
 
     pub(crate) fn render_terminal(&mut self, enter: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -842,102 +912,161 @@ impl SshWorkspace {
                 .into_any_element();
         }
 
-        // Closing tabs shrink away, then drop.
+        // Every tab sits at a spring-driven x, so opening, closing and reordering slide the others
+        // over with a little bounce; one highlight pill springs to whichever tab is active.
+        let zoom = window.rem_size() / gpui::px(16.0);
+        let drag = self.tab_drag;
+        let active = self.active_tab;
+
+        // Closing tabs shrink away in place, then drop.
         let mut finished = Vec::new();
         let closing: Vec<AnyElement> = self
             .closing_tabs
             .iter()
             .map(|c| {
-                let p = tween_from(("ssh-tab-close", c.id as usize), 1.0, 0.0, Transition::ms(170, Ease::SWIFT), window);
-                if p <= 0.01 {
+                let p = spring_from(("ssh-tab-close", c.id as usize), 1.0, 0.0, Spring::SNAPPY, window).max(0.0);
+                if p <= 0.02 {
                     finished.push(c.id);
                 }
                 div()
+                    .absolute()
+                    .top_0()
+                    .left(px(c.x))
                     .w(px(c.width * p))
-                    .h(px(30.0))
+                    .h(px(TAB_H))
                     .overflow_hidden()
-                    .opacity(p)
-                    .flex_shrink_0()
-                    .child(tab_chip(c.title.clone(), c.color, t.obsidian_muted, None, false, &t))
+                    .opacity(p.min(1.0))
+                    .child(tab_chip(c.title.clone(), c.color, c.glyph.clone(), t.obsidian_muted, &t))
                     .into_any_element()
             })
             .collect();
         self.closing_tabs.retain(|c| !finished.contains(&c.id));
 
-        let active = self.active_tab;
-        let tabs: Vec<AnyElement> = self
-            .tabs
-            .iter()
-            .map(|tab| {
-                let id = tab.id;
-                let is_active = active == Some(id);
-                let w = tab_width(&tab.title);
-                let p = tween_from(("ssh-tab-open", id as usize), 0.0, 1.0, Transition::ms(200, Ease::SWIFT), window);
-                let dot = session_color(&tab.status, &t);
-                let needs_attention = tab.prompt.is_some()
-                    || self.host_keys.iter().any(|k| k.source == KeySource::Tab(id));
-                let latency = tab.latency.map(|d| format!("{} ms", d.as_millis()));
+        let mut slot_x = 0.0;
+        let mut active_slot: Option<(f32, f32)> = None;
+        let mut tabs: Vec<AnyElement> = Vec::with_capacity(self.tabs.len());
+        let mut dragged: Option<AnyElement> = None;
+        let weak = cx.entity().downgrade();
+        for tab in &self.tabs {
+            let id = tab.id;
+            let is_active = active == Some(id);
+            let w = tab_width(&tab.title);
+            let my_slot = slot_x;
+            slot_x += w + TAB_GAP;
+            let held = drag.filter(|d| d.id == id);
+            let x_key = ("ssh-tab-x", id as usize);
+            let x = match held {
+                Some(d) => {
+                    spring_track(x_key, d.x, window);
+                    d.x
+                }
+                None => spring_from(x_key, my_slot, my_slot, Spring::BOUNCY, window),
+            };
+            if is_active {
+                active_slot = Some((x, w));
+            }
+            // Grows in from nothing with a small overshoot.
+            let open = spring_from(("ssh-tab-open", id as usize), 0.0, 1.0, Spring::BOUNCY, window).max(0.0);
+            let dot = session_color(&tab.status, &t);
+            let needs_attention = tab.prompt.is_some() || self.host_keys.iter().any(|k| k.source == KeySource::Tab(id));
+            let latency = tab.latency.map(|d| format!("{} ms", d.as_millis()));
+            let (color, glyph) = self.tab_look(tab);
+            let weak = weak.clone();
+            let el = div()
+                .id(("ssh-tab", id as usize))
+                .group("ssh-tab")
+                .absolute()
+                .top_0()
+                .left(px(x))
+                .w(px(w * open))
+                .h(px(TAB_H))
+                .overflow_hidden()
+                .opacity(open.min(1.0))
+                .rounded(px(999.0))
+                .when(held.is_some(), |d| raised(d, 1.6, zoom, &t))
+                .when(held.is_none() && !is_active, |d| d.hover(|s| s.bg(alpha(t.obsidian_ink, 0.06))))
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| this.activate_tab(id, window, cx)))
+                .on_mouse_up(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(id, window, cx)))
+                .on_drag(DraggedSshTab, move |_, offset, _window, cx| {
+                    let grab = offset.x / gpui::px(1.0) / zoom;
+                    let _ = weak.update(cx, |s, cx| s.begin_tab_drag(id, grab, cx));
+                    cx.new(|_| gpui::EmptyView)
+                })
+                .child(
+                    div()
+                        .w(px(w))
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(7.0))
+                        .pl(px(5.0))
+                        .pr(px(5.0))
+                        .child(tab_icon(&glyph, color, Some(if needs_attention { t.accent } else { dot }), &t))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font_family(FONT_SANS)
+                                .text_size(px(12.0))
+                                .font_weight(if is_active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                                .text_color(if is_active { t.obsidian_ink } else { t.obsidian_muted })
+                                .child(tab.title.clone()),
+                        )
+                        .when_some(latency, |d, l| {
+                            d.child(div().text_size(px(10.5)).text_color(t.obsidian_muted).flex_shrink_0().child(l))
+                        })
+                        .child(
+                            div()
+                                .id(("ssh-tab-x", id as usize))
+                                .size(px(20.0))
+                                .rounded(px(999.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_shrink_0()
+                                .hover(|s| s.bg(alpha(t.obsidian_ink, 0.14)))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.close_tab(id, window, cx);
+                                }))
+                                .child(qubit_icon("x", 11.0, t.obsidian_muted)),
+                        ),
+                )
+                .into_any_element();
+            // The held tab paints last, above the ones sliding under it.
+            if held.is_some() {
+                dragged = Some(el);
+            } else {
+                tabs.push(el);
+            }
+        }
+        let strip_w = spring("ssh-tab-strip-w", (slot_x - TAB_GAP).max(0.0), Spring::BOUNCY, window);
+        // While the active tab is held it draws its own raised pill, glued to the pointer; the
+        // indicator just tracks it (no spring, so nothing trails behind) and takes over on release.
+        let held_active = drag.is_some_and(|d| Some(d.id) == active);
+        let indicator = active_slot.and_then(|(x, w)| {
+            if held_active {
+                spring_track("ssh-tab-ind-x", x, window);
+                spring_track("ssh-tab-ind-w", w, window);
+                return None;
+            }
+            let ix = spring("ssh-tab-ind-x", x, Spring::BOUNCY, window);
+            let iw = spring("ssh-tab-ind-w", w, Spring::BOUNCY, window);
+            Some(
                 div()
-                    .id(("ssh-tab", id as usize))
-                    .group("ssh-tab")
-                    .relative()
-                    .w(px(w * p))
-                    .h(px(30.0))
-                    .overflow_hidden()
-                    .opacity(p)
-                    .flex_shrink_0()
+                    .absolute()
+                    .top_0()
+                    .left(px(ix))
+                    .w(px(iw.max(0.0)))
+                    .h(px(TAB_H))
                     .rounded(px(999.0))
-                    .bg(if is_active { alpha(t.obsidian_ink, 0.11) } else { gpui::transparent_black() })
-                    .hover(|s| s.bg(alpha(t.obsidian_ink, 0.08)))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, window, cx| this.activate_tab(id, window, cx)))
-                    .on_mouse_up(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.close_tab(id, window, cx)))
-                    .child(
-                        div()
-                            .w(px(w))
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .gap(px(7.0))
-                            .pl(px(10.0))
-                            .pr(px(5.0))
-                            .child(div().w(px(3.0)).h(px(14.0)).rounded(px(999.0)).bg(tab.color.unwrap_or(alpha(t.obsidian_ink, 0.25))))
-                            .child(status_dot(if needs_attention { t.accent } else { dot }, 6.0))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family(FONT_SANS)
-                                    .text_size(px(12.0))
-                                    .font_weight(if is_active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                                    .text_color(if is_active { t.obsidian_ink } else { t.obsidian_muted })
-                                    .child(tab.title.clone()),
-                            )
-                            .when_some(latency, |d, l| {
-                                d.child(div().text_size(px(10.5)).text_color(t.obsidian_muted).flex_shrink_0().child(l))
-                            })
-                            .child(
-                                div()
-                                    .id(("ssh-tab-x", id as usize))
-                                    .size(px(20.0))
-                                    .rounded(px(999.0))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .flex_shrink_0()
-                                    .hover(|s| s.bg(alpha(t.obsidian_ink, 0.14)))
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        cx.stop_propagation();
-                                        this.close_tab(id, window, cx);
-                                    }))
-                                    .child(qubit_icon("x", 11.0, t.obsidian_muted)),
-                            ),
-                    )
-                    .into_any_element()
-            })
-            .collect();
+                    .map(|d| raised(d, 1.0, zoom, &t))
+                    .into_any_element(),
+            )
+        });
 
         let snippets_open = self.dropdown == Some(Dropdown::TerminalSnippets);
         let snippet_menu = if snippets_open { Some(self.snippet_menu(window, cx)) } else { None };
@@ -946,7 +1075,8 @@ impl SshWorkspace {
         let status = active_tab.map(|a| a.status.clone());
         let active_id = active_tab.map(|a| a.id);
         let is_scrolled = term.as_ref().is_some_and(|e| e.read(cx).is_scrolled_up());
-        let switch_p = tween_from(("ssh-term-switch", active_id.unwrap_or(0) as usize), 0.0, 1.0, Transition::MICRO, window);
+        // A short, shallow dip on switching sessions: enough to read as a change, never a flash.
+        let switch_p = tween_from(("ssh-term-switch", active_id.unwrap_or(0) as usize), 0.0, 1.0, Transition::ms(160, Ease::OUT), window);
 
         let overlay: Option<AnyElement> = match (status, active_id) {
             (Some(SshStatus::Connected), _) | (None, _) => None,
@@ -981,13 +1111,24 @@ impl SshWorkspace {
             .size_full()
             .flex()
             .flex_col()
+            // A drag let go outside the strip still ends (and the tab springs home).
+            .when(drag.is_some(), |d| {
+                d.capture_any_mouse_up(cx.listener(|this, _, _, cx| this.end_tab_drag(cx)))
+            })
             .child(
                 div()
                     .mx(px(10.0))
                     .mt(px(10.0))
                     .p(px(3.0))
                     .rounded(px(999.0))
-                    .bg(t.obsidian_code)
+                    // Pressed into the pane: darkest under the top lip, a faint lit edge along the bottom.
+                    .bg(gpui::linear_gradient(
+                        180.0,
+                        gpui::linear_color_stop(hex(0x060607), 0.0),
+                        gpui::linear_color_stop(t.obsidian_code, 0.55),
+                    ))
+                    .border_b_1()
+                    .border_color(alpha(t.obsidian_ink, 0.07))
                     .flex()
                     .items_center()
                     .gap(px(4.0))
@@ -996,15 +1137,31 @@ impl SshWorkspace {
                             .id("ssh-tab-strip")
                             .flex_1()
                             .min_w_0()
-                            .flex()
-                            .items_center()
-                            .gap(px(2.0))
+                            .h(px(TAB_H))
                             .overflow_x_scroll()
-                            .children(tabs)
-                            .children(closing)
                             .child(
-                                obsidian_icon("ssh-tab-new", "plus", &t)
-                                    .on_click(cx.listener(|this, _, window, cx| this.open_host_picker(window, cx))),
+                                div()
+                                    .relative()
+                                    .h(px(TAB_H))
+                                    .w(px(strip_w + TAB_GAP + 30.0))
+                                    // Positions come from the strip's own bounds, which move with its
+                                    // scroll, so a scrolled strip needs no correction.
+                                    .on_drag_move(cx.listener(move |this, e: &gpui::DragMoveEvent<DraggedSshTab>, _, cx| {
+                                        let Some(d) = this.tab_drag else { return };
+                                        let local = (e.event.position.x - e.bounds.origin.x) / gpui::px(1.0) / zoom;
+                                        this.drag_tab_to(local - d.grab, cx);
+                                    }))
+                                    .on_drop(cx.listener(|this, _: &DraggedSshTab, _, cx| this.end_tab_drag(cx)))
+                                    .children(indicator)
+                                    .children(closing)
+                                    .children(tabs)
+                                    .children(dragged)
+                                    .child(
+                                        div().absolute().top_0().left(px(strip_w + TAB_GAP)).h(px(TAB_H)).flex().items_center().child(
+                                            obsidian_icon("ssh-tab-new", "plus", &t)
+                                                .on_click(cx.listener(|this, _, window, cx| this.open_host_picker(window, cx))),
+                                        ),
+                                    ),
                             ),
                     )
                     .child(
@@ -1035,7 +1192,7 @@ impl SshWorkspace {
                     .min_h_0()
                     .w_full()
                     .overflow_hidden()
-                    .opacity(0.4 + 0.6 * switch_p)
+                    .opacity(0.82 + 0.18 * switch_p)
                     .when_some(term, |d, term| d.child(term))
                     .when(is_scrolled, |d| {
                         let id = active_id;
@@ -1099,15 +1256,62 @@ pub fn tab_width(title: &str) -> f32 {
     (title.chars().count() as f32 * 7.0 + 96.0).clamp(120.0, TAB_W)
 }
 
-fn tab_chip(title: SharedString, color: Option<Hsla>, fg: Hsla, _: Option<String>, _: bool, t: &QubitTheme) -> impl IntoElement {
+fn tab_chip(title: SharedString, color: Option<Hsla>, glyph: SharedString, fg: Hsla, t: &QubitTheme) -> impl IntoElement {
     div()
         .h_full()
         .flex()
         .items_center()
         .gap(px(7.0))
-        .pl(px(10.0))
-        .child(div().w(px(3.0)).h(px(14.0)).rounded(px(999.0)).bg(color.unwrap_or(alpha(t.obsidian_ink, 0.25))))
+        .pl(px(6.0))
+        .child(tab_icon(&glyph, color, None, t))
         .child(div().truncate().text_size(px(12.0)).text_color(fg).child(title))
+}
+
+/// A pill that pops up out of the inset strip: lit from above, with a soft shadow.
+/// `lift` scales the shadow (the held tab floats higher than the active one).
+fn raised<E: Styled>(d: E, lift: f32, zoom: f32, t: &QubitTheme) -> E {
+    let z = |v: f32| gpui::px(v * zoom);
+    // Solid, pre-mixed onto the strip: a tab held over another must hide it, not show it through.
+    d.bg(gpui::linear_gradient(
+        180.0,
+        gpui::linear_color_stop(qubit_ui::mix(t.obsidian_code, t.obsidian_ink, 0.20), 0.0),
+        gpui::linear_color_stop(qubit_ui::mix(t.obsidian_code, t.obsidian_ink, 0.09), 1.0),
+    ))
+    .shadow(vec![
+        gpui::BoxShadow {
+            color: alpha(hex(0x000000), 0.5),
+            offset: gpui::point(z(0.0), z(1.0)),
+            blur_radius: z(2.0),
+            spread_radius: z(0.0),
+        },
+        gpui::BoxShadow {
+            color: alpha(hex(0x000000), 0.32 * lift.min(1.3)),
+            offset: gpui::point(z(0.0), z(3.0 * lift)),
+            blur_radius: z(8.0 * lift),
+            spread_radius: z(-1.0),
+        },
+    ])
+}
+
+/// The host's squircle in a tab, the session's status dot tucked on its corner.
+fn tab_icon(glyph: &str, color: Option<Hsla>, status: Option<Hsla>, t: &QubitTheme) -> gpui::Div {
+    div()
+        .relative()
+        .flex_shrink_0()
+        .child(host_squircle(glyph, color, alpha(t.obsidian_ink, 0.13), t.obsidian_ink, 20.0))
+        .when_some(status, |d, c| {
+            d.child(
+                div()
+                    .absolute()
+                    .right(px(-2.5))
+                    .bottom(px(-2.5))
+                    .size(px(9.0))
+                    .rounded(px(999.0))
+                    .border_2()
+                    .border_color(hex(0x1b1b1e))
+                    .bg(c),
+            )
+        })
 }
 
 pub fn obsidian_pill(id: &'static str, icon: &'static str, label: &'static str, t: &QubitTheme) -> gpui::Stateful<gpui::Div> {

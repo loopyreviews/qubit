@@ -9,6 +9,8 @@ pub mod demo;
 pub mod describe;
 pub mod discovery;
 pub mod filter;
+pub mod dns;
+pub mod forward;
 pub mod helm;
 mod kb_demo;
 pub mod kubeconfig;
@@ -17,6 +19,8 @@ pub mod logs;
 pub mod helm_ops;
 pub mod plugins;
 pub mod rbac;
+pub mod loopback;
+pub mod metrics;
 pub mod types;
 pub mod xray;
 

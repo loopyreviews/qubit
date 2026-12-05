@@ -502,6 +502,7 @@ pub fn kind_scope_names(kind: ResourceKind) -> &'static [&'static str] {
         K::ArgoApps => &["applications", "application", "apps", "app", "argo"],
         K::Overview => &["overview", "pulses", "pulse", "pu"],
         K::PortForwards => &["portforwards", "portforward", "pf"],
+        K::Forwards => &[],
         K::ApiResources => &["apiresources", "api-resources", "aliases"],
         // A discovered kind's own names aren't known here; plugins scoped to `all` still apply.
         K::Dynamic => &[],
@@ -583,7 +584,7 @@ pub fn kind_gvr(kind: ResourceKind) -> (&'static str, &'static str, &'static str
         K::HelmReleases => ("", "v1", "helm"),
         K::Crds => ("apiextensions.k8s.io", "v1", "customresourcedefinitions"),
         K::ArgoApps => ("argoproj.io", "v1alpha1", "applications"),
-        K::Overview | K::PortForwards | K::ApiResources | K::Dynamic | K::Xray | K::Checks | K::Permissions => ("", "", ""),
+        K::Overview | K::PortForwards | K::Forwards | K::ApiResources | K::Dynamic | K::Xray | K::Checks | K::Permissions => ("", "", ""),
     }
 }
 

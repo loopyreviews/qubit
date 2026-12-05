@@ -1,19 +1,31 @@
-//! SFTP browser on an open session: list, navigate, upload (file picker), download to
-//! ~/Downloads with progress, new folder, rename, delete.
+//! SFTP browser on an open session: list, navigate, multi-select, upload (picker or drop from
+//! Finder, folders too), download to ~/Downloads, new folder, rename, delete. Transfers show as
+//! cards in the bottom-right corner.
 
 use super::modal::{Modal, Sheet};
 use super::widgets::{
-    Tone, btn, bytes, empty_state, field, icon_btn, list_page, menu_option, os_icon, page_header,
-    parse_color, red, row_settle,
+    Tone, btn, bytes, empty_state, field, icon_btn, list_page, menu_option, menu_panel, menu_row,
+    page_header, parse_color, red,
 };
 use super::{F, SshView, SshWorkspace, validate};
 use chrono::Utc;
-use gpui::{AnyElement, ClickEvent, Context, FontWeight, SharedString, Window, div, prelude::*};
+use gpui::{
+    AnyElement, ClickEvent, Context, ExternalPaths, FontWeight, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ScrollStrategy, SharedString, UniformListScrollHandle, Window,
+    div, prelude::*, uniform_list,
+};
 use qubit_model::{ItemId, ItemKind, RemoteEntry, SshStatus, VaultItem};
 use qubit_ssh::SftpSession;
-use qubit_ui::{Ease, FONT_MONO, QubitTheme, Transition, qubit_icon, qubit_spinner, spx as px, tween_from};
+use qubit_ui::{
+    Ease, FONT_MONO, FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_spinner,
+    spx as px, tween, tween_from,
+};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const ROW_H: f32 = 34.0;
 
 pub struct SftpState {
     pub tab_id: u64,
@@ -23,10 +35,60 @@ pub struct SftpState {
     pub entries: Vec<RemoteEntry>,
     pub loading: bool,
     pub error: Option<String>,
-    pub selected: Option<String>,
+    /// Selected entry names in `cwd`.
+    pub selected: HashSet<String>,
+    /// Row that shift-click ranges extend from.
+    pub anchor: Option<usize>,
+    /// Row a drag-select started on, and whether the pointer has left it.
+    pub drag: Option<usize>,
+    pub drag_moved: bool,
+    /// Set by a row's press so the press bubbling to the list doesn't clear the selection.
+    row_pressed: bool,
+    /// Right-click menu position.
+    pub menu: Option<(f32, f32)>,
+    /// Folder being opened; the breadcrumb shows it while its listing loads.
+    pub pending: Option<String>,
+    /// Bumped per listing request so a slow, superseded response is dropped.
+    pub req: u64,
     pub list_gen: usize,
+    pub scroll: UniformListScrollHandle,
     /// Demo listing (no server behind it).
     pub fake: bool,
+}
+
+impl SftpState {
+    pub fn new(tab_id: u64, title: String) -> Self {
+        Self {
+            tab_id,
+            title,
+            session: None,
+            cwd: String::new(),
+            entries: Vec::new(),
+            loading: true,
+            error: None,
+            selected: HashSet::new(),
+            anchor: None,
+            drag: None,
+            drag_moved: false,
+            row_pressed: false,
+            menu: None,
+            pending: None,
+            req: 0,
+            list_gen: 0,
+            scroll: UniformListScrollHandle::new(),
+            fake: false,
+        }
+    }
+
+    /// Selected entries, in listing order.
+    fn selection(&self) -> Vec<RemoteEntry> {
+        self.entries.iter().filter(|e| self.selected.contains(&e.name)).cloned().collect()
+    }
+
+    fn select_range(&mut self, a: usize, b: usize) {
+        let (lo, hi) = (a.min(b), a.max(b));
+        self.selected = self.entries.iter().skip(lo).take(hi - lo + 1).map(|e| e.name.clone()).collect();
+    }
 }
 
 pub struct Transfer {
@@ -37,6 +99,30 @@ pub struct Transfer {
     pub total: u64,
     pub finished: bool,
     pub error: Option<String>,
+    pub started: Instant,
+    /// Where a download lands (removed again if it fails or is cancelled).
+    pub saved: Vec<PathBuf>,
+    /// Remote folder an upload goes into.
+    pub dest: String,
+    cancel: Option<futures::channel::oneshot::Sender<()>>,
+}
+
+impl Transfer {
+    pub fn new(id: u64, name: String, upload: bool) -> Self {
+        Self {
+            id,
+            name,
+            upload,
+            done: 0,
+            total: 0,
+            finished: false,
+            error: None,
+            started: Instant::now(),
+            saved: Vec::new(),
+            dest: String::new(),
+            cancel: None,
+        }
+    }
 }
 
 pub fn join(dir: &str, name: &str) -> String {
@@ -51,6 +137,13 @@ pub fn parent(dir: &str) -> String {
     }
 }
 
+fn batch_name(names: &[String]) -> String {
+    match names {
+        [one] => one.clone(),
+        many => format!("{} items", many.len()),
+    }
+}
+
 impl SshWorkspace {
     /// Open SFTP on a tab's connection (waits for it to finish authenticating).
     pub fn open_sftp(&mut self, tab_id: u64, cx: &mut Context<Self>) {
@@ -60,18 +153,7 @@ impl SshWorkspace {
         if self.sftp.as_ref().is_some_and(|s| s.tab_id == tab_id && s.session.is_some()) {
             return;
         }
-        self.sftp = Some(SftpState {
-            tab_id,
-            title,
-            session: None,
-            cwd: String::new(),
-            entries: Vec::new(),
-            loading: true,
-            error: None,
-            selected: None,
-            list_gen: 0,
-            fake: false,
-        });
+        self.sftp = Some(SftpState::new(tab_id, title));
         cx.notify();
         let Some(handle) = handle else {
             self.sftp_failed(tab_id, "the session isn't connected".into(), cx);
@@ -142,37 +224,56 @@ impl SshWorkspace {
         cx.notify();
     }
 
+    /// Open `path`. The breadcrumb moves at once; the old listing dims under a spinner until
+    /// the new one arrives, and a newer navigation supersedes this one.
     pub fn sftp_list(&mut self, path: String, cx: &mut Context<Self>) {
         let Some(st) = self.sftp.as_mut() else { return };
+        st.menu = None;
         let Some(session) = st.session.clone() else {
             if st.fake {
                 st.cwd = path;
                 st.entries.clear();
+                st.selected.clear();
                 st.list_gen += 1;
                 cx.notify();
             }
             return;
         };
+        if path != st.cwd {
+            st.pending = Some(path.clone());
+        }
+        st.req += 1;
         st.loading = true;
         st.error = None;
-        let tab_id = st.tab_id;
+        let (tab_id, req) = (st.tab_id, st.req);
         cx.notify();
         let p = path.clone();
         self.spawn_tokio(cx, async move { session.list_dir(&p).await }, move |s, res, cx| {
-            let Some(st) = s.sftp.as_mut().filter(|st| st.tab_id == tab_id) else { return };
+            let Some(st) = s.sftp.as_mut().filter(|st| st.tab_id == tab_id && st.req == req) else { return };
             st.loading = false;
+            st.pending = None;
             match res {
                 Ok(entries) => {
+                    if st.cwd != path {
+                        st.selected.clear();
+                        st.anchor = None;
+                        st.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        st.list_gen += 1;
+                    } else {
+                        // A refresh: keep whatever is still there selected.
+                        st.selected.retain(|n| entries.iter().any(|e| &e.name == n));
+                    }
                     st.cwd = path;
                     st.entries = entries;
-                    st.selected = None;
-                    st.list_gen += 1;
                 }
                 Err(e) => {
-                    st.error = Some(format!("{e:#}"));
-                    s.toast(format!("Listing {path} failed: {e:#}"), cx);
+                    if st.entries.is_empty() {
+                        st.error = Some(format!("{e:#}"));
+                    }
+                    s.toast(format!("Opening {path} failed: {e:#}"), cx);
                 }
             }
+            cx.notify();
         });
     }
 
@@ -195,12 +296,23 @@ impl SshWorkspace {
         let fut = f(session);
         self.spawn_tokio(cx, fut, move |s, res, cx| match res {
             Ok(()) => s.sftp_refresh(cx),
-            Err(e) => s.toast(format!("{what} failed: {e:#}"), cx),
+            Err(e) => {
+                s.toast(format!("{what} failed: {e:#}"), cx);
+                s.sftp_refresh(cx);
+            }
         });
     }
 
-    pub fn sftp_remove(&mut self, path: String, is_dir: bool, cx: &mut Context<Self>) {
-        self.sftp_op("Delete", cx, move |s| Box::pin(async move { s.remove(&path, is_dir).await }));
+    /// Delete each `(path, is_dir)`.
+    pub fn sftp_remove(&mut self, items: Vec<(String, bool)>, cx: &mut Context<Self>) {
+        self.sftp_op("Delete", cx, move |s| {
+            Box::pin(async move {
+                for (path, is_dir) in items {
+                    s.remove(&path, is_dir).await?;
+                }
+                Ok(())
+            })
+        });
     }
 
     pub fn sheet_sftp_name(&mut self, mkdir: bool, window: &mut Window, cx: &mut Context<Self>) -> Sheet {
@@ -211,6 +323,19 @@ impl SshWorkspace {
             .body(field(self.input(F::Name), Some(if mkdir { "folder" } else { "pencil" }), err, self.is_focused(F::Name, window, cx), &t))
             .primary(if mkdir { "Create" } else { "Rename" }, if mkdir { Tone::Create } else { Tone::Primary }, ok)
             .width(380.0)
+    }
+
+    pub fn sheet_sftp_delete(&self, items: &[(String, bool)]) -> Sheet {
+        let title = match items {
+            [(path, _)] => format!("Delete {}?", path.rsplit('/').next().unwrap_or(path)),
+            many => format!("Delete {} items?", many.len()),
+        };
+        let line = match items {
+            [(_, true)] => "The folder and everything in it is removed from the server.",
+            [(_, false)] => "The file is removed from the server.",
+            _ => "They're removed from the server, folders with everything in them.",
+        };
+        Sheet::new(title).line(line).primary("Delete", Tone::Danger, true).width(400.0)
     }
 
     pub fn submit_sftp_name(&mut self, mkdir: bool, from: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
@@ -225,116 +350,186 @@ impl SshWorkspace {
         if mkdir {
             self.sftp_op("New folder", cx, move |s| Box::pin(async move { s.mkdir(&target).await }));
         } else if let Some(from) = from {
+            if let Some(st) = self.sftp.as_mut() {
+                st.selected = HashSet::from([name.clone()]);
+            }
             self.sftp_op("Rename", cx, move |s| Box::pin(async move { s.rename(&from, &target).await }));
         }
     }
 
-    fn start_transfer(&mut self, name: String, upload: bool, cx: &mut Context<Self>) -> (u64, tokio::sync::mpsc::UnboundedSender<(u64, u64)>) {
-        let id = self.transfers.iter().map(|t| t.id).max().unwrap_or(0) + 1;
+    // -----------------------------------------------------------------------------------
+    // Transfers
+    // -----------------------------------------------------------------------------------
+
+    /// Start a transfer card and run `run` (given the progress sender) on Tokio. The card's
+    /// × cancels it by dropping the future.
+    fn run_transfer<Fut>(
+        &mut self,
+        mut tr: Transfer,
+        cx: &mut Context<Self>,
+        run: impl FnOnce(tokio::sync::mpsc::UnboundedSender<(u64, u64)>) -> Fut,
+    ) where
+        Fut: std::future::Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        let id = tr.id;
+        let (cancel_tx, cancel_rx) = futures::channel::oneshot::channel::<()>();
+        tr.cancel = Some(cancel_tx);
         self.transfers.retain(|t| !t.finished || t.error.is_some());
-        self.transfers.push(Transfer { id, name, upload, done: 0, total: 0, finished: false, error: None });
+        self.transfers.push(tr);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(u64, u64)>();
+        // Progress: coalesce bursts into one repaint each.
         cx.spawn(async move |this, cx| {
-            while let Some((done, total)) = rx.recv().await {
-                let mut latest = (done, total);
+            while let Some(mut latest) = rx.recv().await {
                 while let Ok(p) = rx.try_recv() {
                     latest = p;
                 }
-                if this
-                    .update(cx, |s, cx| {
-                        if let Some(t) = s.transfers.iter_mut().find(|t| t.id == id) {
-                            t.done = latest.0;
-                            t.total = latest.1;
-                        }
-                        cx.notify();
-                    })
-                    .is_err()
-                {
+                let alive = this.update(cx, |s, cx| {
+                    if let Some(t) = s.transfers.iter_mut().find(|t| t.id == id) {
+                        (t.done, t.total) = latest;
+                    }
+                    cx.notify();
+                });
+                if alive.is_err() {
                     break;
                 }
+                cx.background_executor().timer(Duration::from_millis(50)).await;
             }
         })
         .detach();
+        let work = run(tx);
+        let fut = async move {
+            match futures::future::select(Box::pin(work), cancel_rx).await {
+                futures::future::Either::Left((res, _)) => res,
+                futures::future::Either::Right(_) => Err(anyhow::anyhow!("Cancelled")),
+            }
+        };
+        self.spawn_tokio(cx, fut, move |s, res, cx| s.finish_transfer(id, res, cx));
         cx.notify();
-        (id, tx)
+    }
+
+    fn next_transfer_id(&self) -> u64 {
+        self.transfers.iter().map(|t| t.id).max().unwrap_or(0) + 1
     }
 
     fn finish_transfer(&mut self, id: u64, res: anyhow::Result<()>, cx: &mut Context<Self>) {
-        let mut name = String::new();
-        let mut upload = false;
-        if let Some(t) = self.transfers.iter_mut().find(|t| t.id == id) {
-            t.finished = true;
-            name = t.name.clone();
-            upload = t.upload;
-            if let Err(e) = &res {
-                t.error = Some(format!("{e:#}"));
-            } else if t.total == 0 {
-                t.total = t.done.max(1);
-                t.done = t.total;
+        let Some(ix) = self.transfers.iter().position(|t| t.id == id) else { return };
+        let cancelled = matches!(&res, Err(e) if e.to_string() == "Cancelled");
+        let t = &mut self.transfers[ix];
+        t.finished = true;
+        t.cancel = None;
+        if res.is_err() && !t.upload {
+            for p in &t.saved {
+                let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
             }
         }
         match res {
             Ok(()) => {
-                if upload {
-                    self.sftp_refresh(cx);
-                } else {
-                    self.toast(format!("Downloaded {name} to Downloads"), cx);
-                }
+                t.total = t.total.max(t.done);
+                t.done = t.total;
             }
-            Err(e) => self.toast(format!("{} {name} failed: {e:#}", if upload { "Upload of" } else { "Download of" }), cx),
+            Err(e) => t.error = Some(format!("{e:#}")),
         }
-        let id2 = id;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(std::time::Duration::from_secs(4)).await;
-            let _ = this.update(cx, |s, cx| {
-                s.transfers.retain(|t| !(t.id == id2 && t.finished && t.error.is_none()));
-                cx.notify();
-            });
-        })
-        .detach();
+        let (upload, dest) = (t.upload, t.dest.clone());
+        if cancelled {
+            self.transfers.remove(ix);
+        } else if self.transfers[ix].error.is_none() {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_secs(6)).await;
+                let _ = this.update(cx, |s, cx| {
+                    s.transfers.retain(|t| !(t.id == id && t.finished && t.error.is_none()));
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        if upload && self.sftp.as_ref().is_some_and(|s| s.cwd == dest) {
+            self.sftp_refresh(cx);
+        }
+        cx.notify();
     }
 
-    pub fn sftp_download(&mut self, name: String, cx: &mut Context<Self>) {
+    fn cancel_transfer(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some(c) = self.transfers.iter_mut().find(|t| t.id == id).and_then(|t| t.cancel.take()) {
+            let _ = c.send(());
+        }
+        self.transfers.retain(|t| !(t.id == id && t.finished));
+        cx.notify();
+    }
+
+    /// Download entries of the current folder (folders recursively) into ~/Downloads.
+    pub fn sftp_download(&mut self, entries: Vec<RemoteEntry>, cx: &mut Context<Self>) {
+        if entries.is_empty() {
+            return;
+        }
         let Some(st) = self.sftp.as_ref() else { return };
-        let remote = join(&st.cwd, &name);
         let Some(session) = st.session.clone() else {
             self.toast("Download failed: SFTP isn't connected".into(), cx);
             return;
         };
-        let local = unique_download_path(&name);
-        let (id, tx) = self.start_transfer(name, false, cx);
-        self.spawn_tokio(cx, async move { session.download(&remote, &local, tx).await }, move |s, res, cx| s.finish_transfer(id, res, cx));
+        let items: Vec<(String, PathBuf, bool)> =
+            entries.iter().map(|e| (join(&st.cwd, &e.name), unique_download_path(&e.name), e.is_dir)).collect();
+        let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
+        let mut tr = Transfer::new(self.next_transfer_id(), batch_name(&names), false);
+        tr.saved = items.iter().map(|i| i.1.clone()).collect();
+        self.run_transfer(tr, cx, move |tx| async move { session.download_many(items, tx).await });
     }
 
-    pub fn sftp_upload(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = self.sftp.as_ref().and_then(|s| s.session.clone()) else {
+    /// Upload local files and folders into the current folder.
+    pub fn sftp_upload_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if paths.is_empty() {
+            return;
+        }
+        let Some(st) = self.sftp.as_ref() else { return };
+        let Some(session) = st.session.clone() else {
             self.toast("Upload failed: SFTP isn't connected".into(), cx);
             return;
         };
-        let rx = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Upload".into()) });
+        let dest = st.cwd.clone();
+        let names: Vec<String> =
+            paths.iter().map(|p| p.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string()).collect();
+        let mut tr = Transfer::new(self.next_transfer_id(), batch_name(&names), true);
+        tr.dest = dest.clone();
+        self.run_transfer(tr, cx, move |tx| async move { session.upload_many(paths, &dest, tx).await });
+    }
+
+    pub fn sftp_upload(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: true, multiple: true, prompt: Some("Upload".into()) });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else { return };
-            let _ = this.update(cx, |s, cx| {
-                let Some(cwd) = s.sftp.as_ref().map(|st| st.cwd.clone()) else { return };
-                for path in paths {
-                    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string();
-                    let remote = join(&cwd, &name);
-                    let (id, tx) = s.start_transfer(name, true, cx);
-                    let session = session.clone();
-                    s.spawn_tokio(cx, async move { session.upload(&path, &remote, tx).await }, move |s, res, cx| s.finish_transfer(id, res, cx));
-                }
-            });
+            let _ = this.update(cx, |s, cx| s.sftp_upload_paths(paths, cx));
         })
         .detach();
     }
 
     fn sftp_open_entry(&mut self, e: &RemoteEntry, cx: &mut Context<Self>) {
-        let Some(cwd) = self.sftp.as_ref().map(|s| s.cwd.clone()) else { return };
+        let Some(st) = self.sftp.as_ref() else { return };
+        let base = st.pending.clone().unwrap_or_else(|| st.cwd.clone());
         if e.is_dir {
-            self.sftp_list(join(&cwd, &e.name), cx);
+            self.sftp_list(join(&base, &e.name), cx);
         } else {
-            self.sftp_download(e.name.clone(), cx);
+            self.sftp_download(vec![e.clone()], cx);
         }
+    }
+
+    fn sftp_delete_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(st) = self.sftp.as_ref() else { return };
+        let items: Vec<(String, bool)> = st.selection().into_iter().map(|e| (join(&st.cwd, &e.name), e.is_dir)).collect();
+        if !items.is_empty() {
+            self.open_modal(Modal::SftpDelete { items }, window, cx);
+        }
+    }
+
+    fn sftp_download_selection(&mut self, cx: &mut Context<Self>) {
+        let sel = self.sftp.as_ref().map(|s| s.selection()).unwrap_or_default();
+        self.sftp_download(sel, cx);
+    }
+
+    fn sftp_copy_paths(&mut self, cx: &mut Context<Self>) {
+        let Some(st) = self.sftp.as_ref() else { return };
+        let paths: Vec<String> = st.selection().iter().map(|e| join(&st.cwd, &e.name)).collect();
+        let n = paths.len();
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(paths.join("\n")));
+        self.toast(if n == 1 { "Copied path".into() } else { format!("Copied {n} paths") }, cx);
     }
 
     fn sftp_pick_host(&mut self, host: ItemId, window: &mut Window, cx: &mut Context<Self>) {
@@ -350,23 +545,30 @@ impl SshWorkspace {
         }
     }
 
+    // -----------------------------------------------------------------------------------
+    // Rendering
+    // -----------------------------------------------------------------------------------
+
     pub(crate) fn render_sftp(&mut self, enter: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let Some(st) = self.sftp.as_ref() else {
             return self.render_sftp_chooser(enter, window, cx).into_any_element();
         };
-        let settle = tween_from(("ssh-sftp-settle", st.list_gen), 0.0, 1.0, Transition::ms(240, Ease::SWIFT), window);
-        let cwd = st.cwd.clone();
+        let shown_dir = st.pending.clone().unwrap_or_else(|| st.cwd.clone());
         let title = st.title.clone();
         let loading = st.loading;
+        let navigating = loading && st.pending.is_some();
         let error = st.error.clone();
-        let entries = st.entries.clone();
+        let count = st.entries.len();
         let connected = st.session.is_some() || st.fake;
+        let (req, list_gen) = (st.req, st.list_gen);
+        let scroll = st.scroll.clone();
+        let multi = st.selected.len();
 
         // Breadcrumb: each segment navigates.
         let mut crumbs: Vec<AnyElement> = Vec::new();
         let mut acc = String::new();
-        let segs: Vec<String> = cwd.split('/').filter(|s| !s.is_empty()).map(String::from).collect();
+        let segs: Vec<String> = shown_dir.split('/').filter(|s| !s.is_empty()).map(String::from).collect();
         crumbs.push(crumb("sftp-crumb-root", "/".into(), segs.is_empty(), "/".into(), &t, cx));
         for (i, seg) in segs.iter().enumerate() {
             acc = format!("{acc}/{seg}");
@@ -408,153 +610,465 @@ impl SshWorkspace {
             .border_color(t.rule)
             .child(
                 icon_btn("sftp-up", "corner-left-up", &t).on_click(cx.listener({
-                    let cwd = cwd.clone();
-                    move |this, _, _, cx| this.sftp_list(parent(&cwd), cx)
+                    let dir = shown_dir.clone();
+                    move |this, _, _, cx| this.sftp_list(parent(&dir), cx)
                 })),
             )
             .child(icon_btn("sftp-refresh", "refresh", &t).on_click(cx.listener(|this, _, _, cx| this.sftp_refresh(cx))))
             .child(div().flex().items_center().gap(px(2.0)).min_w_0().flex_1().overflow_hidden().children(crumbs))
-            .when(loading, |d| d.child(qubit_spinner(13.0, t.muted, window, cx)));
+            .when(loading && !navigating && count > 0, |d| d.child(qubit_spinner(13.0, t.muted, window, cx)));
 
-        let list: AnyElement = if let Some(e) = error.filter(|_| entries.is_empty()) {
-            empty_state("alert-triangle", "Can't open this folder", Some(e.into()), None, &t).into_any_element()
-        } else if entries.is_empty() && !loading {
-            empty_state("folder", "Empty folder", None, None, &t).into_any_element()
+        // While a folder opens: the old listing dims and a spinner sits over it. Eased in, so
+        // a fast listing never flashes.
+        let wait = if navigating {
+            tween_from(("sftp-wait", req as usize), 0.0, 1.0, Transition::ms(220, Ease::OUT), window)
         } else {
-            let selected = self.sftp.as_ref().and_then(|s| s.selected.clone());
-            div()
-                .id("sftp-scroll")
+            0.0
+        };
+        let settle = tween_from(("sftp-settle", list_gen), 0.0, 1.0, Transition::ms(130, Ease::OUT), window);
+
+        let list: AnyElement = if count == 0 && loading {
+            div().flex_1().flex().items_center().justify_center().child(qubit_spinner(20.0, t.muted, window, cx)).into_any_element()
+        } else if let Some(e) = error.filter(|_| count == 0) {
+            empty_state("alert-triangle", "Can't open this folder", Some(e.into()), None, &t).into_any_element()
+        } else if count == 0 {
+            empty_state("folder", "Empty folder", Some("Drop files here to upload.".into()), None, &t).into_any_element()
+        } else {
+            uniform_list("sftp-list", count, cx.processor(|this, range, window, cx| this.sftp_rows(range, window, cx)))
+                .track_scroll(scroll)
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
                 .py(px(4.0))
-                .children(entries.into_iter().enumerate().map(|(ix, e)| {
-                    let name = e.name.clone();
-                    let is_sel = selected.as_deref() == Some(&e.name);
-                    let path = join(&cwd, &e.name);
-                    let entry = e.clone();
-                    let (n1, n2, n3) = (name.clone(), name.clone(), name.clone());
-                    let (p1, p2) = (path.clone(), path.clone());
-                    let is_dir = e.is_dir;
-                    let row = div()
-                        .id(SharedString::from(format!("sftp-{ix}")))
-                        .group("sftp-row")
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .h(px(36.0))
-                        .mx(px(6.0))
-                        .px(px(10.0))
-                        .rounded(px(8.0))
-                        .bg(if is_sel { t.pane } else { gpui::transparent_black() })
-                        .hover(|s| s.bg(t.hover))
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
-                            if ev.click_count() >= 2 {
-                                this.sftp_open_entry(&entry, cx);
-                            } else if let Some(st) = this.sftp.as_mut() {
-                                st.selected = Some(n1.clone());
-                                cx.notify();
-                            }
-                        }))
-                        .child(qubit_icon(if e.is_dir { "folder" } else { "file" }, 15.0, if e.is_dir { t.blue } else { t.ink_soft }))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(13.0))
-                                .font_weight(if e.is_dir { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                                .text_color(t.ink)
-                                .child(e.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(2.0))
-                                .invisible()
-                                .group_hover("sftp-row", |s| s.visible())
-                                .when(!is_dir, |d| {
-                                    d.child(icon_btn(SharedString::from(format!("sftp-dl-{ix}")), "download", &t).on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.sftp_download(n2.clone(), cx);
-                                    })))
-                                })
-                                .child(icon_btn(SharedString::from(format!("sftp-mv-{ix}")), "pencil", &t).on_click(cx.listener(move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.open_modal(Modal::SftpName { mkdir: false, from: Some(p1.clone()) }, window, cx);
-                                })))
-                                .child(icon_btn(SharedString::from(format!("sftp-rm-{ix}")), "trash", &t).on_click(cx.listener(move |this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    let _ = &n3;
-                                    this.open_modal(Modal::SftpDelete { path: p2.clone(), is_dir }, window, cx);
-                                }))),
-                        )
-                        .child(div().w(px(80.0)).flex_shrink_0().text_right().text_size(px(12.0)).text_color(t.muted).child(if e.is_dir { "—".to_string() } else { bytes(e.size) }))
-                        .child(div().w(px(90.0)).flex_shrink_0().text_right().text_size(px(12.0)).text_color(t.muted).child(e.modified.map(super::widgets::ago).unwrap_or_default()))
-                        .child(div().w(px(92.0)).flex_shrink_0().font_family(FONT_MONO).text_size(px(11.0)).text_color(t.muted).child(e.permissions.clone()));
-                    row_settle(row, ix, settle)
-                }))
+                .opacity((0.55 + 0.45 * settle) * (1.0 - 0.6 * wait))
                 .into_any_element()
         };
 
-        let transfers: Vec<AnyElement> = self
-            .transfers
+        let body = div()
+            .id("sftp-body")
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .rounded(px(11.0))
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .drag_over::<ExternalPaths>({
+                let (bg, rim) = (alpha(t.accent, 0.07), t.accent);
+                move |s, _, _, _| s.bg(bg).border_color(rim)
+            })
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.sftp_upload_paths(paths.paths().to_vec(), cx)))
+            // A press on empty space clears the selection; a release anywhere ends a drag.
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                if let Some(st) = this.sftp.as_mut() {
+                    if std::mem::take(&mut st.row_pressed) {
+                        return;
+                    }
+                    st.selected.clear();
+                    st.menu = None;
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
+                if let Some(st) = this.sftp.as_mut() {
+                    st.drag = None;
+                }
+            }))
+            .child(toolbar)
+            .child(list)
+            .when(wait > 0.01, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(40.0))
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .opacity(wait)
+                        .child(
+                            div()
+                                .size(px(44.0))
+                                .rounded(px(999.0))
+                                .bg(t.popover)
+                                .border_1()
+                                .border_color(t.rule)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(qubit_spinner(18.0, t.ink_soft, window, cx)),
+                        ),
+                )
+            })
+            .when(multi > 1, |d| d.child(self.sftp_bulk_bar(multi, window, cx)));
+
+        list_page(header, body, &t).into_any_element()
+    }
+
+    /// The visible rows of the listing (virtualized: only these are built).
+    fn sftp_rows(&mut self, range: std::ops::Range<usize>, _window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let t = QubitTheme::of(cx);
+        let Some(st) = self.sftp.as_ref() else { return Vec::new() };
+        let sel_bg = alpha(t.accent, 0.16);
+        let end = range.end.min(st.entries.len());
+        let start = range.start.min(end);
+        st.entries[start..end]
             .iter()
-            .map(|tr| {
-                let frac = if tr.total > 0 { (tr.done as f32 / tr.total as f32).clamp(0.0, 1.0) } else { 0.0 };
-                let shown = tween(("sftp-tr", tr.id as usize), frac, Transition::MICRO, window);
-                let color = if tr.error.is_some() { red() } else if tr.finished { super::widgets::green() } else { t.blue };
-                div()
+            .enumerate()
+            .map(|(off, e)| {
+                let ix = start + off;
+                let is_sel = st.selected.contains(&e.name);
+                let entry = e.clone();
+                let (n_down, n_up, n_right) = (e.name.clone(), e.name.clone(), e.name.clone());
+                let row = div()
+                    .id(SharedString::from(format!("sftp-{ix}")))
                     .flex()
                     .items_center()
                     .gap(px(10.0))
-                    .px(px(16.0))
-                    .h(px(34.0))
-                    .child(qubit_icon(if tr.upload { "upload" } else { "download" }, 13.0, t.ink_soft))
-                    .child(div().w(px(220.0)).truncate().text_size(px(12.0)).text_color(t.ink).child(tr.name.clone()))
+                    .h(px(ROW_H))
+                    .flex_1()
+                    .px(px(10.0))
+                    .rounded(px(8.0))
+                    .bg(if is_sel { sel_bg } else { gpui::transparent_black() })
+                    .when(!is_sel, |d| d.hover(|s| s.bg(t.hover)))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        let Some(st) = this.sftp.as_mut() else { return };
+                        st.row_pressed = true;
+                        st.menu = None;
+                        if ev.modifiers.platform {
+                            if !st.selected.remove(&n_down) {
+                                st.selected.insert(n_down.clone());
+                            }
+                            st.anchor = Some(ix);
+                            st.drag = None;
+                        } else if ev.modifiers.shift {
+                            st.select_range(st.anchor.unwrap_or(ix), ix);
+                            st.drag = None;
+                        } else {
+                            st.drag = Some(ix);
+                            st.drag_moved = false;
+                        }
+                        cx.notify();
+                    }))
+                    .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                        let Some(st) = this.sftp.as_mut() else { return };
+                        let Some(a) = st.drag else { return };
+                        if ev.pressed_button != Some(MouseButton::Left) {
+                            st.drag = None;
+                            return;
+                        }
+                        if a != ix || st.drag_moved {
+                            st.drag_moved = true;
+                            st.select_range(a, ix);
+                            st.anchor = Some(a);
+                            cx.notify();
+                        }
+                    }))
+                    .on_mouse_up(MouseButton::Left, cx.listener(move |this, ev: &MouseUpEvent, _, cx| {
+                        if ev.modifiers.platform || ev.modifiers.shift {
+                            return;
+                        }
+                        let Some(st) = this.sftp.as_mut() else { return };
+                        let was_drag = st.drag.is_some() && st.drag_moved;
+                        st.drag = None;
+                        st.drag_moved = false;
+                        if !was_drag {
+                            st.selected = HashSet::from([n_up.clone()]);
+                            st.anchor = Some(ix);
+                        }
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                        if ev.click_count() >= 2 && !ev.modifiers().platform && !ev.modifiers().shift {
+                            this.sftp_open_entry(&entry, cx);
+                        }
+                    }))
+                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        let Some(st) = this.sftp.as_mut() else { return };
+                        if !st.selected.contains(&n_right) {
+                            st.selected = HashSet::from([n_right.clone()]);
+                            st.anchor = Some(ix);
+                        }
+                        st.menu = Some((f32::from(ev.position.x), f32::from(ev.position.y)));
+                        cx.notify();
+                    }))
+                    .child(qubit_icon(if e.is_dir { "folder" } else { "file" }, 15.0, if e.is_dir { t.blue } else { t.ink_soft }))
                     .child(
                         div()
                             .flex_1()
-                            .h(px(5.0))
-                            .rounded(px(999.0))
-                            .bg(t.pill_secondary)
-                            .child(div().h_full().w(gpui::relative(shown)).rounded(px(999.0)).bg(color)),
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(13.0))
+                            .font_weight(if e.is_dir { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                            .text_color(t.ink)
+                            .child(e.name.clone()),
                     )
+                    .child(div().w(px(80.0)).flex_shrink_0().text_right().text_size(px(12.0)).text_color(t.muted).child(if e.is_dir { "—".to_string() } else { bytes(e.size) }))
+                    .child(div().w(px(90.0)).flex_shrink_0().text_right().text_size(px(12.0)).text_color(t.muted).child(e.modified.map(super::widgets::ago).unwrap_or_default()))
+                    .child(div().w(px(92.0)).flex_shrink_0().font_family(FONT_MONO).text_size(px(11.0)).text_color(t.muted).child(e.permissions.clone()));
+                div().w_full().flex().px(px(6.0)).child(row).into_any_element()
+            })
+            .collect()
+    }
+
+    /// Floating bar for a multi-selection, like the pods table's.
+    fn sftp_bulk_bar(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = QubitTheme::of(cx);
+        let p = tween_from("sftp-bulk-in", 0.0, 1.0, Transition::OVERLAY, window);
+        let ink = t.obsidian_ink;
+        let pill = |id: &'static str, icon: &'static str, label: &'static str, danger: bool| {
+            let (bg, hover) = if danger { (red(), alpha(red(), 0.86)) } else { (alpha(ink, 0.1), alpha(ink, 0.18)) };
+            let fg = if danger { gpui::white() } else { ink };
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap(px(5.0))
+                .h(px(26.0))
+                .px(px(10.0))
+                .rounded(px(999.0))
+                .bg(bg)
+                .text_color(fg)
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .child(qubit_icon(icon, 12.0, fg))
+                .child(label)
+        };
+        div()
+            .absolute()
+            .bottom(px(14.0 - 6.0 * (1.0 - p)))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .opacity(p)
+            .child(
+                div()
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .h(px(38.0))
+                    .px(px(8.0))
+                    .rounded(px(999.0))
+                    .bg(t.obsidian)
+                    .border_1()
+                    .border_color(t.obsidian_rule)
                     .child(
                         div()
-                            .w(px(150.0))
-                            .text_right()
-                            .text_size(px(11.5))
-                            .text_color(if tr.error.is_some() { red() } else { t.muted })
-                            .truncate()
-                            .child(match (&tr.error, tr.finished) {
-                                (Some(e), _) => e.clone(),
-                                (None, true) => "Done".into(),
-                                (None, false) if tr.total > 0 => format!("{} / {}", bytes(tr.done), bytes(tr.total)),
-                                _ => "Starting…".into(),
-                            }),
+                            .pl(px(8.0))
+                            .pr(px(4.0))
+                            .font_family(FONT_SANS)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(12.5))
+                            .text_color(ink)
+                            .child(format!("{n} selected")),
                     )
+                    .child(pill("sftp-bulk-dl", "download", "Download", false).on_click(cx.listener(|this, _, _, cx| this.sftp_download_selection(cx))))
+                    .child(pill("sftp-bulk-copy", "copy", "Copy paths", false).on_click(cx.listener(|this, _, _, cx| this.sftp_copy_paths(cx))))
+                    .child(pill("sftp-bulk-rm", "trash", "Delete", true).on_click(cx.listener(|this, _, window, cx| this.sftp_delete_selection(window, cx))))
+                    .child(
+                        div()
+                            .id("sftp-bulk-clear")
+                            .size(px(26.0))
+                            .rounded(px(999.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(alpha(ink, 0.14)))
+                            .child(qubit_icon("x", 13.0, alpha(ink, 0.8)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(st) = this.sftp.as_mut() {
+                                st.selected.clear();
+                            }
+                            cx.notify();
+                        })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// Right-click menu over the listing.
+    pub(crate) fn render_sftp_menu(&mut self, x: f32, y: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = QubitTheme::of(cx);
+        let Some(st) = self.sftp.as_ref() else { return div().into_any_element() };
+        let sel = st.selection();
+        let single = (sel.len() == 1).then(|| sel[0].clone());
+        let cwd = st.cwd.clone();
+        let p = tween_from(("sftp-ctx", (x as usize) ^ (y as usize)), 0.0, 1.0, Transition::OVERLAY, window);
+        let vp = window.viewport_size();
+        let w = 200.0f32;
+        let rows = 2 + usize::from(single.is_some()) * 2 + usize::from(single.as_ref().is_some_and(|e| e.is_dir));
+        let h = rows as f32 * 32.0 + 12.0;
+        let x = x.min(f32::from(vp.width) - w - 10.0).max(8.0);
+        let y = y.min(f32::from(vp.height) - h - 10.0).max(8.0);
+        let close = |this: &mut Self| {
+            if let Some(st) = this.sftp.as_mut() {
+                st.menu = None;
+            }
+        };
+        let mut panel = menu_panel(&t)
+            .absolute()
+            .left(gpui::px(x))
+            .top(gpui::px(y))
+            .w(px(w))
+            .opacity(p)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        if let Some(e) = single.clone().filter(|e| e.is_dir) {
+            panel = panel.child(menu_row("sftp-ctx-open", "folder", "Open", false, &t).on_click(cx.listener(move |this, _, _, cx| {
+                close(this);
+                this.sftp_open_entry(&e, cx);
+            })));
+        }
+        panel = panel.child(menu_row("sftp-ctx-dl", "download", "Download", false, &t).on_click(cx.listener(move |this, _, _, cx| {
+            close(this);
+            this.sftp_download_selection(cx);
+        })));
+        if let Some(e) = single {
+            let from = join(&cwd, &e.name);
+            panel = panel
+                .child(menu_row("sftp-ctx-mv", "pencil", "Rename", false, &t).on_click(cx.listener(move |this, _, window, cx| {
+                    close(this);
+                    this.open_modal(Modal::SftpName { mkdir: false, from: Some(from.clone()) }, window, cx);
+                })))
+                .child(menu_row("sftp-ctx-copy", "copy", "Copy path", false, &t).on_click(cx.listener(move |this, _, _, cx| {
+                    close(this);
+                    this.sftp_copy_paths(cx);
+                })));
+        }
+        panel = panel.child(menu_row("sftp-ctx-rm", "trash", "Delete", true, &t).on_click(cx.listener(move |this, _, window, cx| {
+            close(this);
+            this.sftp_delete_selection(window, cx);
+        })));
+        div()
+            .id("sftp-ctx-backdrop")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                close(this);
+                cx.notify();
+                cx.stop_propagation();
+            }))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| {
+                close(this);
+                cx.notify();
+                cx.stop_propagation();
+            }))
+            .child(panel)
+            .into_any_element()
+    }
+
+    /// Transfer cards stacked in the bottom-right corner, newest at the bottom. `lift` moves
+    /// them up while the shared toast sits there.
+    pub fn render_transfers(&mut self, lift: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.transfers.is_empty() {
+            return div().into_any_element();
+        }
+        let t = QubitTheme::of(cx);
+        let skip = self.transfers.len().saturating_sub(4);
+        let cards: Vec<AnyElement> = self
+            .transfers
+            .iter()
+            .skip(skip)
+            .map(|tr| {
+                let id = tr.id;
+                let p = tween_from(("sftp-tr-in", id as usize), 0.0, 1.0, Transition::ms(200, Ease::SWIFT), window);
+                let frac = if tr.total > 0 { (tr.done as f32 / tr.total as f32).clamp(0.0, 1.0) } else { 0.0 };
+                let shown = tween(("sftp-tr", id as usize), frac, Transition::MICRO, window);
+                let running = !tr.finished;
+                let (tile, glyph) = match (&tr.error, tr.finished) {
+                    (Some(_), _) => (red(), "alert-triangle"),
+                    (None, true) => (super::widgets::green(), "check"),
+                    (None, false) => (t.blue, if tr.upload { "upload" } else { "download" }),
+                };
+                let status = match (&tr.error, tr.finished) {
+                    (Some(e), _) => e.clone(),
+                    (None, true) if tr.upload => format!("Uploaded to {}", tr.dest.rsplit('/').find(|s| !s.is_empty()).unwrap_or("/")),
+                    (None, true) => "Saved to Downloads".into(),
+                    (None, false) if tr.total > 0 => {
+                        let secs = tr.started.elapsed().as_secs_f64().max(0.25);
+                        let rate = (tr.done as f64 / secs) as u64;
+                        format!("{} of {} · {}/s", bytes(tr.done), bytes(tr.total), bytes(rate))
+                    }
+                    _ => "Preparing…".into(),
+                };
+                let reveal = (tr.finished && tr.error.is_none() && !tr.upload).then(|| tr.saved.first().cloned()).flatten();
+                div()
+                    .id(SharedString::from(format!("sftp-tr-{id}")))
+                    .occlude()
+                    .w(px(330.0))
+                    .mt(px(8.0 * (1.0 - p)))
+                    .opacity(p)
+                    .rounded(px(12.0))
+                    .bg(t.card)
+                    .border_1()
+                    .border_color(alpha(t.ink, 0.14))
+                    .overflow_hidden()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .p(px(10.0))
+                            .child(
+                                div()
+                                    .size(px(30.0))
+                                    .rounded(px(9.0))
+                                    .bg(tile)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .flex_shrink_0()
+                                    .child(qubit_icon(glyph, 15.0, gpui::white())),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(1.0))
+                                    .child(div().truncate().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(t.ink).child(tr.name.clone()))
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_size(px(11.5))
+                                            .text_color(if tr.error.is_some() { red() } else { t.muted })
+                                            .child(status),
+                                    ),
+                            )
+                            .when_some(reveal, |d, path| {
+                                d.child(btn(SharedString::from(format!("sftp-tr-show-{id}")), "Show", None, Tone::Secondary, true, &t).h(px(24.0)).px(px(10.0)).on_click(move |_, _, _| {
+                                    let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).spawn();
+                                }))
+                            })
+                            .child(icon_btn(SharedString::from(format!("sftp-tr-x-{id}")), "x", &t).on_click(cx.listener(move |this, _, _, cx| this.cancel_transfer(id, cx)))),
+                    )
+                    .when(running, |d| {
+                        d.child(div().h(px(3.0)).w_full().bg(t.pill_secondary).child(div().h_full().w(gpui::relative(shown)).bg(t.blue)))
+                    })
                     .into_any_element()
             })
             .collect();
-        let has_transfers = !transfers.is_empty();
-
-        list_page(
-            header,
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(toolbar)
-                .child(list)
-                .when(has_transfers, |d| {
-                    d.child(div().border_t_1().border_color(t.rule).py(px(4.0)).children(transfers))
-                }),
-            &t,
-        )
-        .into_any_element()
+        div()
+            .absolute()
+            .right(px(18.0))
+            .bottom(px(18.0 + lift))
+            .flex()
+            .flex_col()
+            .items_end()
+            .gap(px(8.0))
+            .children(cards)
+            .into_any_element()
     }
 
     fn render_sftp_chooser(&mut self, enter: f32, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -566,10 +1080,10 @@ impl SshWorkspace {
             .filter(|tab| !matches!(tab.status, SshStatus::Disconnected(_)))
             .map(|tab| (tab.id, tab.title.to_string(), tab.status.clone()))
             .collect();
-        let hosts: Vec<(ItemId, String, String, Option<String>, Option<String>)> = self
+        let hosts: Vec<(ItemId, String, String, &'static str, Option<String>)> = self
             .scoped(ItemKind::Host)
             .filter_map(|i| match &i.item {
-                VaultItem::Host(h) => Some((i.id, super::resolve::display_name(h), super::hosts::target_of(h), h.os.clone(), h.color.clone())),
+                VaultItem::Host(h) => Some((i.id, super::resolve::display_name(h), super::hosts::target_of(h), super::widgets::host_glyph(h.icon.as_deref(), h.os.as_deref()), h.color.clone())),
                 _ => None,
             })
             .collect();
@@ -587,7 +1101,7 @@ impl SshWorkspace {
         }
         for (id, name, target, os, color) in hosts {
             rows.push(
-                menu_option(SharedString::from(format!("sftp-host-{id}")), os_icon(os.as_deref()), parse_color(color.as_deref()), name, Some(target.into()), false, &t)
+                menu_option(SharedString::from(format!("sftp-host-{id}")), os, parse_color(color.as_deref()), name, Some(target.into()), false, &t)
                     .mx(px(6.0))
                     .on_click(cx.listener(move |this, _, window, cx| this.sftp_pick_host(id, window, cx)))
                     .into_any_element(),
@@ -630,5 +1144,3 @@ fn unique_download_path(name: &str) -> PathBuf {
     }
     p
 }
-
-use qubit_ui::tween;
