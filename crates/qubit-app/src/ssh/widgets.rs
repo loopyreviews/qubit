@@ -697,45 +697,44 @@ pub const HOST_ICONS: [&str; 14] = [
 
 /// A ready-made icon: a brand mark on its brand colour (the Ubuntu circle of friends on orange).
 pub struct HostPreset {
-    pub name: &'static str,
     pub glyph: &'static str,
     pub color: &'static str,
 }
 
-const fn preset(name: &'static str, glyph: &'static str, color: &'static str) -> HostPreset {
-    HostPreset { name, glyph, color }
+const fn preset(glyph: &'static str, color: &'static str) -> HostPreset {
+    HostPreset { glyph, color }
 }
 
 /// Brand colours from Simple Icons, a few lifted where the mark would sink into a dark pane.
 pub const HOST_PRESETS: [HostPreset; 28] = [
-    preset("Ubuntu", "os-ubuntu", "#e95420"),
-    preset("Debian", "os-debian", "#a81d33"),
-    preset("Red Hat", "os-redhat", "#ee0000"),
-    preset("Fedora", "os-fedora", "#51a2da"),
-    preset("Arch Linux", "os-archlinux", "#1793d1"),
-    preset("Alpine", "os-alpinelinux", "#0d597f"),
-    preset("CentOS", "os-centos", "#262577"),
-    preset("Rocky Linux", "os-rockylinux", "#10b981"),
-    preset("Linux Mint", "os-linuxmint", "#86be43"),
-    preset("NixOS", "os-nixos", "#5277c3"),
-    preset("FreeBSD", "os-freebsd", "#ab2b28"),
-    preset("Raspberry Pi", "os-raspberrypi", "#a22846"),
-    preset("Linux", "os-linux", "#fcc624"),
-    preset("macOS", "os-apple", "#3a3a3c"),
-    preset("Windows", "brand-windows", "#0078d4"),
-    preset("Docker", "os-docker", "#2496ed"),
-    preset("Kubernetes", "os-kubernetes", "#326ce5"),
-    preset("Proxmox", "os-proxmox", "#e57000"),
-    preset("PostgreSQL", "os-postgresql", "#4169e1"),
-    preset("Redis", "os-redis", "#ff4438"),
-    preset("MongoDB", "os-mongodb", "#47a248"),
-    preset("NGINX", "os-nginx", "#009639"),
-    preset("Cloudflare", "os-cloudflare", "#f38020"),
-    preset("DigitalOcean", "os-digitalocean", "#0080ff"),
-    preset("Hetzner", "os-hetzner", "#d50c2d"),
-    preset("Google Cloud", "os-googlecloud", "#4285f4"),
-    preset("Home Assistant", "os-homeassistant", "#18bcf2"),
-    preset("TrueNAS", "os-truenas", "#0095d5"),
+    preset("os-ubuntu", "#e95420"),
+    preset("os-debian", "#a81d33"),
+    preset("os-redhat", "#ee0000"),
+    preset("os-fedora", "#51a2da"),
+    preset("os-archlinux", "#1793d1"),
+    preset("os-alpinelinux", "#0d597f"),
+    preset("os-centos", "#262577"),
+    preset("os-rockylinux", "#10b981"),
+    preset("os-linuxmint", "#86be43"),
+    preset("os-nixos", "#5277c3"),
+    preset("os-freebsd", "#ab2b28"),
+    preset("os-raspberrypi", "#a22846"),
+    preset("os-linux", "#fcc624"),
+    preset("os-apple", "#3a3a3c"),
+    preset("brand-windows", "#0078d4"),
+    preset("os-docker", "#2496ed"),
+    preset("os-kubernetes", "#326ce5"),
+    preset("os-proxmox", "#e57000"),
+    preset("os-postgresql", "#4169e1"),
+    preset("os-redis", "#ff4438"),
+    preset("os-mongodb", "#47a248"),
+    preset("os-nginx", "#009639"),
+    preset("os-cloudflare", "#f38020"),
+    preset("os-digitalocean", "#0080ff"),
+    preset("os-hetzner", "#d50c2d"),
+    preset("os-googlecloud", "#4285f4"),
+    preset("os-homeassistant", "#18bcf2"),
+    preset("os-truenas", "#0095d5"),
 ];
 
 /// The glyph in a host's squircle: its chosen icon, else its OS.

@@ -60,6 +60,7 @@ impl ResourceGroup {
             ],
             Self::Network => &[
                 ResourceKind::Services,
+                ResourceKind::Forwards,
                 ResourceKind::Ingresses,
                 ResourceKind::Endpoints,
                 ResourceKind::NetworkPolicies,
@@ -118,6 +119,8 @@ pub enum ResourceKind {
     HelmReleases,
     Crds,
     ArgoApps,
+    /// Qubit's own port forwards (not a cluster resource).
+    Forwards,
 }
 
 impl ResourceKind {
@@ -154,6 +157,7 @@ impl ResourceKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
+            Self::Forwards => "Forwards",
             Self::Nodes => "Nodes",
             Self::Namespaces => "Namespaces",
             Self::Events => "Events",
@@ -188,6 +192,7 @@ impl ResourceKind {
     pub fn kubectl_name(self) -> &'static str {
         match self {
             Self::Overview => "all",
+            Self::Forwards => "portforward",
             Self::Nodes => "nodes",
             Self::Namespaces => "namespaces",
             Self::Events => "events",
@@ -222,6 +227,7 @@ impl ResourceKind {
     pub fn icon(self) -> &'static str {
         match self {
             Self::Overview => "gauge",
+            Self::Forwards => "arrows-exchange",
             Self::Nodes => "server",
             Self::Namespaces => "folder",
             Self::Events => "activity",
@@ -255,6 +261,7 @@ impl ResourceKind {
         !matches!(
             self,
             Self::Overview
+                | Self::Forwards
                 | Self::Nodes
                 | Self::Namespaces
                 | Self::Pvs
@@ -275,6 +282,14 @@ impl ResourceKind {
 
     pub fn supports_logs(self) -> bool {
         matches!(self, Self::Pods)
+    }
+
+    /// Whether right-click offers Port forward.
+    pub fn supports_forward(self) -> bool {
+        matches!(
+            self,
+            Self::Services | Self::Pods | Self::Deployments | Self::StatefulSets | Self::DaemonSets | Self::ReplicaSets
+        )
     }
 
     pub fn supports_exec(self) -> bool {
@@ -440,7 +455,7 @@ impl ResourceKind {
                 ("Destination", 170.0),
                 ("Age", 64.0),
             ],
-            Self::Overview => &[],
+            Self::Overview | Self::Forwards => &[],
         }
     }
 }

@@ -154,7 +154,7 @@ impl Workspace {
                                         })
                                         .children(group.kinds().iter().copied().map(|kind| {
                                             let active = self.active_kind == kind;
-                                            let count = self.snapshot.count(kind, ns_filter);
+                                            let count = if kind == ResourceKind::Forwards { self.forwards.list.len() } else { self.snapshot.count(kind, ns_filter) };
                                             let is_warn = kind == ResourceKind::Events
                                                 && self.snapshot.overview.warning_events > 0;
                                             let mut row = div()
