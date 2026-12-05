@@ -1044,18 +1044,28 @@ impl SshWorkspace {
             }
         }
         let strip_w = spring("ssh-tab-strip-w", (slot_x - TAB_GAP).max(0.0), Spring::BOUNCY, window);
-        let indicator = active_slot.map(|(x, w)| {
+        // While the active tab is held it draws its own raised pill, glued to the pointer; the
+        // indicator just tracks it (no spring, so nothing trails behind) and takes over on release.
+        let held_active = drag.is_some_and(|d| Some(d.id) == active);
+        let indicator = active_slot.and_then(|(x, w)| {
+            if held_active {
+                spring_track("ssh-tab-ind-x", x, window);
+                spring_track("ssh-tab-ind-w", w, window);
+                return None;
+            }
             let ix = spring("ssh-tab-ind-x", x, Spring::BOUNCY, window);
             let iw = spring("ssh-tab-ind-w", w, Spring::BOUNCY, window);
-            div()
-                .absolute()
-                .top_0()
-                .left(px(ix))
-                .w(px(iw.max(0.0)))
-                .h(px(TAB_H))
-                .rounded(px(999.0))
-                .map(|d| raised(d, 1.0, zoom, &t))
-                .into_any_element()
+            Some(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(ix))
+                    .w(px(iw.max(0.0)))
+                    .h(px(TAB_H))
+                    .rounded(px(999.0))
+                    .map(|d| raised(d, 1.0, zoom, &t))
+                    .into_any_element(),
+            )
         });
 
         let snippets_open = self.dropdown == Some(Dropdown::TerminalSnippets);
@@ -1257,9 +1267,9 @@ fn tab_chip(title: SharedString, color: Option<Hsla>, glyph: SharedString, fg: H
         .child(div().truncate().text_size(px(12.0)).text_color(fg).child(title))
 }
 
-/// A pill that pops up out of the inset strip: lit from above, a bright top lip, a soft shadow.
+/// A pill that pops up out of the inset strip: lit from above, with a soft shadow.
 /// `lift` scales the shadow (the held tab floats higher than the active one).
-fn raised<E: Styled + ParentElement>(d: E, lift: f32, zoom: f32, t: &QubitTheme) -> E {
+fn raised<E: Styled>(d: E, lift: f32, zoom: f32, t: &QubitTheme) -> E {
     let z = |v: f32| gpui::px(v * zoom);
     d.bg(gpui::linear_gradient(
         180.0,
@@ -1280,15 +1290,6 @@ fn raised<E: Styled + ParentElement>(d: E, lift: f32, zoom: f32, t: &QubitTheme)
             spread_radius: z(-1.0),
         },
     ])
-    .child(
-        div()
-            .absolute()
-            .top_0()
-            .left(px(TAB_H * 0.5))
-            .right(px(TAB_H * 0.5))
-            .h(px(1.0))
-            .bg(alpha(gpui::white(), 0.16)),
-    )
 }
 
 /// The host's squircle in a tab, the session's status dot tucked on its corner.

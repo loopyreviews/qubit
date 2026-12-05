@@ -689,23 +689,76 @@ pub const HOST_COLORS: [&str; 8] = [
     "#3b6ff5", "#16a34a", "#b080f6", "#e06832", "#e5484d", "#0e9aa7", "#d4a017", "#7a7f77",
 ];
 
-/// Icons a host's squircle can wear (the editor's picker); unset means the OS glyph.
+/// Plain glyphs a host's squircle can wear, in the host's own colour; unset means the OS glyph.
 pub const HOST_ICONS: [&str; 14] = [
     "server", "database", "cloud", "world", "terminal", "box", "cpu", "network", "shield-lock", "rocket",
-    "brand-docker", "brand-kubernetes", "device-desktop", "building",
+    "device-desktop", "building", "layers", "key",
+];
+
+/// A ready-made icon: a brand mark on its brand colour (the Ubuntu circle of friends on orange).
+pub struct HostPreset {
+    pub name: &'static str,
+    pub glyph: &'static str,
+    pub color: &'static str,
+}
+
+const fn preset(name: &'static str, glyph: &'static str, color: &'static str) -> HostPreset {
+    HostPreset { name, glyph, color }
+}
+
+/// Brand colours from Simple Icons, a few lifted where the mark would sink into a dark pane.
+pub const HOST_PRESETS: [HostPreset; 28] = [
+    preset("Ubuntu", "os-ubuntu", "#e95420"),
+    preset("Debian", "os-debian", "#a81d33"),
+    preset("Red Hat", "os-redhat", "#ee0000"),
+    preset("Fedora", "os-fedora", "#51a2da"),
+    preset("Arch Linux", "os-archlinux", "#1793d1"),
+    preset("Alpine", "os-alpinelinux", "#0d597f"),
+    preset("CentOS", "os-centos", "#262577"),
+    preset("Rocky Linux", "os-rockylinux", "#10b981"),
+    preset("Linux Mint", "os-linuxmint", "#86be43"),
+    preset("NixOS", "os-nixos", "#5277c3"),
+    preset("FreeBSD", "os-freebsd", "#ab2b28"),
+    preset("Raspberry Pi", "os-raspberrypi", "#a22846"),
+    preset("Linux", "os-linux", "#fcc624"),
+    preset("macOS", "os-apple", "#3a3a3c"),
+    preset("Windows", "brand-windows", "#0078d4"),
+    preset("Docker", "os-docker", "#2496ed"),
+    preset("Kubernetes", "os-kubernetes", "#326ce5"),
+    preset("Proxmox", "os-proxmox", "#e57000"),
+    preset("PostgreSQL", "os-postgresql", "#4169e1"),
+    preset("Redis", "os-redis", "#ff4438"),
+    preset("MongoDB", "os-mongodb", "#47a248"),
+    preset("NGINX", "os-nginx", "#009639"),
+    preset("Cloudflare", "os-cloudflare", "#f38020"),
+    preset("DigitalOcean", "os-digitalocean", "#0080ff"),
+    preset("Hetzner", "os-hetzner", "#d50c2d"),
+    preset("Google Cloud", "os-googlecloud", "#4285f4"),
+    preset("Home Assistant", "os-homeassistant", "#18bcf2"),
+    preset("TrueNAS", "os-truenas", "#0095d5"),
 ];
 
 /// The glyph in a host's squircle: its chosen icon, else its OS.
 pub fn host_glyph(icon: Option<&str>, os: Option<&str>) -> &'static str {
-    icon.and_then(|i| HOST_ICONS.iter().copied().find(|x| *x == i)).unwrap_or_else(|| os_icon(os))
+    icon.and_then(|i| {
+        HOST_ICONS.iter().copied().chain(HOST_PRESETS.iter().map(|p| p.glyph)).find(|x| *x == i)
+    })
+    .unwrap_or_else(|| os_icon(os))
 }
 
-/// A host's icon: a squircle filled with its colour (`neutral` when it has none), the glyph on top.
+/// A host's icon: a squircle filled with its colour (`neutral` when it has none), the glyph on top,
+/// white or near-black, whichever reads on the fill.
 pub fn host_squircle(glyph: &str, color: Option<Hsla>, neutral: Hsla, neutral_ink: Hsla, size: f32) -> Div {
     let (bg, fg) = match color {
-        Some(c) => (c, gpui::white()),
+        Some(c) => {
+            let rgb = c.to_rgb();
+            let light = 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b > 0.62;
+            (c, if light { hex(0x1a1a1a) } else { gpui::white() })
+        }
         None => (neutral, neutral_ink),
     };
+    // Filled brand marks carry more ink than the outline glyphs, so they sit a touch smaller.
+    let scale = if glyph.starts_with("os-") { 0.56 } else { 0.6 };
     div()
         .size(px(size))
         .flex_shrink_0()
@@ -715,19 +768,26 @@ pub fn host_squircle(glyph: &str, color: Option<Hsla>, neutral: Hsla, neutral_in
         .flex()
         .items_center()
         .justify_center()
-        .child(qubit_icon(glyph, (size * 0.6).round(), fg))
+        .child(qubit_icon(glyph, (size * scale).round(), fg))
 }
 
 /// OS glyph for a host's `os` field.
 pub fn os_icon(os: Option<&str>) -> &'static str {
     match os.map(|s| s.to_ascii_lowercase()) {
-        Some(s) if s.contains("ubuntu") => "brand-ubuntu",
-        Some(s) if s.contains("debian") => "brand-debian",
-        Some(s) if s.contains("mac") || s.contains("darwin") => "brand-apple",
+        Some(s) if s.contains("ubuntu") => "os-ubuntu",
+        Some(s) if s.contains("debian") => "os-debian",
+        Some(s) if s.contains("mac") || s.contains("darwin") => "os-apple",
         Some(s) if s.contains("windows") => "brand-windows",
-        Some(s) if s.contains("redhat") || s.contains("rhel") || s.contains("centos") || s.contains("fedora") => "brand-redhat",
-        Some(s) if s.contains("docker") || s.contains("container") => "brand-docker",
-        Some(s) if s.contains("linux") || s.contains("alpine") || s.contains("arch") => "terminal",
+        Some(s) if s.contains("fedora") => "os-fedora",
+        Some(s) if s.contains("centos") => "os-centos",
+        Some(s) if s.contains("rocky") => "os-rockylinux",
+        Some(s) if s.contains("redhat") || s.contains("rhel") => "os-redhat",
+        Some(s) if s.contains("alpine") => "os-alpinelinux",
+        Some(s) if s.contains("arch") => "os-archlinux",
+        Some(s) if s.contains("nixos") => "os-nixos",
+        Some(s) if s.contains("freebsd") => "os-freebsd",
+        Some(s) if s.contains("docker") || s.contains("container") => "os-docker",
+        Some(s) if s.contains("linux") => "os-linux",
         _ => "server",
     }
 }

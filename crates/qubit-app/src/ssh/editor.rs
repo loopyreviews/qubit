@@ -4,7 +4,7 @@
 
 use super::modal::Modal;
 use super::widgets::{
-    HOST_ICONS, host_glyph, host_squircle,
+    HOST_ICONS, HOST_PRESETS, host_glyph, host_squircle,
     HOST_COLORS, Tone, btn, dropdown_trigger, error_line, field, form_field, icon_btn, menu_option,
     os_icon, parse_color, switch,
 };
@@ -406,7 +406,7 @@ impl SshWorkspace {
         let color_now = h.color.clone();
         let icon_now = h.icon.clone();
         let os_glyph = os_icon(h.os.as_deref());
-        let icon_fill = parse_color(h.color.as_deref()).unwrap_or(t.accent);
+        let icon_fill = parse_color(h.color.as_deref());
         let vault_name = self.vault_name(draft.vault_id);
 
         qubit_pane(&t)
@@ -485,6 +485,87 @@ impl SshWorkspace {
                     .flex_col()
                     .gap(px(8.0))
                     .child(section(vec![
+                        form_field(
+                            "Icon",
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(8.0))
+                                .px(px(2.0))
+                                // Presets: a brand mark on its brand colour, both set in one click.
+                                .child(div().flex().flex_wrap().gap(px(6.0)).children(HOST_PRESETS.iter().map(|pr| {
+                                    let on = icon_now.as_deref() == Some(pr.glyph)
+                                        && color_now.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(pr.color));
+                                    let (glyph, color) = (pr.glyph, pr.color);
+                                    div()
+                                        .id(SharedString::from(format!("host-preset-{glyph}")))
+                                        .cursor_pointer()
+                                        .rounded(px(9.0))
+                                        .p(px(2.0))
+                                        .border_2()
+                                        .border_color(if on { t.ink } else { gpui::transparent_black() })
+                                        .when(!on, |d| d.hover(|s| s.opacity(0.8)))
+                                        .child(host_squircle(glyph, parse_color(Some(color)), t.hover, t.ink_soft, 26.0))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.update_draft(cx, |h| {
+                                                h.icon = Some(glyph.to_string());
+                                                h.color = Some(color.to_string());
+                                            })
+                                        }))
+                                })))
+                                // Plain glyphs in the host's colour; the first is its OS mark (no icon set).
+                                .child(div().flex().flex_wrap().gap(px(6.0)).children(
+                                    std::iter::once(None).chain(HOST_ICONS.iter().map(|i| Some(*i))).map(|choice| {
+                                        let on = match choice {
+                                            None => icon_now.is_none(),
+                                            Some(i) => icon_now.as_deref() == Some(i),
+                                        };
+                                        let glyph = choice.unwrap_or(os_glyph);
+                                        let v = choice.map(str::to_string);
+                                        div()
+                                            .id(SharedString::from(format!("host-icon-{}", choice.unwrap_or("os"))))
+                                            .cursor_pointer()
+                                            .rounded(px(9.0))
+                                            .p(px(2.0))
+                                            .border_2()
+                                            .border_color(if on { t.ink } else { gpui::transparent_black() })
+                                            .when(!on, |d| d.hover(|s| s.opacity(0.8)))
+                                            .child(host_squircle(glyph, icon_fill, alpha(t.ink, 0.07), t.ink_soft, 26.0))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let v = v.clone();
+                                                this.update_draft(cx, |h| h.icon = v)
+                                            }))
+                                    }),
+                                )),
+                            &t,
+                        )
+                        .into_any_element(),
+                        form_field(
+                            "Color",
+                            div().flex().gap(px(7.0)).px(px(2.0)).children(HOST_COLORS.iter().map(|c| {
+                                let col = parse_color(Some(c)).unwrap_or(t.muted);
+                                let on = color_now.as_deref() == Some(*c);
+                                let c_s = c.to_string();
+                                div()
+                                    .id(SharedString::from(format!("host-color-{c}")))
+                                    .size(px(22.0))
+                                    .rounded(px(999.0))
+                                    .bg(col)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .when(on, |d| d.child(qubit_icon("check", 12.0, gpui::white())))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let v = if on { None } else { Some(c_s.clone()) };
+                                        this.update_draft(cx, |h| h.color = v)
+                                    }))
+                            })),
+                            &t,
+                        )
+                        .into_any_element(),
+                    ]))
+                    .child(section(vec![
                         form_field("Label", fld(self, F::HLabel, None, window, cx), &t).into_any_element(),
                         div()
                             .flex()
@@ -527,59 +608,6 @@ impl SshWorkspace {
                             .into_any_element(),
                     ]))
                     .child(section(vec![
-                        form_field(
-                            "Color",
-                            div().flex().gap(px(7.0)).px(px(2.0)).children(HOST_COLORS.iter().map(|c| {
-                                let col = parse_color(Some(c)).unwrap_or(t.muted);
-                                let on = color_now.as_deref() == Some(*c);
-                                let c_s = c.to_string();
-                                div()
-                                    .id(SharedString::from(format!("host-color-{c}")))
-                                    .size(px(22.0))
-                                    .rounded(px(999.0))
-                                    .bg(col)
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .when(on, |d| d.child(qubit_icon("check", 12.0, gpui::white())))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let v = if on { None } else { Some(c_s.clone()) };
-                                        this.update_draft(cx, |h| h.color = v)
-                                    }))
-                            })),
-                            &t,
-                        )
-                        .into_any_element(),
-                        form_field(
-                            "Icon",
-                            // The first choice is the OS glyph (no icon set); the chosen one wears the host's colour.
-                            div().flex().flex_wrap().gap(px(6.0)).px(px(2.0)).children(
-                                std::iter::once(None).chain(HOST_ICONS.iter().map(|i| Some(*i))).map(|choice| {
-                                    let on = icon_now.as_deref().filter(|i| HOST_ICONS.contains(i)) == choice;
-                                    let glyph = choice.unwrap_or(os_glyph);
-                                    let v = choice.map(str::to_string);
-                                    div()
-                                        .id(SharedString::from(format!("host-icon-{}", choice.unwrap_or("os"))))
-                                        .cursor_pointer()
-                                        .rounded(px(26.0 * 0.3))
-                                        .when(!on, |d| d.hover(|s| s.opacity(0.75)))
-                                        .child(host_squircle(
-                                            glyph,
-                                            on.then_some(icon_fill),
-                                            alpha(t.ink, 0.07),
-                                            t.ink_soft,
-                                            26.0,
-                                        ))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            let v = v.clone();
-                                            this.update_draft(cx, |h| h.icon = v)
-                                        }))
-                                }),
-                            ),
-                            &t,
-                        )
-                        .into_any_element(),
                         form_field("Tags", fld(self, F::HTags, Some("tag"), window, cx), &t).into_any_element(),
                         form_field("Notes", fld(self, F::HNotes, None, window, cx), &t).into_any_element(),
                     ]))
