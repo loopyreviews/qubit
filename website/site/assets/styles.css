@@ -201,7 +201,7 @@ kbd {
   transition: background-color 0.15s ease;
 }
 .nav a:not(.btn):hover { background: var(--chip); }
-.nav .ext::after { content: "↗"; margin-left: 2px; font-size: 0.82em; color: var(--muted); }
+.nav .ext::after { content: "↗"; margin-left: 6px; font-size: 0.82em; color: var(--muted); }
 
 /* ---------------------------------------------------------------- Buttons */
 
