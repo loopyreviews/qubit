@@ -1,6 +1,7 @@
 name: web-image
 
-# Builds the usequbit.app image (website/: the marketing site, the dashboard and server.mjs).
+# Builds the usequbit.app image (website/: the marketing site, the dashboard and server.mjs; the
+# dashboard's account creation is crates/qubit-wasm, the vault's own Rust code as WebAssembly).
 # Pushes ghcr.io/loopyreviews/qubit-web:<sha> and :latest on main; pull requests only build.
 # breezycourses/breezy-iac pins it (charts/qubit-cloud `web.image`).
 
@@ -9,10 +10,18 @@ on:
     branches: [main]
     paths:
       - "website/**"
+      - "crates/qubit-model/**"
+      - "crates/qubit-vault/**"
+      - "crates/qubit-wasm/**"
+      - "Cargo.lock"
       - ".github/workflows/web-image.yml"
   pull_request:
     paths:
       - "website/**"
+      - "crates/qubit-model/**"
+      - "crates/qubit-vault/**"
+      - "crates/qubit-wasm/**"
+      - "Cargo.lock"
       - ".github/workflows/web-image.yml"
   workflow_dispatch:
 
@@ -38,17 +47,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: qubit-wasm
       - name: Build the site and run the server's routing, proxy and CSRF checks
         working-directory: website
         run: |
           npm ci --prefix app --no-audit --no-fund
           node build.mjs
           cd app && node scripts/test-worker.mjs
+      - name: Account creation parity (WebAssembly vs the vault and the server's checks)
+        run: |
+          cargo test -p qubit-vault --no-default-features --features crypto registration
+          cd website/app && node scripts/verify-wasm.mjs
       - uses: docker/setup-buildx-action@v3
       - name: Build image
         uses: docker/build-push-action@v6
         with:
-          context: website
+          context: .
+          file: website/Dockerfile
           platforms: linux/amd64
           tags: qubit-web:ci
           load: true
