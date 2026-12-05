@@ -106,6 +106,10 @@ if want app; then
   # The row menu with sample k9s plugins (scripts/k9s/plugins.yaml).
   snap k8s-plugins "${K[@]}" K9S_CONFIG_DIR="$DOCS/scripts/k9s" QUBIT_VIEW=pods QUBIT_INSPECT=0 QUBIT_KC_ROW_MENU=1 QUBIT_SNAPSHOT_DELAY_MS=2500
 
+  snap k8s-xray "${K[@]}" QUBIT_VIEW=xray QUBIT_XRAY=deploy QUBIT_SNAPSHOT_DELAY_MS=2500
+  snap k8s-checks "${K[@]}" QUBIT_VIEW=checks QUBIT_SNAPSHOT_DELAY_MS=2500
+  snap k8s-permissions "${K[@]}" QUBIT_VIEW=rbac QUBIT_RBAC=sa:production/ci-deployer QUBIT_SNAPSHOT_DELAY_MS=2500
+
   # Agents: sample agents, made-up contexts and the demo vault's hosts, in a throwaway data folder.
   AG=(QUBIT_DATA_DIR="$(mktemp -d)" KUBECONFIG="$DOCS/scripts/kubeconfig-sample.yaml" QUBIT_SSH_DEMO=1 QUBIT_AGENT_SAMPLE=1)
   snap agents-access "${K[@]}" "${AG[@]}" QUBIT_AGENTS=access QUBIT_SNAPSHOT_DELAY_MS=3000

@@ -39,7 +39,7 @@
     "slug": "qubit-vs-k9s",
     "title": "Qubit vs k9s",
     "headline": "Qubit vs k9s: Kubernetes in a native app or in the terminal",
-    "description": "k9s is the favourite terminal UI for Kubernetes. Qubit is a native Mac app built to feel as fast. What each does better, and why many people use both.",
+    "description": "k9s is the favourite terminal UI for Kubernetes. Qubit is a native Mac app that does what k9s does, reads your k9s plugins, and adds charts, SSH and coding agents. How they compare.",
     "date": "2026-12-05",
     "gradient": "peach",
     "cover": "k8s-pods"

@@ -27,17 +27,17 @@ Attention**, and a **Live Cluster Stream** of events. Usage comes from the metri
 
 ## Resources
 
-The sidebar groups 27 kinds of resource:
+The sidebar groups the common kinds of resource, and Qubit's own views:
 
 | Group | Views |
 | --- | --- |
-| **Cluster** | Overview, Nodes, Namespaces, Events |
+| **Cluster** | Overview, Nodes, Namespaces, Events, [Xray](#xray), [Checks](#checks) |
 | **Workloads** | Pods, Deployments, DaemonSets, StatefulSets, ReplicaSets, Jobs, CronJobs |
 | **Network** | Services, Ingresses, Endpoints, Network Policies, [Port Forwards](#port-forwarding) |
 | **Config** | ConfigMaps, Secrets, Autoscalers (HPA) |
 | **Storage** | Volume Claims, Persistent Volumes, Storage Classes |
-| **Access Control** | Service Accounts, Roles, Cluster Roles, Role Bindings, Cluster Role Bindings |
-| **Helm & CRDs** | Helm Releases, Custom Resources |
+| **Access Control** | Service Accounts, Roles, Cluster Roles, Role Bindings, Cluster Role Bindings, [Permissions](#permissions) |
+| **Helm & CRDs** | Helm Releases, Custom Resources, [API Resources](#any-kind) |
 | **GitOps** | [Argo CD](/app/argo-cd) |
 
 <img className="shot window light-only" src="/images/app/k8s-pods-light.webp" alt="The Pods table" />
@@ -45,12 +45,14 @@ The sidebar groups 27 kinds of resource:
 
 In a table:
 
-- **Filter resources…** (⌘F) narrows the rows.
+- **Filter resources…** (⌘F) narrows the rows. Start with `-f` for a fuzzy match, `-l app=web` for a
+  label selector, or `!` to show the rows that don't match.
+- Click any column header to sort by it. Numbers, ages and sizes sort by value.
 - **Group by** groups rows by deployment, namespace, status or a column.
 - Select several rows to **Restart**, **Copy Names** or delete them together.
 - Right-click a row for **Inspect**, **View Logs**, **Exec Shell**, **Rollout Restart**, **Port
-  Forward**, **Set Image**, the copy actions, your [plugins](/app/plugins) and **Delete** (**Kill
-  Pod** for pods). CronJobs add **Run Now**, **Suspend** and **Resume**; nodes add **Cordon**,
+  Forward**, **Set Image**, **Describe**, **Xray**, the copy actions, your [plugins](/app/plugins)
+  and **Delete** (**Kill Pod** for pods). CronJobs add **Run Now**, **Suspend** and **Resume**; nodes add **Cordon**,
   **Uncordon**, **Drain** and **Node Shell**.
 
 
@@ -65,6 +67,7 @@ Click a row to open the inspector beside the table.
 | --- | --- |
 | **Overview** | Usage, metadata, conditions, and every container with its state, restarts, ports, probes and resources. |
 | **YAML** | The manifest, highlighted and editable. See [Editing](#editing). |
+| **Describe** | `kubectl describe`-style text, with the resource's events. |
 | **Logs** | Pods and workloads. See [Logs](#logs). |
 | **Exec** | Pods only. **Shell** opens a real shell in the container, with Tab completion, `vim` and `top`; **Attach** connects to its main process. It disconnects when you leave the tab. |
 | **Release** | Helm releases. See [Helm](#helm). |
@@ -77,6 +80,47 @@ Values** hides them again.
 
 <img className="shot window light-only" src="/images/app/k8s-exec-light.webp" alt="A shell in a pod in the inspector's Exec tab" />
 <img className="shot window dark-only" src="/images/app/k8s-exec-dark.webp" alt="A shell in a pod in the inspector's Exec tab" />
+
+## Any kind
+
+**API Resources** lists every kind the cluster serves, grouped by API group, with its short names.
+Click one to open a table of it, custom resources included, with the columns the API server
+defines for it (wide columns start hidden). Its rows have **YAML**, **Describe** and **Events**.
+
+You can also type a kind's name, plural or short name in ⌘K: `deploy`, `pdb`, `sa`, `certificates`.
+See [Command palette](/app/command-palette#commands).
+
+## Xray
+
+<img className="shot window light-only" src="/images/app/k8s-xray-light.webp" alt="Xray: each deployment's ReplicaSets, pods, containers, ConfigMaps and ServiceAccount as a tree" />
+<img className="shot window dark-only" src="/images/app/k8s-xray-dark.webp" alt="Xray: each deployment's ReplicaSets, pods, containers, ConfigMaps and ServiceAccount as a tree" />
+
+**Xray** shows how resources fit together: for each Deployment, StatefulSet, DaemonSet, CronJob,
+Job, Pod, Service or Ingress, the ReplicaSets, Jobs and pods under it, their containers, and the
+ConfigMaps, Secrets, volume claims and ServiceAccount they use. Each node is coloured by health, a
+badge counts the ones that need attention, and a reference to something that doesn't exist is
+marked **MISSING**. Click a node to open it.
+
+## Checks
+
+<img className="shot window light-only" src="/images/app/k8s-checks-light.webp" alt="Checks: a score of 78 with errors and warnings for pods" />
+<img className="shot window dark-only" src="/images/app/k8s-checks-dark.webp" alt="Checks: a score of 78 with errors and warnings for pods" />
+
+**Checks** lints the cluster, or the namespace you've chosen, in the spirit of Popeye: crash loops,
+privileged or root containers, missing probes, requests and limits, the `latest` tag, Services with
+no ready endpoints, unused ConfigMaps, Secrets and volume claims, nodes under pressure, workloads
+without a PodDisruptionBudget, and more. Each finding is an **ERROR**, **WARN** or **INFO**;
+the cluster and each kind get a score and a grade. Click a finding to open the resource.
+
+## Permissions
+
+<img className="shot window light-only" src="/images/app/k8s-permissions-light.webp" alt="Permissions for a service account: its rules and the bindings that grant them" />
+<img className="shot window dark-only" src="/images/app/k8s-permissions-dark.webp" alt="Permissions for a service account: its rules and the bindings that grant them" />
+
+**Permissions** shows what a ServiceAccount, user or group can do: every rule, its scope, and the
+binding and role it comes from. Under **Roles**, a Role or ClusterRole shows who is bound to it.
+**Can I** asks the API server whether the subject, or you, may do something, such as `delete pods
+-n prod`. The row menu of a service account or role has **Permissions** or **Who's Bound**.
 
 ## Logs
 

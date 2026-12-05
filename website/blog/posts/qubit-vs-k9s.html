@@ -1,4 +1,4 @@
-<p>k9s is many engineers' favourite way to work with Kubernetes: a terminal UI that watches the cluster live and puts every action one keystroke away. Qubit is a native Mac app built to feel just as quick, with charts, an inspector and SSH alongside. They are less rivals than two takes on the same habit, and plenty of people keep both. Here is what each does better.</p>
+<p>k9s is many engineers' favourite way to work with Kubernetes: a terminal UI that watches the cluster live and puts every action one keystroke away. Qubit is a native Mac app built to feel just as quick, and it now does what k9s does: port forwards, editing, Xray, Popeye-style checks, RBAC, Helm rollbacks, and your own k9s plugins, hotkeys and aliases. Then it adds charts, an inspector, SSH, and a way for coding agents to use your clusters. Here is how they compare.</p>
 
 <h2>At a glance</h2>
 <div class="table-wrap">
@@ -7,12 +7,21 @@
   <tbody>
     <tr><th scope="row">Interface</th><td>Native Mac app</td><td>Terminal UI</td></tr>
     <tr><th scope="row">Runs on</th><td>macOS 13+, Apple Silicon</td><td>Anywhere with a terminal, including a bastion over SSH</td></tr>
-    <tr><th scope="row">Keyboard driven</th><td>[y] <code>⌘K</code> to any context, namespace or resource</td><td>[y] <code>:</code> commands, hotkeys and aliases</td></tr>
-    <tr><th scope="row">Live logs and a shell in pods</th><td>[y]</td><td>[y]</td></tr>
-    <tr><th scope="row">Cluster overview with usage over time</th><td>[y]</td><td>Pulses view</td></tr>
-    <tr><th scope="row">Edit resources in your editor</th><td>[n]</td><td>[y]</td></tr>
-    <tr><th scope="row">Port forwarding to pods</th><td>[n]</td><td>[y]</td></tr>
-    <tr><th scope="row">Plugins and skins</th><td>[n]</td><td>[y]</td></tr>
+    <tr><th scope="row">Keyboard driven</th><td>[y] <code>:</code> commands, short names and aliases, plus <code>⌘K</code></td><td>[y] <code>:</code> commands, hotkeys and aliases</td></tr>
+    <tr><th scope="row">Any resource, CRDs included</th><td>[y]</td><td>[y]</td></tr>
+    <tr><th scope="row">Logs for a pod or a whole workload, and a shell</th><td>[y]</td><td>[y]</td></tr>
+    <tr><th scope="row">Edit and apply YAML</th><td>[y] In the app or your editor</td><td>[y] In your editor</td></tr>
+    <tr><th scope="row">Port forwarding, with a benchmark</th><td>[y]</td><td>[y]</td></tr>
+    <tr><th scope="row">Describe, Xray and cluster checks</th><td>[y]</td><td>[y] Popeye built in</td></tr>
+    <tr><th scope="row">RBAC: who can do what</th><td>[y] With live can-i checks</td><td>[y]</td></tr>
+    <tr><th scope="row">Drain, cordon and node shells</th><td>[y]</td><td>[y]</td></tr>
+    <tr><th scope="row">Helm history, rollback and uninstall</th><td>[y]</td><td>[y]</td></tr>
+    <tr><th scope="row">Plugins and hotkeys</th><td>[y] Reads your k9s files</td><td>[y]</td></tr>
+    <tr><th scope="row">Read-only mode</th><td>[y] Per context</td><td>[y]</td></tr>
+    <tr><th scope="row">Skins</th><td>[n] Light and dark</td><td>[y]</td></tr>
+    <tr><th scope="row">Image vulnerability scans</th><td>[n]</td><td>[y]</td></tr>
+    <tr><th scope="row">Usage charts over time</th><td>[y]</td><td>Pulses view</td></tr>
+    <tr><th scope="row">AI coding agents</th><td>[y] Claude Code, Codex and Muse, with your approval</td><td>Through plugins, such as HolmesGPT</td></tr>
     <tr><th scope="row">SSH hosts, keys and SFTP</th><td>[y]</td><td>[n]</td></tr>
     <tr><th scope="row">Price</th><td>Kubernetes side free</td><td>Free, Apache 2.0</td></tr>
   </tbody>
@@ -22,36 +31,48 @@
 <h2>Where k9s is ahead</h2>
 <ul>
   <li><strong>It runs anywhere.</strong> Linux, Windows, a jump box you reached over SSH, a container. Qubit needs a Mac.</li>
-  <li><strong>Editing.</strong> Press <code>e</code> and the resource opens in your <code>$EDITOR</code>; save and it's applied. Qubit shows YAML and copies it, and handles the everyday actions (restart, scale, rollout restart, delete) itself.</li>
-  <li><strong>Port forwarding</strong> to pods and services in two keystrokes. Qubit forwards ports over SSH, not to pods yet.</li>
-  <li><strong>Extensible.</strong> Plugins bind your own commands to hotkeys, skins change every colour, and aliases make your own shortcuts. It also bundles extras such as Popeye cluster checks and an HTTP benchmark.</li>
+  <li><strong>Skins and image scans.</strong> k9s can change every colour and scan your images for known vulnerabilities. Qubit has a light and a dark theme and leaves scanning to your registry or CI.</li>
   <li><strong>Free and open source</strong> under the Apache 2.0 license.</li>
 </ul>
 
-<h2>Where Qubit is ahead</h2>
+<h2>Bring your k9s setup</h2>
+<p>Qubit reads the files you've already written for k9s: <code>plugins.yaml</code> (and the <code>plugins/</code> folder), <code>hotkeys.yaml</code> and aliases. Plugins show up in the row menu with their shortcuts, with the same scopes and variables, <code>$COL-STATUS</code> included. Interactive ones open a real terminal in a dock under the table; background ones show their output and exit code. Type <code>:</code> and the names you know work: <code>po</code>, <code>deploy</code>, <code>ns prod</code>, <code>ctx staging</code>, <code>xray deploy</code>.</p>
+
+<x-shot name="k8s-plugins" g="peach" alt="A pod's row menu in Qubit with three k9s plugins and their shortcuts">Your k9s plugins in the row menu, on the same keys.</x-shot>
+
+<h2>The k9s views, with a mouse too</h2>
+<h3>Xray, Checks and Permissions</h3>
+<p>Xray draws how a Deployment's ReplicaSets, pods, containers, ConfigMaps, Secrets and ServiceAccount fit together, coloured by health, and flags references to things that don't exist. Checks lints the cluster the way Popeye does and grades each kind. Permissions shows every rule a ServiceAccount, user or group has and which binding grants it, and asks the API server whether they can do something.</p>
+
+<x-shot name="k8s-xray" g="peach" alt="Qubit's Xray view: deployments with their ReplicaSets, pods, containers and ConfigMaps">Xray: every node clickable, problems counted at the top.</x-shot>
+
+<h3>Edit, forward, drain</h3>
+<p>Edit YAML in the inspector and press <code>⌘S</code>, or open it in your editor and every save applies. Qubit tells you when someone changed the resource first. Port-forward any pod, Service or workload, see the traffic, and benchmark it. Drain a node with live progress per pod, open a root shell on it, run a CronJob now, set an image, roll a Helm release back. A per-context read-only mode hides all of it when you only want to look.</p>
+
+<x-shot name="k8s-port-forwards" g="peach" alt="Qubit's Port Forwards view with two forwards and their traffic">Port forwards, with Open, Copy URL, Benchmark and Stop.</x-shot>
+
+<h3>Logs for the whole workload</h3>
+<p>Open Logs on a Deployment and every pod's lines arrive merged by time, tagged by pod, with a regex filter, since and tail controls, and Save to file.</p>
+
+<x-shot name="k8s-workload-logs" g="peach" alt="A deployment's logs from three pods, merged and tagged by pod">Three pods, one stream.</x-shot>
+
+<h2>Where Qubit goes further</h2>
 <h3>Trends, not just numbers</h3>
-<p>Qubit's overview charts memory, disk and CPU over time, refreshed every eight seconds, next to node utilization, pods by namespace, workloads that need attention and a live stream of events. So you see that memory has been climbing since lunch, not just where it is now.</p>
+<p>Qubit's overview charts memory, disk and CPU over time next to node utilization, pods by namespace, workloads that need attention and a live stream of events. So you see that memory has been climbing since lunch, not just where it is now.</p>
 
 <x-shot name="k8s-overview" g="peach" alt="Qubit's cluster overview with memory, disk and CPU charts and node utilization">The overview, from the metrics API and the kubelet's stats.</x-shot>
 
-<h3>Mouse when you want it, keys when you don't</h3>
-<p>Everything in Qubit has a shortcut: <code>⌘K</code> jumps to any context, namespace, pod or host, <code>⌘F</code> filters the table and <code>⌘⇧M</code> switches to SSH. You can also click, select several pods and restart them together, or group rows by deployment, namespace or status. Click a row and the inspector opens beside the table with its usage, YAML, events, logs and a shell.</p>
-
-<x-shot name="k8s-logs" g="peach" alt="Streaming pod logs in Qubit's inspector">Logs follow as they arrive. Filter them, show timestamps or read the previous container's.</x-shot>
-
-<h3>The shell is a real terminal</h3>
-<p>Exec opens a proper terminal, built on Ghostty's VT engine, so tab completion, <code>vim</code> and <code>top</code> work as they do locally. You don't leave Qubit and you don't lose your place in the table.</p>
+<h3>Agents, on a leash</h3>
+<p>Qubit ships a <code>qubit</code> command and a skill for Claude Code, Codex and Muse. An agent runs <code>qubit kube logs</code> or <code>qubit kube apply</code>; Qubit runs it with your kubeconfig, which the agent never sees. Reads are allowed by default and changes ask first, in a prompt that shows the exact command. Set any context to Off, Ask or Allow.</p>
 
 <h3>Servers in the same app</h3>
-<p>Most people who live in Kubernetes still SSH into something every day. Qubit's other half is an SSH client with hosts, groups and jump hosts, keys, snippets, SFTP and port forwarding, synced through an end-to-end encrypted vault and shareable with your team.</p>
-
-<x-shot name="ssh-hosts" g="peach" alt="Qubit's Hosts view with production, database and staging groups">Press ⌘⇧M to switch from your cluster to your servers.</x-shot>
+<p>Most people who live in Kubernetes still SSH into something every day. Qubit's other half is an SSH client with hosts, groups and jump hosts, keys, snippets, SFTP and port forwarding, synced through an end-to-end encrypted vault and shareable with your team. The same <code>qubit</code> command lets agents run commands on those hosts too.</p>
 
 <h2>Use both</h2>
-<p>They read the same kubeconfig, exec plugins included, so there is nothing to choose up front. Many people keep k9s for jump boxes and quick edits, and reach for Qubit on their Mac when they want to see what a cluster is doing or hop between pods and servers. Qubit's Kubernetes side is free and needs no account, so trying it costs nothing.</p>
+<p>They read the same kubeconfig, exec plugins included, and now the same plugin files, so there is nothing to choose up front. Keep k9s for jump boxes and Linux, and use Qubit on your Mac when you want charts, an inspector and your servers one shortcut away. Qubit's Kubernetes side is free and needs no account.</p>
 
 <h2>Which one to pick</h2>
 <ul>
-  <li><strong>Pick k9s</strong> if you work in a terminal all day, on more than one OS or on remote machines, or you rely on plugins and in-place editing.</li>
-  <li><strong>Pick Qubit</strong> if you're on a Mac and want charts, an inspector and a real shell side by side, with your SSH hosts one shortcut away.</li>
+  <li><strong>Pick k9s</strong> if you work in a terminal on more than one OS or on remote machines, or you rely on skins or image scanning.</li>
+  <li><strong>Pick Qubit</strong> if you're on a Mac and want everything k9s does with charts, a mouse, SSH, and agents you can trust with your clusters.</li>
 </ul>

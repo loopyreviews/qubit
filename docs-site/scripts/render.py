@@ -35,6 +35,7 @@ APP_SHOTS = [
     # Kubernetes
     "k8s-overview", "k8s-pods", "k8s-logs", "k8s-exec", "k8s-argo",
     "k8s-workload-logs", "k8s-edit", "k8s-port-forwards", "k8s-helm-history", "k8s-plugins",
+    "k8s-xray", "k8s-checks", "k8s-permissions",
     # Agents
     "agents-access",
     # SSH

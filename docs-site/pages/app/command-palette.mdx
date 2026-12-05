@@ -23,6 +23,25 @@ opens, Esc closes.
 
 SSH items (hosts, snippets, tunnels) also show up once you type.
 
+## Commands
+
+Type `:` to start a command, as in k9s, or type the same words in ⌘K:
+
+| Command | |
+| --- | --- |
+| `<kind>` | Open a kind by name, plural or short name: `po`, `deploy`, `svc`, `cm`, `pdb`, or a custom resource. |
+| `ns <name>` | Switch namespace. |
+| `ctx <name>` | Switch context. |
+| `xray <kind>` | Open [Xray](/app/kubernetes#xray) for a kind. |
+
+Aliases in `~/.config/qubit/aliases.yaml` work too, in k9s's format:
+
+```yaml
+aliases:
+  dp: deployments
+  sec: v1/secrets
+```
+
 ## In SSH mode
 
 | Kind | |
