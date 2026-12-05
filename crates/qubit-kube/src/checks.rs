@@ -84,14 +84,18 @@ pub fn run(snap: &ClusterSnapshot, pdbs: Option<&[Value]>, namespace: Option<&st
     let mut sections = vec![
         c.section(ResourceKind::Pods, |r, out| c.pod(r, out)),
         c.section(ResourceKind::Deployments, |r, out| c.workload(r, pdbs, out)),
-        c.section(ResourceKind::StatefulSets, |r, out| c.workload(r, pdbs, out)),
+        c.section(ResourceKind::StatefulSets, |r, out| {
+            c.workload(r, pdbs, out)
+        }),
         c.section(ResourceKind::DaemonSets, |r, out| c.daemonset(r, out)),
         c.section(ResourceKind::Services, |r, out| c.service(r, out)),
         c.section(ResourceKind::Ingresses, |r, out| c.ingress(r, out)),
         c.section(ResourceKind::ConfigMaps, |r, out| c.configmap(r, out)),
         c.section(ResourceKind::Secrets, |r, out| c.secret(r, out)),
         c.section(ResourceKind::Pvcs, |r, out| c.pvc(r, out)),
-        c.section(ResourceKind::ServiceAccounts, |r, out| c.service_account(r, out)),
+        c.section(ResourceKind::ServiceAccounts, |r, out| {
+            c.service_account(r, out)
+        }),
         c.section(ResourceKind::Hpas, |r, out| c.hpa(r, out)),
     ];
     if namespace.is_none() {
@@ -148,26 +152,50 @@ impl<'a> Ctx<'a> {
         }
         for (ns, t) in &templates {
             let refs = pod_refs(t);
-            c.used_sas.insert((ns.clone(), refs.service_account.unwrap_or_else(|| "default".into())));
-            c.used_cms.extend(refs.configmaps.into_iter().map(|n| (ns.clone(), n)));
-            c.used_secrets.extend(refs.secrets.into_iter().map(|n| (ns.clone(), n)));
-            c.used_pvcs.extend(refs.pvcs.into_iter().map(|n| (ns.clone(), n)));
+            c.used_sas.insert((
+                ns.clone(),
+                refs.service_account.unwrap_or_else(|| "default".into()),
+            ));
+            c.used_cms
+                .extend(refs.configmaps.into_iter().map(|n| (ns.clone(), n)));
+            c.used_secrets
+                .extend(refs.secrets.into_iter().map(|n| (ns.clone(), n)));
+            c.used_pvcs
+                .extend(refs.pvcs.into_iter().map(|n| (ns.clone(), n)));
         }
         // StatefulSet claim templates: `<template>-<sts>-<ordinal>`
         for s in snap.rows(ResourceKind::StatefulSets) {
             let ns = s.namespace.clone().unwrap_or_default();
-            let n = s.raw_json.pointer("/spec/replicas").and_then(|v| v.as_i64()).unwrap_or(1).max(1);
-            for t in s.raw_json.pointer("/spec/volumeClaimTemplates").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+            let n = s
+                .raw_json
+                .pointer("/spec/replicas")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1)
+                .max(1);
+            for t in s
+                .raw_json
+                .pointer("/spec/volumeClaimTemplates")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default()
+            {
                 if let Some(tn) = t.pointer("/metadata/name").and_then(|v| v.as_str()) {
                     for i in 0..n {
-                        c.used_pvcs.insert((ns.clone(), format!("{tn}-{}-{i}", s.name)));
+                        c.used_pvcs
+                            .insert((ns.clone(), format!("{tn}-{}-{i}", s.name)));
                     }
                 }
             }
         }
         for i in snap.rows(ResourceKind::Ingresses) {
             let ns = i.namespace.clone().unwrap_or_default();
-            for t in i.raw_json.pointer("/spec/tls").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+            for t in i
+                .raw_json
+                .pointer("/spec/tls")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default()
+            {
                 if let Some(s) = t.get("secretName").and_then(|v| v.as_str()) {
                     c.used_secrets.insert((ns.clone(), s.to_string()));
                 }
@@ -176,7 +204,13 @@ impl<'a> Ctx<'a> {
         for sa in snap.rows(ResourceKind::ServiceAccounts) {
             let ns = sa.namespace.clone().unwrap_or_default();
             for key in ["secrets", "imagePullSecrets"] {
-                for s in sa.raw_json.get(key).and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+                for s in sa
+                    .raw_json
+                    .get(key)
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default()
+                {
                     if let Some(n) = s.get("name").and_then(|v| v.as_str()) {
                         c.used_secrets.insert((ns.clone(), n.to_string()));
                     }
@@ -186,31 +220,60 @@ impl<'a> Ctx<'a> {
         c
     }
 
-    fn section(&self, kind: ResourceKind, mut f: impl FnMut(&ResourceRow, &mut Vec<Finding>)) -> Section {
+    fn section(
+        &self,
+        kind: ResourceKind,
+        mut f: impl FnMut(&ResourceRow, &mut Vec<Finding>),
+    ) -> Section {
         let mut findings = Vec::new();
         let mut scanned = 0;
         let mut points = 0.0;
         for r in self.snap.rows(kind) {
             if let Some(ns) = self.ns
-                && kind.is_namespaced() && r.namespace.as_deref() != Some(ns) {
-                    continue;
-                }
+                && kind.is_namespaced()
+                && r.namespace.as_deref() != Some(ns)
+            {
+                continue;
+            }
             scanned += 1;
             let before = findings.len();
             f(r, &mut findings);
-            let worst = findings[before..].iter().map(|x: &Finding| x.severity).max();
+            let worst = findings[before..]
+                .iter()
+                .map(|x: &Finding| x.severity)
+                .max();
             points += match worst {
                 None | Some(Severity::Info) => 1.0,
                 Some(Severity::Warn) => 0.5,
                 Some(Severity::Error) => 0.0,
             };
         }
-        findings.sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| a.namespace.cmp(&b.namespace)).then_with(|| a.name.cmp(&b.name)));
-        let score = if scanned == 0 { 100 } else { ((points / scanned as f64) * 100.0).round() as u8 };
-        Section { kind, scanned, findings, score }
+        findings.sort_by(|a, b| {
+            b.severity
+                .cmp(&a.severity)
+                .then_with(|| a.namespace.cmp(&b.namespace))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        let score = if scanned == 0 {
+            100
+        } else {
+            ((points / scanned as f64) * 100.0).round() as u8
+        };
+        Section {
+            kind,
+            scanned,
+            findings,
+            score,
+        }
     }
 
-    fn push(out: &mut Vec<Finding>, r: &ResourceRow, sev: Severity, subject: Option<&str>, msg: impl Into<String>) {
+    fn push(
+        out: &mut Vec<Finding>,
+        r: &ResourceRow,
+        sev: Severity,
+        subject: Option<&str>,
+        msg: impl Into<String>,
+    ) {
         out.push(Finding {
             severity: sev,
             kind: r.kind,
@@ -229,23 +292,50 @@ impl<'a> Ctx<'a> {
         match conds.get("Ready").map(String::as_str) {
             Some("True") => {}
             Some(_) => Self::push(out, r, Severity::Error, None, "Not ready"),
-            None if r.status != "Ready" => Self::push(out, r, Severity::Error, None, format!("Status {}", r.status)),
+            None if r.status != "Ready" => Self::push(
+                out,
+                r,
+                Severity::Error,
+                None,
+                format!("Status {}", r.status),
+            ),
             None => {}
         }
-        for p in ["MemoryPressure", "DiskPressure", "PIDPressure", "NetworkUnavailable"] {
+        for p in [
+            "MemoryPressure",
+            "DiskPressure",
+            "PIDPressure",
+            "NetworkUnavailable",
+        ] {
             if conds.get(p).map(String::as_str) == Some("True") {
                 Self::push(out, r, Severity::Error, None, p.to_string());
             }
         }
-        if r.raw_json.pointer("/spec/unschedulable").and_then(|v| v.as_bool()) == Some(true) {
+        if r.raw_json
+            .pointer("/spec/unschedulable")
+            .and_then(|v| v.as_bool())
+            == Some(true)
+        {
             Self::push(out, r, Severity::Info, None, "Cordoned");
         }
         if let Some(u) = r.usage {
             if u.cpu_pct >= 90.0 {
-                Self::push(out, r, Severity::Warn, None, format!("CPU at {:.0}%", u.cpu_pct));
+                Self::push(
+                    out,
+                    r,
+                    Severity::Warn,
+                    None,
+                    format!("CPU at {:.0}%", u.cpu_pct),
+                );
             }
             if u.mem_pct >= 90.0 {
-                Self::push(out, r, Severity::Warn, None, format!("Memory at {:.0}%", u.mem_pct));
+                Self::push(
+                    out,
+                    r,
+                    Severity::Warn,
+                    None,
+                    format!("Memory at {:.0}%", u.mem_pct),
+                );
             }
         }
     }
@@ -257,30 +347,53 @@ impl<'a> Ctx<'a> {
         let finished = matches!(r.status.as_str(), "Succeeded" | "Completed");
         match r.status.as_str() {
             "Running" => {
-                let not_ready = r.conditions.iter().any(|c| c.type_ == "Ready" && c.status == "False")
-                    || o.pointer("/status/containerStatuses").and_then(|v| v.as_array()).is_some_and(|a| {
-                        a.iter().any(|s| s.get("ready").and_then(|v| v.as_bool()) == Some(false))
-                    });
+                let not_ready = r
+                    .conditions
+                    .iter()
+                    .any(|c| c.type_ == "Ready" && c.status == "False")
+                    || o.pointer("/status/containerStatuses")
+                        .and_then(|v| v.as_array())
+                        .is_some_and(|a| {
+                            a.iter()
+                                .any(|s| s.get("ready").and_then(|v| v.as_bool()) == Some(false))
+                        });
                 if not_ready {
                     Self::push(out, r, Severity::Error, None, "Running but not ready");
                 }
             }
-            "Pending" | "ContainerCreating" => Self::push(out, r, Severity::Warn, None, r.status.to_string()),
+            "Pending" | "ContainerCreating" => {
+                Self::push(out, r, Severity::Warn, None, r.status.to_string())
+            }
             s if !finished => Self::push(out, r, Severity::Error, None, s.to_string()),
             _ => {}
         }
-        let pod_sec = o.pointer("/spec/securityContext").cloned().unwrap_or(Value::Null);
+        let pod_sec = o
+            .pointer("/spec/securityContext")
+            .cloned()
+            .unwrap_or(Value::Null);
         let spec_containers: Vec<Value> = ["initContainers", "containers"]
             .iter()
-            .flat_map(|k| o.pointer(&format!("/spec/{k}")).and_then(|v| v.as_array()).cloned().unwrap_or_default())
+            .flat_map(|k| {
+                o.pointer(&format!("/spec/{k}"))
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default()
+            })
             .collect();
         let init_names: BTreeSet<String> = o
             .pointer("/spec/initContainers")
             .and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|c| c.get("name")?.as_str().map(String::from)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|c| c.get("name")?.as_str().map(String::from))
+                    .collect()
+            })
             .unwrap_or_default();
         for c in &spec_containers {
-            let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("container");
+            let name = c
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("container");
             let is_init = init_names.contains(name);
             let image = c.get("image").and_then(|v| v.as_str()).unwrap_or("");
             if let Some(msg) = image_tag_problem(image) {
@@ -297,7 +410,12 @@ impl<'a> Ctx<'a> {
                 continue;
             }
             let res = c.get("resources").cloned().unwrap_or(Value::Null);
-            let has = |k: &str| res.get(k).and_then(|v| v.as_object()).is_some_and(|m| m.values().any(|v| v.as_str().is_some_and(|s| !s.is_empty()) || v.is_number()));
+            let has = |k: &str| {
+                res.get(k).and_then(|v| v.as_object()).is_some_and(|m| {
+                    m.values()
+                        .any(|v| v.as_str().is_some_and(|s| !s.is_empty()) || v.is_number())
+                })
+            };
             if !has("requests") {
                 Self::push(out, r, Severity::Warn, Some(name), "No resource requests");
             }
@@ -307,9 +425,15 @@ impl<'a> Ctx<'a> {
             let live = c.get("livenessProbe").is_some();
             let ready = c.get("readinessProbe").is_some();
             match (live, ready) {
-                (false, false) if !finished => Self::push(out, r, Severity::Warn, Some(name), "No probes"),
-                (true, false) if !finished => Self::push(out, r, Severity::Info, Some(name), "No readiness probe"),
-                (false, true) if !finished => Self::push(out, r, Severity::Info, Some(name), "No liveness probe"),
+                (false, false) if !finished => {
+                    Self::push(out, r, Severity::Warn, Some(name), "No probes")
+                }
+                (true, false) if !finished => {
+                    Self::push(out, r, Severity::Info, Some(name), "No readiness probe")
+                }
+                (false, true) if !finished => {
+                    Self::push(out, r, Severity::Info, Some(name), "No liveness probe")
+                }
                 _ => {}
             }
         }
@@ -321,7 +445,10 @@ impl<'a> Ctx<'a> {
                 a.iter()
                     .map(|s| {
                         (
-                            s.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            s.get("name")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
                             s.get("restartCount").and_then(|v| v.as_i64()).unwrap_or(0),
                         )
                     })
@@ -329,11 +456,21 @@ impl<'a> Ctx<'a> {
             })
             .unwrap_or_default();
         if restarts.is_empty() {
-            restarts = r.containers.iter().map(|c| (c.name.clone(), c.restarts as i64)).collect();
+            restarts = r
+                .containers
+                .iter()
+                .map(|c| (c.name.clone(), c.restarts as i64))
+                .collect();
         }
         for (name, n) in restarts {
             if n >= 10 {
-                Self::push(out, r, Severity::Error, Some(&name), format!("{n} restarts"));
+                Self::push(
+                    out,
+                    r,
+                    Severity::Error,
+                    Some(&name),
+                    format!("{n} restarts"),
+                );
             } else if n >= 3 {
                 Self::push(out, r, Severity::Warn, Some(&name), format!("{n} restarts"));
             }
@@ -355,30 +492,72 @@ impl<'a> Ctx<'a> {
             .or_else(|| o.pointer("/status/readyReplicas").and_then(|v| v.as_i64()))
             .unwrap_or(0);
         if desired > 0 && ready == 0 {
-            Self::push(out, r, Severity::Error, None, format!("No replicas available (0/{desired})"));
+            Self::push(
+                out,
+                r,
+                Severity::Error,
+                None,
+                format!("No replicas available (0/{desired})"),
+            );
         } else if ready < desired {
-            Self::push(out, r, Severity::Warn, None, format!("{} of {desired} replicas unavailable", desired - ready));
+            Self::push(
+                out,
+                r,
+                Severity::Warn,
+                None,
+                format!("{} of {desired} replicas unavailable", desired - ready),
+            );
         }
         if desired == 0 {
             Self::push(out, r, Severity::Info, None, "Scaled to zero");
         }
         if let Some(pdbs) = pdbs
-            && desired > 1 && !has_pdb(r, pdbs) {
-                Self::push(out, r, Severity::Warn, None, "No PodDisruptionBudget");
-            }
+            && desired > 1
+            && !has_pdb(r, pdbs)
+        {
+            Self::push(out, r, Severity::Warn, None, "No PodDisruptionBudget");
+        }
     }
 
     fn daemonset(&self, r: &ResourceRow, out: &mut Vec<Finding>) {
         let o = &r.raw_json;
-        let d = o.pointer("/status/desiredNumberScheduled").and_then(|v| v.as_i64()).unwrap_or(0);
-        let ready = o.pointer("/status/numberReady").and_then(|v| v.as_i64()).unwrap_or(d);
+        let d = o
+            .pointer("/status/desiredNumberScheduled")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let ready = o
+            .pointer("/status/numberReady")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(d);
         if d > 0 && ready == 0 {
-            Self::push(out, r, Severity::Error, None, format!("No pods ready (0/{d})"));
+            Self::push(
+                out,
+                r,
+                Severity::Error,
+                None,
+                format!("No pods ready (0/{d})"),
+            );
         } else if ready < d {
-            Self::push(out, r, Severity::Warn, None, format!("{} of {d} pods not ready", d - ready));
+            Self::push(
+                out,
+                r,
+                Severity::Warn,
+                None,
+                format!("{} of {d} pods not ready", d - ready),
+            );
         }
-        if o.pointer("/status/numberMisscheduled").and_then(|v| v.as_i64()).unwrap_or(0) > 0 {
-            Self::push(out, r, Severity::Warn, None, "Pods on nodes they shouldn't be on");
+        if o.pointer("/status/numberMisscheduled")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0)
+            > 0
+        {
+            Self::push(
+                out,
+                r,
+                Severity::Warn,
+                None,
+                "Pods on nodes they shouldn't be on",
+            );
         }
     }
 
@@ -386,10 +565,15 @@ impl<'a> Ctx<'a> {
 
     fn service(&self, r: &ResourceRow, out: &mut Vec<Finding>) {
         let o = &r.raw_json;
-        if o.pointer("/spec/type").and_then(|v| v.as_str()) == Some("ExternalName") || r.status == "ExternalName" {
+        if o.pointer("/spec/type").and_then(|v| v.as_str()) == Some("ExternalName")
+            || r.status == "ExternalName"
+        {
             return;
         }
-        let has_selector = o.pointer("/spec/selector").and_then(|v| v.as_object()).is_some_and(|m| !m.is_empty());
+        let has_selector = o
+            .pointer("/spec/selector")
+            .and_then(|v| v.as_object())
+            .is_some_and(|m| !m.is_empty());
         let ep_addrs = self
             .snap
             .rows(ResourceKind::Endpoints)
@@ -399,7 +583,16 @@ impl<'a> Ctx<'a> {
                 e.raw_json
                     .get("subsets")
                     .and_then(|v| v.as_array())
-                    .map(|a| a.iter().map(|s| s.get("addresses").and_then(|v| v.as_array()).map(|x| x.len()).unwrap_or(0)).sum::<usize>())
+                    .map(|a| {
+                        a.iter()
+                            .map(|s| {
+                                s.get("addresses")
+                                    .and_then(|v| v.as_array())
+                                    .map(|x| x.len())
+                                    .unwrap_or(0)
+                            })
+                            .sum::<usize>()
+                    })
                     .unwrap_or(0)
             });
         let pods = selected_pods(self.snap, r);
@@ -422,17 +615,43 @@ impl<'a> Ctx<'a> {
             if !seen.insert(svc.clone()) {
                 continue;
             }
-            let exists = self.snap.rows(ResourceKind::Services).iter().any(|s| s.name == svc && s.namespace.as_deref() == ns);
+            let exists = self
+                .snap
+                .rows(ResourceKind::Services)
+                .iter()
+                .any(|s| s.name == svc && s.namespace.as_deref() == ns);
             if services_loaded && !exists {
-                Self::push(out, r, Severity::Error, Some(&svc), format!("Service {svc} not found"));
+                Self::push(
+                    out,
+                    r,
+                    Severity::Error,
+                    Some(&svc),
+                    format!("Service {svc} not found"),
+                );
             }
         }
         let secrets_loaded = !self.snap.rows(ResourceKind::Secrets).is_empty();
-        for t in r.raw_json.pointer("/spec/tls").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+        for t in r
+            .raw_json
+            .pointer("/spec/tls")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default()
+        {
             if let Some(sec) = t.get("secretName").and_then(|v| v.as_str()) {
-                let exists = self.snap.rows(ResourceKind::Secrets).iter().any(|s| s.name == sec && s.namespace.as_deref() == ns);
+                let exists = self
+                    .snap
+                    .rows(ResourceKind::Secrets)
+                    .iter()
+                    .any(|s| s.name == sec && s.namespace.as_deref() == ns);
                 if secrets_loaded && !exists {
-                    Self::push(out, r, Severity::Error, Some(sec), format!("TLS secret {sec} not found"));
+                    Self::push(
+                        out,
+                        r,
+                        Severity::Error,
+                        Some(sec),
+                        format!("TLS secret {sec} not found"),
+                    );
                 }
             }
         }
@@ -445,7 +664,10 @@ impl<'a> Ctx<'a> {
     }
 
     fn configmap(&self, r: &ResourceRow, out: &mut Vec<Finding>) {
-        if r.name == "kube-root-ca.crt" || r.name.ends_with("-leader") || r.namespace.as_deref() == Some("kube-public") {
+        if r.name == "kube-root-ca.crt"
+            || r.name.ends_with("-leader")
+            || r.namespace.as_deref() == Some("kube-public")
+        {
             return;
         }
         if !self.used_cms.contains(&Self::key(r)) {
@@ -454,22 +676,43 @@ impl<'a> Ctx<'a> {
     }
 
     fn secret(&self, r: &ResourceRow, out: &mut Vec<Finding>) {
-        let ty = r.raw_json.get("type").and_then(|v| v.as_str()).unwrap_or(&r.status);
-        if ty.starts_with("helm.sh/") || ty == "kubernetes.io/service-account-token" || ty == "bootstrap.kubernetes.io/token" {
+        let ty = r
+            .raw_json
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&r.status);
+        if ty.starts_with("helm.sh/")
+            || ty == "kubernetes.io/service-account-token"
+            || ty == "bootstrap.kubernetes.io/token"
+        {
             return;
         }
-        if r.raw_json.pointer("/metadata/ownerReferences").and_then(|v| v.as_array()).is_some_and(|a| !a.is_empty()) {
+        if r.raw_json
+            .pointer("/metadata/ownerReferences")
+            .and_then(|v| v.as_array())
+            .is_some_and(|a| !a.is_empty())
+        {
             return;
         }
         if !self.used_secrets.contains(&Self::key(r)) {
-            Self::push(out, r, Severity::Info, None, "Not used by any pod, ingress or service account");
+            Self::push(
+                out,
+                r,
+                Severity::Info,
+                None,
+                "Not used by any pod, ingress or service account",
+            );
         }
     }
 
     // ---------- Storage ----------
 
     fn pvc(&self, r: &ResourceRow, out: &mut Vec<Finding>) {
-        let phase = r.raw_json.pointer("/status/phase").and_then(|v| v.as_str()).unwrap_or(&r.status);
+        let phase = r
+            .raw_json
+            .pointer("/status/phase")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&r.status);
         match phase {
             "Bound" => {}
             "Lost" => Self::push(out, r, Severity::Error, None, "Lost its volume"),
@@ -496,14 +739,25 @@ impl<'a> Ctx<'a> {
     fn hpa(&self, r: &ResourceRow, out: &mut Vec<Finding>) {
         let o = &r.raw_json;
         let max = o.pointer("/spec/maxReplicas").and_then(|v| v.as_i64());
-        let cur = o.pointer("/status/currentReplicas").and_then(|v| v.as_i64());
+        let cur = o
+            .pointer("/status/currentReplicas")
+            .and_then(|v| v.as_i64());
         if let (Some(max), Some(cur)) = (max, cur)
-            && cur >= max {
-                Self::push(out, r, Severity::Warn, None, format!("At max replicas ({max})"));
-            }
+            && cur >= max
+        {
+            Self::push(
+                out,
+                r,
+                Severity::Warn,
+                None,
+                format!("At max replicas ({max})"),
+            );
+        }
         if let (Some(kind), Some(name)) = (
-            o.pointer("/spec/scaleTargetRef/kind").and_then(|v| v.as_str()),
-            o.pointer("/spec/scaleTargetRef/name").and_then(|v| v.as_str()),
+            o.pointer("/spec/scaleTargetRef/kind")
+                .and_then(|v| v.as_str()),
+            o.pointer("/spec/scaleTargetRef/name")
+                .and_then(|v| v.as_str()),
         ) {
             let target_kind = match kind {
                 "Deployment" => Some(ResourceKind::Deployments),
@@ -513,8 +767,18 @@ impl<'a> Ctx<'a> {
             };
             if let Some(tk) = target_kind {
                 let rows = self.snap.rows(tk);
-                if !rows.is_empty() && !rows.iter().any(|w| w.name == name && w.namespace == r.namespace) {
-                    Self::push(out, r, Severity::Error, Some(name), format!("{kind} {name} not found"));
+                if !rows.is_empty()
+                    && !rows
+                        .iter()
+                        .any(|w| w.name == name && w.namespace == r.namespace)
+                {
+                    Self::push(
+                        out,
+                        r,
+                        Severity::Error,
+                        Some(name),
+                        format!("{kind} {name} not found"),
+                    );
                 }
             }
         }
@@ -522,9 +786,22 @@ impl<'a> Ctx<'a> {
 }
 
 fn conditions(r: &ResourceRow) -> BTreeMap<String, String> {
-    let mut m: BTreeMap<String, String> = r.conditions.iter().map(|c| (c.type_.clone(), c.status.clone())).collect();
-    for c in r.raw_json.pointer("/status/conditions").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
-        if let (Some(t), Some(s)) = (c.get("type").and_then(|v| v.as_str()), c.get("status").and_then(|v| v.as_str())) {
+    let mut m: BTreeMap<String, String> = r
+        .conditions
+        .iter()
+        .map(|c| (c.type_.clone(), c.status.clone()))
+        .collect();
+    for c in r
+        .raw_json
+        .pointer("/status/conditions")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default()
+    {
+        if let (Some(t), Some(s)) = (
+            c.get("type").and_then(|v| v.as_str()),
+            c.get("status").and_then(|v| v.as_str()),
+        ) {
             m.insert(t.into(), s.into());
         }
     }
@@ -561,7 +838,11 @@ fn template_labels(r: &ResourceRow) -> BTreeMap<String, String> {
         r.raw_json
             .pointer(p)
             .and_then(|v| v.as_object())
-            .map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string())).collect())
+            .map(|m| {
+                m.iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string()))
+                    .collect()
+            })
             .unwrap_or_default()
     };
     let mut l = from("/spec/template/metadata/labels");
@@ -577,7 +858,12 @@ fn has_pdb(r: &ResourceRow, pdbs: &[Value]) -> bool {
         p.pointer("/metadata/namespace").and_then(|v| v.as_str()) == r.namespace.as_deref()
             && p.pointer("/spec/selector/matchLabels")
                 .and_then(|v| v.as_object())
-                .is_some_and(|sel| !sel.is_empty() && sel.iter().all(|(k, v)| labels.get(k).map(String::as_str) == v.as_str()))
+                .is_some_and(|sel| {
+                    !sel.is_empty()
+                        && sel
+                            .iter()
+                            .all(|(k, v)| labels.get(k).map(String::as_str) == v.as_str())
+                })
     })
 }
 
@@ -588,12 +874,23 @@ mod tests {
     use serde_json::json;
 
     fn row(kind: ResourceKind, status: &str, raw: Value) -> ResourceRow {
-        let name = raw.pointer("/metadata/name").and_then(|v| v.as_str()).unwrap_or("x").to_string();
-        let namespace = raw.pointer("/metadata/namespace").and_then(|v| v.as_str()).map(String::from);
+        let name = raw
+            .pointer("/metadata/name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("x")
+            .to_string();
+        let namespace = raw
+            .pointer("/metadata/namespace")
+            .and_then(|v| v.as_str())
+            .map(String::from);
         let labels = raw
             .pointer("/metadata/labels")
             .and_then(|v| v.as_object())
-            .map(|m| m.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect())
+            .map(|m| {
+                m.iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string()))
+                    .collect()
+            })
             .unwrap_or_default();
         ResourceRow {
             uid: format!("{kind:?}-{name}"),
@@ -612,8 +909,14 @@ mod tests {
             conditions: vec![],
             kv_data: vec![],
             is_secret: false,
-            replicas_desired: raw.pointer("/spec/replicas").and_then(|v| v.as_i64()).map(|v| v as i32),
-            replicas_ready: raw.pointer("/status/readyReplicas").and_then(|v| v.as_i64()).map(|v| v as i32),
+            replicas_desired: raw
+                .pointer("/spec/replicas")
+                .and_then(|v| v.as_i64())
+                .map(|v| v as i32),
+            replicas_ready: raw
+                .pointer("/status/readyReplicas")
+                .and_then(|v| v.as_i64())
+                .map(|v| v as i32),
             owner: None,
             event_message: None,
             crd_meta: None,
@@ -651,26 +954,60 @@ mod tests {
             row(ResourceKind::Ingresses, "Active", json!({ "metadata": { "name": "shop", "namespace": "shop" },
                 "spec": { "rules": [{ "http": { "paths": [{ "backend": { "service": { "name": "web" } } }, { "backend": { "service": { "name": "missing-api" } } }] } }] } })),
         ]);
-        s.resources.insert(ResourceKind::ConfigMaps, vec![
-            row(ResourceKind::ConfigMaps, "Active", json!({ "metadata": { "name": "web-config", "namespace": "shop" } })),
-            row(ResourceKind::ConfigMaps, "Active", json!({ "metadata": { "name": "orphan", "namespace": "shop" } })),
-            row(ResourceKind::ConfigMaps, "Active", json!({ "metadata": { "name": "kube-root-ca.crt", "namespace": "shop" } })),
-        ]);
+        s.resources.insert(
+            ResourceKind::ConfigMaps,
+            vec![
+                row(
+                    ResourceKind::ConfigMaps,
+                    "Active",
+                    json!({ "metadata": { "name": "web-config", "namespace": "shop" } }),
+                ),
+                row(
+                    ResourceKind::ConfigMaps,
+                    "Active",
+                    json!({ "metadata": { "name": "orphan", "namespace": "shop" } }),
+                ),
+                row(
+                    ResourceKind::ConfigMaps,
+                    "Active",
+                    json!({ "metadata": { "name": "kube-root-ca.crt", "namespace": "shop" } }),
+                ),
+            ],
+        );
         s.resources.insert(ResourceKind::Pvcs, vec![
             row(ResourceKind::Pvcs, "Bound", json!({ "metadata": { "name": "data", "namespace": "shop" }, "status": { "phase": "Bound" } })),
             row(ResourceKind::Pvcs, "Pending", json!({ "metadata": { "name": "stuck", "namespace": "shop" }, "status": { "phase": "Pending" } })),
         ]);
-        s.resources.insert(ResourceKind::ServiceAccounts, vec![
-            row(ResourceKind::ServiceAccounts, "Active", json!({ "metadata": { "name": "web", "namespace": "shop" } })),
-            row(ResourceKind::ServiceAccounts, "Active", json!({ "metadata": { "name": "unused", "namespace": "shop" } })),
-            row(ResourceKind::ServiceAccounts, "Active", json!({ "metadata": { "name": "default", "namespace": "shop" } })),
-        ]);
+        s.resources.insert(
+            ResourceKind::ServiceAccounts,
+            vec![
+                row(
+                    ResourceKind::ServiceAccounts,
+                    "Active",
+                    json!({ "metadata": { "name": "web", "namespace": "shop" } }),
+                ),
+                row(
+                    ResourceKind::ServiceAccounts,
+                    "Active",
+                    json!({ "metadata": { "name": "unused", "namespace": "shop" } }),
+                ),
+                row(
+                    ResourceKind::ServiceAccounts,
+                    "Active",
+                    json!({ "metadata": { "name": "default", "namespace": "shop" } }),
+                ),
+            ],
+        );
         s.resources.insert(ResourceKind::Hpas, vec![
             row(ResourceKind::Hpas, "Active", json!({ "metadata": { "name": "web", "namespace": "shop" },
                 "spec": { "maxReplicas": 2, "scaleTargetRef": { "kind": "Deployment", "name": "web" } }, "status": { "currentReplicas": 2 } })),
         ]);
-        let mut node = row(ResourceKind::Nodes, "NotReady", json!({ "metadata": { "name": "n1" },
-            "status": { "conditions": [{ "type": "Ready", "status": "False" }, { "type": "MemoryPressure", "status": "True" }] } }));
+        let mut node = row(
+            ResourceKind::Nodes,
+            "NotReady",
+            json!({ "metadata": { "name": "n1" },
+            "status": { "conditions": [{ "type": "Ready", "status": "False" }, { "type": "MemoryPressure", "status": "True" }] } }),
+        );
         node.status = "NotReady".into();
         s.resources.insert(ResourceKind::Nodes, vec![node]);
         s
@@ -682,15 +1019,33 @@ mod tests {
             .filter(|s| s.kind == kind)
             .flat_map(|s| s.findings.iter())
             .filter(|f| f.name == name)
-            .map(|f| (f.severity, format!("{}{}", f.subject.as_deref().map(|s| format!("{s}: ")).unwrap_or_default(), f.message)))
+            .map(|f| {
+                (
+                    f.severity,
+                    format!(
+                        "{}{}",
+                        f.subject
+                            .as_deref()
+                            .map(|s| format!("{s}: "))
+                            .unwrap_or_default(),
+                        f.message
+                    ),
+                )
+            })
             .collect()
     }
 
     #[test]
     fn healthy_objects_have_no_findings() {
-        let pdbs = vec![json!({ "metadata": { "name": "web", "namespace": "shop" }, "spec": { "selector": { "matchLabels": { "app": "web" } } } })];
+        let pdbs = vec![
+            json!({ "metadata": { "name": "web", "namespace": "shop" }, "spec": { "selector": { "matchLabels": { "app": "web" } } } }),
+        ];
         let r = run(&fixture(), Some(&pdbs), None);
-        assert!(msgs(&r, ResourceKind::Pods, "web-1").is_empty(), "{:?}", msgs(&r, ResourceKind::Pods, "web-1"));
+        assert!(
+            msgs(&r, ResourceKind::Pods, "web-1").is_empty(),
+            "{:?}",
+            msgs(&r, ResourceKind::Pods, "web-1")
+        );
         assert!(msgs(&r, ResourceKind::Deployments, "web").is_empty());
         assert!(msgs(&r, ResourceKind::Services, "web").is_empty());
         assert!(msgs(&r, ResourceKind::ConfigMaps, "web-config").is_empty());
@@ -720,29 +1075,79 @@ mod tests {
     #[test]
     fn flags_workloads_network_storage_and_access() {
         let r = run(&fixture(), Some(&[]), None);
-        assert!(msgs(&r, ResourceKind::Deployments, "bad").iter().any(|(s, m)| *s == Severity::Error && m.starts_with("No replicas available")));
-        assert!(msgs(&r, ResourceKind::Deployments, "web").iter().any(|(s, m)| *s == Severity::Warn && m == "No PodDisruptionBudget"));
-        assert!(msgs(&r, ResourceKind::Services, "ghost").iter().any(|(s, m)| *s == Severity::Error && m == "Selector matches no pods"));
-        assert!(msgs(&r, ResourceKind::Ingresses, "shop").iter().any(|(s, m)| *s == Severity::Error && m.contains("missing-api")));
-        assert!(msgs(&r, ResourceKind::ConfigMaps, "orphan").iter().any(|(s, _)| *s == Severity::Info));
-        assert!(msgs(&r, ResourceKind::Pvcs, "stuck").iter().any(|(s, m)| *s == Severity::Error && m.starts_with("Unbound")));
-        assert!(msgs(&r, ResourceKind::Pvcs, "stuck").iter().any(|(s, m)| *s == Severity::Warn && m == "Not mounted by any pod"));
-        assert!(msgs(&r, ResourceKind::ServiceAccounts, "unused").iter().any(|(s, _)| *s == Severity::Info));
-        assert!(msgs(&r, ResourceKind::Hpas, "web").iter().any(|(s, m)| *s == Severity::Warn && m.starts_with("At max")));
+        assert!(
+            msgs(&r, ResourceKind::Deployments, "bad")
+                .iter()
+                .any(|(s, m)| *s == Severity::Error && m.starts_with("No replicas available"))
+        );
+        assert!(
+            msgs(&r, ResourceKind::Deployments, "web")
+                .iter()
+                .any(|(s, m)| *s == Severity::Warn && m == "No PodDisruptionBudget")
+        );
+        assert!(
+            msgs(&r, ResourceKind::Services, "ghost")
+                .iter()
+                .any(|(s, m)| *s == Severity::Error && m == "Selector matches no pods")
+        );
+        assert!(
+            msgs(&r, ResourceKind::Ingresses, "shop")
+                .iter()
+                .any(|(s, m)| *s == Severity::Error && m.contains("missing-api"))
+        );
+        assert!(
+            msgs(&r, ResourceKind::ConfigMaps, "orphan")
+                .iter()
+                .any(|(s, _)| *s == Severity::Info)
+        );
+        assert!(
+            msgs(&r, ResourceKind::Pvcs, "stuck")
+                .iter()
+                .any(|(s, m)| *s == Severity::Error && m.starts_with("Unbound"))
+        );
+        assert!(
+            msgs(&r, ResourceKind::Pvcs, "stuck")
+                .iter()
+                .any(|(s, m)| *s == Severity::Warn && m == "Not mounted by any pod")
+        );
+        assert!(
+            msgs(&r, ResourceKind::ServiceAccounts, "unused")
+                .iter()
+                .any(|(s, _)| *s == Severity::Info)
+        );
+        assert!(
+            msgs(&r, ResourceKind::Hpas, "web")
+                .iter()
+                .any(|(s, m)| *s == Severity::Warn && m.starts_with("At max"))
+        );
         let node = msgs(&r, ResourceKind::Nodes, "n1");
-        assert!(node.iter().any(|(s, m)| *s == Severity::Error && m == "Not ready"));
-        assert!(node.iter().any(|(s, m)| *s == Severity::Error && m == "MemoryPressure"));
+        assert!(
+            node.iter()
+                .any(|(s, m)| *s == Severity::Error && m == "Not ready")
+        );
+        assert!(
+            node.iter()
+                .any(|(s, m)| *s == Severity::Error && m == "MemoryPressure")
+        );
     }
 
     #[test]
     fn scores_and_namespace_scope() {
         let r = run(&fixture(), None, None);
-        let pods = r.sections.iter().find(|s| s.kind == ResourceKind::Pods).unwrap();
+        let pods = r
+            .sections
+            .iter()
+            .find(|s| s.kind == ResourceKind::Pods)
+            .unwrap();
         assert_eq!(pods.scanned, 2);
         assert_eq!(pods.score, 50, "one clean pod, one with errors");
         assert!(r.score < 100);
         // Without PDBs we don't guess.
-        assert!(!msgs(&r, ResourceKind::Deployments, "web").iter().any(|(_, m)| m == "No PodDisruptionBudget"));
+        assert!(
+            !msgs(&r, ResourceKind::Deployments, "web")
+                .iter()
+                .any(|(_, m)| m == "No PodDisruptionBudget")
+        );
         let scoped = run(&fixture(), None, Some("elsewhere"));
         assert!(scoped.sections.is_empty());
         assert_eq!(scoped.score, 100);
@@ -753,12 +1158,25 @@ mod tests {
     #[test]
     fn demo_cluster_has_a_mixed_report() {
         let snap = demo_snapshot();
-        let pdbs = crate::discovery::demo_objects(&crate::discovery::demo_api_kinds().into_iter().find(|k| k.plural == "poddisruptionbudgets").unwrap());
+        let pdbs = crate::discovery::demo_objects(
+            &crate::discovery::demo_api_kinds()
+                .into_iter()
+                .find(|k| k.plural == "poddisruptionbudgets")
+                .unwrap(),
+        );
         let r = run(&snap, Some(&pdbs), None);
         assert!(r.count(Severity::Error) > 0);
         assert!(r.count(Severity::Warn) > 0);
         assert!(r.score > 30 && r.score < 95, "score {}", r.score);
-        assert!(msgs(&r, ResourceKind::Ingresses, "api-public").iter().any(|(_, m)| m.contains("console-web")));
-        assert!(msgs(&r, ResourceKind::Deployments, "api-gateway").is_empty(), "{:?}", msgs(&r, ResourceKind::Deployments, "api-gateway"));
+        assert!(
+            msgs(&r, ResourceKind::Ingresses, "api-public")
+                .iter()
+                .any(|(_, m)| m.contains("console-web"))
+        );
+        assert!(
+            msgs(&r, ResourceKind::Deployments, "api-gateway").is_empty(),
+            "{:?}",
+            msgs(&r, ResourceKind::Deployments, "api-gateway")
+        );
     }
 }

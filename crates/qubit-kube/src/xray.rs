@@ -51,7 +51,12 @@ impl XrayNode {
 
     /// Stable key for collapse state: `Kind/ns/name` joined down the path.
     pub fn key(&self) -> String {
-        format!("{}/{}/{}", self.kind_label, self.namespace.as_deref().unwrap_or(""), self.name)
+        format!(
+            "{}/{}/{}",
+            self.kind_label,
+            self.namespace.as_deref().unwrap_or(""),
+            self.name
+        )
     }
 }
 
@@ -83,14 +88,19 @@ pub fn build(snap: &ClusterSnapshot, root: ResourceKind, namespace: Option<&str>
         .iter()
         .filter(|r| namespace.is_none_or(|ns| r.namespace.as_deref() == Some(ns)))
         .collect();
-    rows.sort_by(|a, b| a.namespace.cmp(&b.namespace).then_with(|| a.name.cmp(&b.name)));
+    rows.sort_by(|a, b| {
+        a.namespace
+            .cmp(&b.namespace)
+            .then_with(|| a.name.cmp(&b.name))
+    });
     let x = Xray { snap };
     rows.into_iter()
         .map(|r| match root {
             ResourceKind::Deployments => x.deployment(r),
-            ResourceKind::StatefulSets | ResourceKind::DaemonSets | ResourceKind::ReplicaSets | ResourceKind::Jobs => {
-                x.controller(r)
-            }
+            ResourceKind::StatefulSets
+            | ResourceKind::DaemonSets
+            | ResourceKind::ReplicaSets
+            | ResourceKind::Jobs => x.controller(r),
             ResourceKind::CronJobs => x.cronjob(r),
             ResourceKind::Pods => x.pod(r),
             ResourceKind::Services => x.service(r),
@@ -105,9 +115,10 @@ pub fn build_one(snap: &ClusterSnapshot, row: &ResourceRow) -> XrayNode {
     let x = Xray { snap };
     match row.kind {
         ResourceKind::Deployments => x.deployment(row),
-        ResourceKind::StatefulSets | ResourceKind::DaemonSets | ResourceKind::ReplicaSets | ResourceKind::Jobs => {
-            x.controller(row)
-        }
+        ResourceKind::StatefulSets
+        | ResourceKind::DaemonSets
+        | ResourceKind::ReplicaSets
+        | ResourceKind::Jobs => x.controller(row),
         ResourceKind::CronJobs => x.cronjob(row),
         ResourceKind::Pods => x.pod(row),
         ResourceKind::Services => x.service(row),
@@ -135,7 +146,10 @@ impl Xray<'_> {
                 .snap
                 .rows(ResourceKind::Pods)
                 .iter()
-                .filter(|p| p.namespace == d.namespace && pod_deployment(p).as_deref() == Some(d.name.as_str()))
+                .filter(|p| {
+                    p.namespace == d.namespace
+                        && pod_deployment(p).as_deref() == Some(d.name.as_str())
+                })
                 .map(|p| self.pod(p))
                 .collect();
         } else {
@@ -144,7 +158,12 @@ impl Xray<'_> {
             for rs in rses {
                 let child = self.controller(rs);
                 let scaled_down = rs.replicas_desired.unwrap_or(0) == 0
-                    && rs.raw_json.pointer("/spec/replicas").and_then(|v| v.as_i64()).unwrap_or(0) == 0;
+                    && rs
+                        .raw_json
+                        .pointer("/spec/replicas")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0)
+                        == 0;
                 if scaled_down && child.children.is_empty() {
                     continue;
                 }
@@ -185,13 +204,27 @@ impl Xray<'_> {
         let o = &p.raw_json;
         let ns = p.namespace.clone();
         // Containers
-        let statuses = o.pointer("/status/containerStatuses").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-        let specs = o.pointer("/spec/containers").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let statuses = o
+            .pointer("/status/containerStatuses")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let specs = o
+            .pointer("/spec/containers")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
         let mut containers: Vec<XrayNode> = specs
             .iter()
             .map(|c| {
-                let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("container").to_string();
-                let st = statuses.iter().find(|s| s.get("name").and_then(|v| v.as_str()) == Some(name.as_str()));
+                let name = c
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("container")
+                    .to_string();
+                let st = statuses
+                    .iter()
+                    .find(|s| s.get("name").and_then(|v| v.as_str()) == Some(name.as_str()));
                 let summary = p.containers.iter().find(|s| s.name == name);
                 let (status, health) = container_state(st, summary);
                 XrayNode {
@@ -231,16 +264,32 @@ impl Xray<'_> {
         // References
         let refs = pod_refs(o);
         if let Some(sa) = refs.service_account {
-            node.children.push(self.reference(ResourceKind::ServiceAccounts, "ServiceAccount", &sa, ns.as_deref()));
+            node.children.push(self.reference(
+                ResourceKind::ServiceAccounts,
+                "ServiceAccount",
+                &sa,
+                ns.as_deref(),
+            ));
         }
         for cm in refs.configmaps {
-            node.children.push(self.reference(ResourceKind::ConfigMaps, "ConfigMap", &cm, ns.as_deref()));
+            node.children.push(self.reference(
+                ResourceKind::ConfigMaps,
+                "ConfigMap",
+                &cm,
+                ns.as_deref(),
+            ));
         }
         for s in refs.secrets {
-            node.children.push(self.reference(ResourceKind::Secrets, "Secret", &s, ns.as_deref()));
+            node.children
+                .push(self.reference(ResourceKind::Secrets, "Secret", &s, ns.as_deref()));
         }
         for c in refs.pvcs {
-            node.children.push(self.reference(ResourceKind::Pvcs, "PersistentVolumeClaim", &c, ns.as_deref()));
+            node.children.push(self.reference(
+                ResourceKind::Pvcs,
+                "PersistentVolumeClaim",
+                &c,
+                ns.as_deref(),
+            ));
         }
         node
     }
@@ -256,13 +305,25 @@ impl Xray<'_> {
             node.children.push(leaf(ep));
         }
         let pods = selected_pods(self.snap, s);
-        let has_selector = s.raw_json.pointer("/spec/selector").and_then(|v| v.as_object()).is_some_and(|m| !m.is_empty());
+        let has_selector = s
+            .raw_json
+            .pointer("/spec/selector")
+            .and_then(|v| v.as_object())
+            .is_some_and(|m| !m.is_empty());
         node.children.extend(pods.into_iter().map(|p| {
             let mut pn = leaf(p);
-            pn.children = self.pod(p).children.into_iter().filter(|c| c.kind_label == "Container").collect();
+            pn.children = self
+                .pod(p)
+                .children
+                .into_iter()
+                .filter(|c| c.kind_label == "Container")
+                .collect();
             pn
         }));
-        if has_selector && node.children.iter().all(|c| c.kind != ResourceKind::Pods) && s.status != "ExternalName" {
+        if has_selector
+            && node.children.iter().all(|c| c.kind != ResourceKind::Pods)
+            && s.status != "ExternalName"
+        {
             node.health = Health::Warn;
             node.status = "No pods".into();
         }
@@ -284,12 +345,21 @@ impl Xray<'_> {
                 .find(|s| s.name == svc && s.namespace.as_deref() == ns)
             {
                 Some(s) => node.children.push(self.service(s)),
-                None => node.children.push(missing(ResourceKind::Services, "Service", &svc, ns)),
+                None => node
+                    .children
+                    .push(missing(ResourceKind::Services, "Service", &svc, ns)),
             }
         }
-        for t in i.raw_json.pointer("/spec/tls").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+        for t in i
+            .raw_json
+            .pointer("/spec/tls")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default()
+        {
             if let Some(sec) = t.get("secretName").and_then(|v| v.as_str()) {
-                node.children.push(self.reference(ResourceKind::Secrets, "Secret", sec, ns));
+                node.children
+                    .push(self.reference(ResourceKind::Secrets, "Secret", sec, ns));
             }
         }
         if node.children.iter().any(|c| c.missing) {
@@ -298,7 +368,13 @@ impl Xray<'_> {
         node
     }
 
-    fn reference(&self, kind: ResourceKind, label: &'static str, name: &str, ns: Option<&str>) -> XrayNode {
+    fn reference(
+        &self,
+        kind: ResourceKind,
+        label: &'static str,
+        name: &str,
+        ns: Option<&str>,
+    ) -> XrayNode {
         match self
             .snap
             .rows(kind)
@@ -312,7 +388,12 @@ impl Xray<'_> {
             }
             None => {
                 // Only call it missing when that kind was actually loaded.
-                if self.snap.resources.get(&kind).is_some_and(|v| !v.is_empty()) {
+                if self
+                    .snap
+                    .resources
+                    .get(&kind)
+                    .is_some_and(|v| !v.is_empty())
+                {
                     missing(kind, label, name, ns)
                 } else {
                     XrayNode {
@@ -400,7 +481,9 @@ pub fn row_health(r: &ResourceRow) -> (String, Health) {
             let h = match s {
                 "Running" => {
                     let not_ready = r.containers.iter().any(|c| !c.ready)
-                        || r.conditions.iter().any(|c| c.type_ == "Ready" && c.status == "False");
+                        || r.conditions
+                            .iter()
+                            .any(|c| c.type_ == "Ready" && c.status == "False");
                     if not_ready { Health::Warn } else { Health::Ok }
                 }
                 "Succeeded" | "Completed" => Health::Ok,
@@ -413,12 +496,20 @@ pub fn row_health(r: &ResourceRow) -> (String, Health) {
             let desired = r
                 .replicas_desired
                 .map(i64::from)
-                .or_else(|| r.raw_json.pointer("/spec/replicas").and_then(|v| v.as_i64()))
+                .or_else(|| {
+                    r.raw_json
+                        .pointer("/spec/replicas")
+                        .and_then(|v| v.as_i64())
+                })
                 .unwrap_or(1);
             let ready = r
                 .replicas_ready
                 .map(i64::from)
-                .or_else(|| r.raw_json.pointer("/status/readyReplicas").and_then(|v| v.as_i64()))
+                .or_else(|| {
+                    r.raw_json
+                        .pointer("/status/readyReplicas")
+                        .and_then(|v| v.as_i64())
+                })
                 .unwrap_or(0);
             let h = if ready >= desired {
                 Health::Ok
@@ -430,13 +521,38 @@ pub fn row_health(r: &ResourceRow) -> (String, Health) {
             (format!("{ready}/{desired}"), h)
         }
         ResourceKind::DaemonSets => {
-            let d = r.raw_json.pointer("/status/desiredNumberScheduled").and_then(|v| v.as_i64()).unwrap_or(0);
-            let ready = r.raw_json.pointer("/status/numberReady").and_then(|v| v.as_i64()).unwrap_or(d);
-            (format!("{ready}/{d}"), if ready >= d { Health::Ok } else if ready == 0 { Health::Error } else { Health::Warn })
+            let d = r
+                .raw_json
+                .pointer("/status/desiredNumberScheduled")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let ready = r
+                .raw_json
+                .pointer("/status/numberReady")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(d);
+            (
+                format!("{ready}/{d}"),
+                if ready >= d {
+                    Health::Ok
+                } else if ready == 0 {
+                    Health::Error
+                } else {
+                    Health::Warn
+                },
+            )
         }
         ResourceKind::Jobs => {
-            let failed = r.raw_json.pointer("/status/failed").and_then(|v| v.as_i64()).unwrap_or(0);
-            let h = if failed > 0 || r.status.contains("Fail") { Health::Error } else { Health::Ok };
+            let failed = r
+                .raw_json
+                .pointer("/status/failed")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let h = if failed > 0 || r.status.contains("Fail") {
+                Health::Error
+            } else {
+                Health::Ok
+            };
             (r.status.clone(), h)
         }
         ResourceKind::Endpoints => {
@@ -444,16 +560,34 @@ pub fn row_health(r: &ResourceRow) -> (String, Health) {
                 .raw_json
                 .get("subsets")
                 .and_then(|v| v.as_array())
-                .map(|a| a.iter().map(|s| s.get("addresses").and_then(|v| v.as_array()).map(|x| x.len()).unwrap_or(0)).sum())
+                .map(|a| {
+                    a.iter()
+                        .map(|s| {
+                            s.get("addresses")
+                                .and_then(|v| v.as_array())
+                                .map(|x| x.len())
+                                .unwrap_or(0)
+                        })
+                        .sum()
+                })
                 .unwrap_or(0);
             if n == 0 {
                 ("No addresses".into(), Health::Warn)
             } else {
-                (format!("{n} address{}", if n == 1 { "" } else { "es" }), Health::Ok)
+                (
+                    format!("{n} address{}", if n == 1 { "" } else { "es" }),
+                    Health::Ok,
+                )
             }
         }
         ResourceKind::Pvcs => {
-            let h = if r.status == "Bound" { Health::Ok } else if r.status == "Lost" { Health::Error } else { Health::Warn };
+            let h = if r.status == "Bound" {
+                Health::Ok
+            } else if r.status == "Lost" {
+                Health::Error
+            } else {
+                Health::Warn
+            };
             (r.status.clone(), h)
         }
         _ => (r.status.clone(), Health::Neutral),
@@ -463,18 +597,33 @@ pub fn row_health(r: &ResourceRow) -> (String, Health) {
 fn container_state(st: Option<&Value>, summary: Option<&ContainerSummary>) -> (String, Health) {
     if let Some(st) = st {
         let ready = st.get("ready").and_then(|v| v.as_bool()).unwrap_or(false);
-        if let Some(state) = st.get("state").and_then(|v| v.as_object()).and_then(|m| m.iter().next()) {
+        if let Some(state) = st
+            .get("state")
+            .and_then(|v| v.as_object())
+            .and_then(|m| m.iter().next())
+        {
             let reason = state.1.get("reason").and_then(|v| v.as_str());
             return match state.0.as_str() {
-                "running" => ("Running".into(), if ready { Health::Ok } else { Health::Warn }),
+                "running" => (
+                    "Running".into(),
+                    if ready { Health::Ok } else { Health::Warn },
+                ),
                 "terminated" => {
                     let r = reason.unwrap_or("Terminated").to_string();
-                    let h = if r == "Completed" { Health::Ok } else { Health::Error };
+                    let h = if r == "Completed" {
+                        Health::Ok
+                    } else {
+                        Health::Error
+                    };
                     (r, h)
                 }
                 _ => {
                     let r = reason.unwrap_or("Waiting").to_string();
-                    let h = if matches!(r.as_str(), "ContainerCreating" | "PodInitializing") { Health::Warn } else { Health::Error };
+                    let h = if matches!(r.as_str(), "ContainerCreating" | "PodInitializing") {
+                        Health::Warn
+                    } else {
+                        Health::Error
+                    };
                     (r, h)
                 }
             };
@@ -497,12 +646,17 @@ fn container_state(st: Option<&Value>, summary: Option<&ContainerSummary>) -> (S
 
 /// Whether `r` is controlled by `kind/name` (owner references, or the row's owner summary).
 pub fn owned_by(r: &ResourceRow, kind: &str, name: &str) -> bool {
-    if let Some(refs) = r.raw_json.pointer("/metadata/ownerReferences").and_then(|v| v.as_array())
-        && !refs.is_empty() {
-            return refs.iter().any(|o| {
-                o.get("kind").and_then(|v| v.as_str()) == Some(kind) && o.get("name").and_then(|v| v.as_str()) == Some(name)
-            });
-        }
+    if let Some(refs) = r
+        .raw_json
+        .pointer("/metadata/ownerReferences")
+        .and_then(|v| v.as_array())
+        && !refs.is_empty()
+    {
+        return refs.iter().any(|o| {
+            o.get("kind").and_then(|v| v.as_str()) == Some(kind)
+                && o.get("name").and_then(|v| v.as_str()) == Some(name)
+        });
+    }
     r.owner.as_deref() == Some(&format!("{kind}/{name}"))
 }
 
@@ -511,7 +665,13 @@ fn pod_deployment(p: &ResourceRow) -> Option<String> {
     let owner = p
         .raw_json
         .pointer("/metadata/ownerReferences/0")
-        .and_then(|o| Some(format!("{}/{}", o.get("kind")?.as_str()?, o.get("name")?.as_str()?)))
+        .and_then(|o| {
+            Some(format!(
+                "{}/{}",
+                o.get("kind")?.as_str()?,
+                o.get("name")?.as_str()?
+            ))
+        })
         .or_else(|| p.owner.clone())?;
     let rs = owner.strip_prefix("ReplicaSet/")?;
     rs.rsplit_once('-').map(|(d, _)| d.to_string())
@@ -532,7 +692,12 @@ pub fn pod_refs(pod: &Value) -> PodRefs {
     let mut secrets = BTreeSet::new();
     let mut pvcs = BTreeSet::new();
     let str_at = |v: &Value, p: &str| v.pointer(p).and_then(|x| x.as_str()).map(String::from);
-    for v in spec.get("volumes").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+    for v in spec
+        .get("volumes")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default()
+    {
         if let Some(n) = str_at(&v, "/configMap/name") {
             cms.insert(n);
         }
@@ -542,7 +707,12 @@ pub fn pod_refs(pod: &Value) -> PodRefs {
         if let Some(n) = str_at(&v, "/persistentVolumeClaim/claimName") {
             pvcs.insert(n);
         }
-        for src in v.pointer("/projected/sources").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
+        for src in v
+            .pointer("/projected/sources")
+            .and_then(|x| x.as_array())
+            .cloned()
+            .unwrap_or_default()
+        {
             if let Some(n) = str_at(&src, "/configMap/name") {
                 cms.insert(n);
             }
@@ -553,9 +723,19 @@ pub fn pod_refs(pod: &Value) -> PodRefs {
     }
     let containers = ["containers", "initContainers", "ephemeralContainers"]
         .iter()
-        .flat_map(|k| spec.get(*k).and_then(|v| v.as_array()).cloned().unwrap_or_default());
+        .flat_map(|k| {
+            spec.get(*k)
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default()
+        });
     for c in containers {
-        for e in c.get("envFrom").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+        for e in c
+            .get("envFrom")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default()
+        {
             if let Some(n) = str_at(&e, "/configMapRef/name") {
                 cms.insert(n);
             }
@@ -563,7 +743,12 @@ pub fn pod_refs(pod: &Value) -> PodRefs {
                 secrets.insert(n);
             }
         }
-        for e in c.get("env").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+        for e in c
+            .get("env")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default()
+        {
             if let Some(n) = str_at(&e, "/valueFrom/configMapKeyRef/name") {
                 cms.insert(n);
             }
@@ -572,13 +757,19 @@ pub fn pod_refs(pod: &Value) -> PodRefs {
             }
         }
     }
-    for s in spec.get("imagePullSecrets").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+    for s in spec
+        .get("imagePullSecrets")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default()
+    {
         if let Some(n) = str_at(&s, "/name") {
             secrets.insert(n);
         }
     }
     PodRefs {
-        service_account: str_at(spec, "/serviceAccountName").or_else(|| str_at(spec, "/serviceAccount")),
+        service_account: str_at(spec, "/serviceAccountName")
+            .or_else(|| str_at(spec, "/serviceAccount")),
         configmaps: cms.into_iter().collect(),
         secrets: secrets.into_iter().collect(),
         pvcs: pvcs.into_iter().collect(),
@@ -587,7 +778,11 @@ pub fn pod_refs(pod: &Value) -> PodRefs {
 
 /// Pods a Service's selector matches.
 pub fn selected_pods<'a>(snap: &'a ClusterSnapshot, svc: &ResourceRow) -> Vec<&'a ResourceRow> {
-    let Some(sel) = svc.raw_json.pointer("/spec/selector").and_then(|v| v.as_object()) else {
+    let Some(sel) = svc
+        .raw_json
+        .pointer("/spec/selector")
+        .and_then(|v| v.as_object())
+    else {
         return Vec::new();
     };
     if sel.is_empty() {
@@ -600,7 +795,11 @@ pub fn selected_pods<'a>(snap: &'a ClusterSnapshot, svc: &ResourceRow) -> Vec<&'
             sel.iter().all(|(k, v)| {
                 let want = v.as_str().unwrap_or_default();
                 p.labels.iter().any(|(lk, lv)| lk == k && lv == want)
-                    || p.raw_json.pointer("/metadata/labels").and_then(|l| l.get(k)).and_then(|x| x.as_str()) == Some(want)
+                    || p.raw_json
+                        .pointer("/metadata/labels")
+                        .and_then(|l| l.get(k))
+                        .and_then(|x| x.as_str())
+                        == Some(want)
             })
         })
         .collect()
@@ -609,11 +808,24 @@ pub fn selected_pods<'a>(snap: &'a ClusterSnapshot, svc: &ResourceRow) -> Vec<&'
 /// Service names an Ingress routes to.
 pub fn ingress_services(ing: &Value) -> Vec<String> {
     let mut out = Vec::new();
-    if let Some(n) = ing.pointer("/spec/defaultBackend/service/name").and_then(|v| v.as_str()) {
+    if let Some(n) = ing
+        .pointer("/spec/defaultBackend/service/name")
+        .and_then(|v| v.as_str())
+    {
         out.push(n.to_string());
     }
-    for r in ing.pointer("/spec/rules").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
-        for p in r.pointer("/http/paths").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+    for r in ing
+        .pointer("/spec/rules")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default()
+    {
+        for p in r
+            .pointer("/http/paths")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default()
+        {
             if let Some(n) = p.pointer("/backend/service/name").and_then(|v| v.as_str()) {
                 out.push(n.to_string());
             }
@@ -631,7 +843,15 @@ mod tests {
         nodes
             .iter()
             .find(|n| n.kind_label == label && n.name == name)
-            .unwrap_or_else(|| panic!("no {label} {name} in {:?}", nodes.iter().map(|n| (&n.kind_label, &n.name)).collect::<Vec<_>>()))
+            .unwrap_or_else(|| {
+                panic!(
+                    "no {label} {name} in {:?}",
+                    nodes
+                        .iter()
+                        .map(|n| (&n.kind_label, &n.name))
+                        .collect::<Vec<_>>()
+                )
+            })
     }
 
     #[test]
@@ -648,7 +868,11 @@ mod tests {
         find(&pod.children, "ConfigMap", "api-gateway-config");
         find(&pod.children, "Secret", "api-gateway-tls");
         // The scaled-down old ReplicaSet with no pods is left out.
-        assert!(!gw.children.iter().any(|c| c.name == "api-gateway-5c47b9d8f"));
+        assert!(
+            !gw.children
+                .iter()
+                .any(|c| c.name == "api-gateway-5c47b9d8f")
+        );
         let checkout = find(&forest, "Deployment", "checkout-worker");
         assert_eq!(checkout.worst(), Health::Error);
     }
@@ -659,7 +883,13 @@ mod tests {
         let forest = build(&snap, ResourceKind::Ingresses, None);
         let ing = find(&forest, "Ingress", "api-public");
         let svc = find(&ing.children, "Service", "api-gateway");
-        assert!(svc.children.iter().filter(|c| c.kind_label == "Pod").count() == 3);
+        assert!(
+            svc.children
+                .iter()
+                .filter(|c| c.kind_label == "Pod")
+                .count()
+                == 3
+        );
         let gone = find(&ing.children, "Service", "console-web");
         assert!(gone.missing);
         assert_eq!(ing.health, Health::Error);
@@ -688,6 +918,10 @@ mod tests {
         let forest = build(&snap, ResourceKind::StatefulSets, Some("data-platform"));
         let pg = find(&forest, "StatefulSet", "postgres-cluster");
         assert_eq!(pg.children.len(), 2);
-        assert!(pg.children.iter().any(|p| p.children.iter().any(|c| c.name == "data-postgres-cluster-1" && !c.missing)));
+        assert!(pg.children.iter().any(|p| {
+            p.children
+                .iter()
+                .any(|c| c.name == "data-postgres-cluster-1" && !c.missing)
+        }));
     }
 }

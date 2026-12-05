@@ -41,7 +41,12 @@ pub enum LabelReq {
 
 impl LabelReq {
     fn matches(&self, labels: &[(String, String)]) -> bool {
-        let get = |k: &str| labels.iter().find(|(lk, _)| lk == k).map(|(_, v)| v.as_str());
+        let get = |k: &str| {
+            labels
+                .iter()
+                .find(|(lk, _)| lk == k)
+                .map(|(_, v)| v.as_str())
+        };
         match self {
             Self::Eq(k, v) => get(k) == Some(v.as_str()),
             Self::NotEq(k, v) => get(k) != Some(v.as_str()),
@@ -77,8 +82,18 @@ impl TableFilter {
         }
         if let Some(rest) = q.strip_prefix("-l ").or_else(|| (q == "-l").then_some("")) {
             return match parse_selector(rest) {
-                Some(labels) => Self { mode: FilterMode::Labels, text: String::new(), labels, invalid: false },
-                None => Self { mode: FilterMode::Labels, text: String::new(), labels: Vec::new(), invalid: true },
+                Some(labels) => Self {
+                    mode: FilterMode::Labels,
+                    text: String::new(),
+                    labels,
+                    invalid: false,
+                },
+                None => Self {
+                    mode: FilterMode::Labels,
+                    text: String::new(),
+                    labels: Vec::new(),
+                    invalid: true,
+                },
             };
         }
         if let Some(rest) = q.strip_prefix('!') {
@@ -108,7 +123,9 @@ impl TableFilter {
         match self.mode {
             FilterMode::Substring => self.text.is_empty() || substring_hit(row, &self.text),
             FilterMode::Inverse => self.text.is_empty() || !substring_hit(row, &self.text),
-            FilterMode::Fuzzy => self.text.is_empty() || fuzzy_score(&row.name, &self.text).is_some(),
+            FilterMode::Fuzzy => {
+                self.text.is_empty() || fuzzy_score(&row.name, &self.text).is_some()
+            }
             FilterMode::Labels => self.labels.iter().all(|r| r.matches(&row.labels)),
         }
     }
@@ -132,7 +149,11 @@ pub fn fuzzy_score(hay: &str, needle: &str) -> Option<i32> {
     let mut score = 0;
     let mut hi = 0;
     let mut prev: Option<usize> = None;
-    for nc in needle.to_ascii_lowercase().chars().filter(|c| !c.is_whitespace()) {
+    for nc in needle
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace())
+    {
         let pos = (hi..hay.len()).find(|&i| hay[i] == nc)?;
         score += 1;
         if prev.is_some_and(|p| p + 1 == pos) {
@@ -157,7 +178,8 @@ pub fn parse_selector(s: &str) -> Option<Vec<LabelReq>> {
         }
         let valid_key = |k: &str| {
             !k.is_empty()
-                && k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
+                && k.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
         };
         if let Some(k) = p.strip_prefix('!') {
             let k = k.trim();
@@ -210,12 +232,21 @@ fn split_top_level(s: &str) -> Vec<String> {
 
 fn split_set_op(p: &str, op: &str) -> Option<(String, String)> {
     let i = p.find(op)?;
-    Some((p[..i].trim().to_string(), p[i + op.len()..].trim().to_string()))
+    Some((
+        p[..i].trim().to_string(),
+        p[i + op.len()..].trim().to_string(),
+    ))
 }
 
 fn parse_set(s: String) -> Option<Vec<String>> {
     let inner = s.trim().strip_prefix('(')?.strip_suffix(')')?;
-    Some(inner.split(',').map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).collect())
+    Some(
+        inner
+            .split(',')
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .collect(),
+    )
 }
 
 // ---------- Sorting ----------
@@ -277,7 +308,9 @@ fn cell_quantity(s: &str) -> Option<f64> {
         ("u", 1e-6),
     ];
     units.iter().find_map(|(suffix, mult)| {
-        head.strip_suffix(suffix).and_then(|v| v.parse::<f64>().ok()).map(|n| n * mult)
+        head.strip_suffix(suffix)
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|n| n * mult)
     })
 }
 
@@ -317,10 +350,16 @@ mod tests {
         assert_eq!(l.mode, FilterMode::Labels);
         assert_eq!(
             l.labels,
-            vec![LabelReq::Eq("app".into(), "web".into()), LabelReq::NotEq("tier".into(), "db".into())]
+            vec![
+                LabelReq::Eq("app".into(), "web".into()),
+                LabelReq::NotEq("tier".into(), "db".into())
+            ]
         );
         let set = parse_selector("env in (prod, staging),!canary,team").unwrap();
-        assert_eq!(set[0], LabelReq::In("env".into(), vec!["prod".into(), "staging".into()]));
+        assert_eq!(
+            set[0],
+            LabelReq::In("env".into(), vec!["prod".into(), "staging".into()])
+        );
         assert_eq!(set[1], LabelReq::NotExists("canary".into()));
         assert_eq!(set[2], LabelReq::Exists("team".into()));
         assert!(TableFilter::parse("-l app=(").invalid || parse_selector("a b").is_none());
@@ -330,17 +369,32 @@ mod tests {
     fn fuzzy_inverse_and_labels_filter_rows() {
         let pods = rows(ResourceKind::Pods);
         let f = TableFilter::parse("-f apigw");
-        let hits: Vec<_> = pods.iter().filter(|r| f.matches(r, None)).map(|r| r.name.as_str()).collect();
-        assert_eq!(hits.iter().filter(|n| n.starts_with("api-gateway")).count(), 3);
+        let hits: Vec<_> = pods
+            .iter()
+            .filter(|r| f.matches(r, None))
+            .map(|r| r.name.as_str())
+            .collect();
+        assert_eq!(
+            hits.iter().filter(|n| n.starts_with("api-gateway")).count(),
+            3
+        );
         assert!(!hits.iter().any(|n| n.starts_with("redis")));
         let inv = TableFilter::parse("!api-gateway");
         let n_inv = pods.iter().filter(|r| inv.matches(r, None)).count();
         assert_eq!(n_inv, pods.len() - 3);
         let lab = TableFilter::parse("-l env=production");
-        assert!(pods.iter().filter(|r| lab.matches(r, None)).all(|r| r.namespace.as_deref() == Some("production")));
+        assert!(
+            pods.iter()
+                .filter(|r| lab.matches(r, None))
+                .all(|r| r.namespace.as_deref() == Some("production"))
+        );
         assert!(pods.iter().any(|r| lab.matches(r, None)));
         let ns = TableFilter::parse("");
-        assert!(pods.iter().filter(|r| ns.matches(r, Some("staging"))).all(|r| r.namespace.as_deref() == Some("staging")));
+        assert!(
+            pods.iter()
+                .filter(|r| ns.matches(r, Some("staging")))
+                .all(|r| r.namespace.as_deref() == Some("staging"))
+        );
     }
 
     #[test]

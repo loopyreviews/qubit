@@ -35,7 +35,11 @@ impl ApiKind {
 
     /// `core` for the legacy group, else the group name.
     pub fn group_label(&self) -> &str {
-        if self.group.is_empty() { "core" } else { &self.group }
+        if self.group.is_empty() {
+            "core"
+        } else {
+            &self.group
+        }
     }
 
     /// What `kubectl get` takes: `pods`, `deployments.apps`, `widgets.demo.qubit.dev`.
@@ -131,14 +135,19 @@ pub fn builtin_view_for(group: &str, plural: &str) -> Option<ResourceKind> {
 
 /// Discover every listable kind the cluster serves (preferred version per group). Groups whose
 /// discovery fails (an aggregated API that is down) are skipped and named in the warnings.
-pub async fn discover_api_kinds(context_name: &str, is_demo: bool) -> Result<(Vec<ApiKind>, Vec<String>)> {
+pub async fn discover_api_kinds(
+    context_name: &str,
+    is_demo: bool,
+) -> Result<(Vec<ApiKind>, Vec<String>)> {
     if is_demo {
         return Ok((demo_api_kinds(), Vec::new()));
     }
     let (client, _) = connect_context(context_name).await?;
     let mut warnings = Vec::new();
-    let mut lists: Vec<(String, k8s_openapi::apimachinery::pkg::apis::meta::v1::APIResourceList)> =
-        Vec::new();
+    let mut lists: Vec<(
+        String,
+        k8s_openapi::apimachinery::pkg::apis::meta::v1::APIResourceList,
+    )> = Vec::new();
 
     let core = client
         .list_core_api_versions()
@@ -151,7 +160,10 @@ pub async fn discover_api_kinds(context_name: &str, is_demo: bool) -> Result<(Ve
         }
     }
 
-    let groups = client.list_api_groups().await.context("could not list API groups")?;
+    let groups = client
+        .list_api_groups()
+        .await
+        .context("could not list API groups")?;
     let futs = groups.groups.into_iter().filter_map(|g| {
         let gv = g
             .preferred_version
@@ -277,8 +289,16 @@ pub fn table_from_response(kind: &ApiKind, val: &Value) -> ApiTable {
             .map(|a| {
                 a.iter()
                     .map(|c| ApiColumn {
-                        name: c.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                        type_: c.get("type").and_then(|v| v.as_str()).unwrap_or("string").to_string(),
+                        name: c
+                            .get("name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        type_: c
+                            .get("type")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("string")
+                            .to_string(),
                         priority: c.get("priority").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
                         json_path: String::new(),
                     })
@@ -303,7 +323,12 @@ pub fn table_from_response(kind: &ApiKind, val: &Value) -> ApiTable {
                         let cells = r.get("cells").and_then(|c| c.as_array());
                         let cells: Vec<String> = keep
                             .iter()
-                            .map(|&i| cells.and_then(|c| c.get(i)).map(cell_text).unwrap_or_else(|| "—".into()))
+                            .map(|&i| {
+                                cells
+                                    .and_then(|c| c.get(i))
+                                    .map(cell_text)
+                                    .unwrap_or_else(|| "—".into())
+                            })
                             .collect();
                         Some(row_from_object(kind, obj, cells))
                     })
@@ -312,13 +337,18 @@ pub fn table_from_response(kind: &ApiKind, val: &Value) -> ApiTable {
             .unwrap_or_default();
         return finish_table(columns, rows);
     }
-    let items = val.get("items").and_then(|i| i.as_array()).cloned().unwrap_or_default();
+    let items = val
+        .get("items")
+        .and_then(|i| i.as_array())
+        .cloned()
+        .unwrap_or_default();
     let rows = items
         .into_iter()
         .map(|mut obj| {
             // A plain list drops apiVersion/kind from each item; put them back for YAML.
             if let Some(m) = obj.as_object_mut() {
-                m.entry("apiVersion").or_insert_with(|| json!(kind.api_version()));
+                m.entry("apiVersion")
+                    .or_insert_with(|| json!(kind.api_version()));
                 m.entry("kind").or_insert_with(|| json!(kind.kind));
             }
             row_from_object(kind, obj, Vec::new())
@@ -360,12 +390,20 @@ fn cell_text(v: &Value) -> String {
 /// Build a generic table row (`ResourceKind::Dynamic`) from a raw object.
 pub fn row_from_object(kind: &ApiKind, mut obj: Value, cells: Vec<String>) -> ResourceRow {
     if let Some(m) = obj.as_object_mut() {
-        m.entry("apiVersion").or_insert_with(|| json!(kind.api_version()));
+        m.entry("apiVersion")
+            .or_insert_with(|| json!(kind.api_version()));
         m.entry("kind").or_insert_with(|| json!(kind.kind));
     }
     let meta = obj.get("metadata").cloned().unwrap_or(Value::Null);
-    let name = meta.get("name").and_then(|v| v.as_str()).unwrap_or("unnamed").to_string();
-    let namespace = meta.get("namespace").and_then(|v| v.as_str()).map(String::from);
+    let name = meta
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("unnamed")
+        .to_string();
+    let namespace = meta
+        .get("namespace")
+        .and_then(|v| v.as_str())
+        .map(String::from);
     let ts = meta
         .get("creationTimestamp")
         .and_then(|v| v.as_str())
@@ -389,9 +427,21 @@ pub fn row_from_object(kind: &ApiKind, mut obj: Value, cells: Vec<String>) -> Re
             a.iter()
                 .map(|c| ConditionSummary {
                     type_: c.get("type").and_then(|v| v.as_str()).unwrap_or("").into(),
-                    status: c.get("status").and_then(|v| v.as_str()).unwrap_or("").into(),
-                    reason: c.get("reason").and_then(|v| v.as_str()).unwrap_or("").into(),
-                    message: c.get("message").and_then(|v| v.as_str()).unwrap_or("").into(),
+                    status: c
+                        .get("status")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .into(),
+                    reason: c
+                        .get("reason")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .into(),
+                    message: c
+                        .get("message")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .into(),
                 })
                 .collect()
         })
@@ -412,7 +462,12 @@ pub fn row_from_object(kind: &ApiKind, mut obj: Value, cells: Vec<String>) -> Re
         .and_then(|v| v.as_str())
         .map(String::from)
         .unwrap_or_else(|| {
-            format!("dyn-{}-{}-{}", kind.key(), namespace.as_deref().unwrap_or(""), name)
+            format!(
+                "dyn-{}-{}-{}",
+                kind.key(),
+                namespace.as_deref().unwrap_or(""),
+                name
+            )
         });
     let status = derive_status(&obj, &conditions);
     ResourceRow {
@@ -436,7 +491,8 @@ pub fn row_from_object(kind: &ApiKind, mut obj: Value, cells: Vec<String>) -> Re
         replicas_ready: None,
         owner,
         event_message: None,
-        crd_meta: Some(kind.crd_meta()),
+        // No `crd_meta`: that marks CRD definitions (Instances tab); the active ApiKind names this kind.
+        crd_meta: None,
         raw_json: obj,
     }
 }
@@ -446,7 +502,10 @@ pub fn derive_status(obj: &Value, conditions: &[ConditionSummary]) -> String {
     if let Some(p) = obj.pointer("/status/phase").and_then(|v| v.as_str()) {
         return p.to_string();
     }
-    if let Some(h) = obj.pointer("/status/health/status").and_then(|v| v.as_str()) {
+    if let Some(h) = obj
+        .pointer("/status/health/status")
+        .and_then(|v| v.as_str())
+    {
         return h.to_string();
     }
     for t in ["Ready", "Available", "Established", "Synced"] {
@@ -485,7 +544,11 @@ pub async fn delete_api_object(
 /// Evaluate a CRD printer-column JSONPath (`.spec.size`, `.status.conditions[?(@.type=="Ready")].status`,
 /// `.spec.items[*].name`, `.a[0].b`) against an object.
 pub fn eval_json_path(obj: &Value, path: &str) -> Vec<Value> {
-    let path = path.trim().trim_start_matches('{').trim_end_matches('}').trim_start_matches('$');
+    let path = path
+        .trim()
+        .trim_start_matches('{')
+        .trim_end_matches('}')
+        .trim_start_matches('$');
     let mut cur: Vec<Value> = vec![obj.clone()];
     let mut rest = path;
     while !rest.is_empty() {
@@ -513,16 +576,24 @@ pub fn eval_json_path(obj: &Value, path: &str) -> Vec<Value> {
                         Some((k, w)) => (k.trim(), w.trim().trim_matches(['"', '\''])),
                         None => (f.trim(), ""),
                     };
-                    next.extend(arr.iter().filter(|e| {
-                        let got = e.get(k);
-                        if want.is_empty() {
-                            got.is_some()
-                        } else {
-                            got.map(|g| g.as_str().map(String::from).unwrap_or_else(|| g.to_string()))
-                                .as_deref()
-                                == Some(want)
-                        }
-                    }).cloned());
+                    next.extend(
+                        arr.iter()
+                            .filter(|e| {
+                                let got = e.get(k);
+                                if want.is_empty() {
+                                    got.is_some()
+                                } else {
+                                    got.map(|g| {
+                                        g.as_str()
+                                            .map(String::from)
+                                            .unwrap_or_else(|| g.to_string())
+                                    })
+                                    .as_deref()
+                                        == Some(want)
+                                }
+                            })
+                            .cloned(),
+                    );
                 }
             }
             cur = next;
@@ -679,9 +750,15 @@ fn resolve_kind_inner(
     }
     if depth < 3
         && let Some(target) = user_aliases.get(&w)
-            && let Some(r) = resolve_kind_inner(&alias_target_word(target), discovered, user_aliases, depth + 1) {
-                return Some(r);
-            }
+        && let Some(r) = resolve_kind_inner(
+            &alias_target_word(target),
+            discovered,
+            user_aliases,
+            depth + 1,
+        )
+    {
+        return Some(r);
+    }
     if let Some((_, k)) = BUILTIN_ALIASES.iter().find(|(a, _)| *a == w) {
         return Some(KindRef::Builtin(*k));
     }
@@ -691,7 +768,9 @@ fn resolve_kind_inner(
         None => (w.clone(), None),
     };
     let hit = discovered.iter().find(|k| {
-        let group_ok = group.as_deref().is_none_or(|g| k.group.eq_ignore_ascii_case(g));
+        let group_ok = group
+            .as_deref()
+            .is_none_or(|g| k.group.eq_ignore_ascii_case(g));
         group_ok
             && (k.plural == head
                 || k.singular == head
@@ -736,7 +815,9 @@ pub fn parse_aliases(yaml: &str) -> BTreeMap<String, String> {
     map.as_mapping()
         .map(|m| {
             m.iter()
-                .filter_map(|(k, v)| Some((k.as_str()?.to_ascii_lowercase(), v.as_str()?.to_string())))
+                .filter_map(|(k, v)| {
+                    Some((k.as_str()?.to_ascii_lowercase(), v.as_str()?.to_string()))
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -744,7 +825,14 @@ pub fn parse_aliases(yaml: &str) -> BTreeMap<String, String> {
 
 // ---------- Demo cluster ----------
 
-fn k(group: &str, version: &str, kind: &str, plural: &str, short: &[&str], namespaced: bool) -> ApiKind {
+fn k(
+    group: &str,
+    version: &str,
+    kind: &str,
+    plural: &str,
+    short: &[&str],
+    namespaced: bool,
+) -> ApiKind {
     ApiKind {
         group: group.into(),
         version: version.into(),
@@ -753,10 +841,12 @@ fn k(group: &str, version: &str, kind: &str, plural: &str, short: &[&str], names
         singular: kind.to_ascii_lowercase(),
         short_names: short.iter().map(|s| s.to_string()).collect(),
         namespaced,
-        verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect(),
+        verbs: [
+            "get", "list", "watch", "create", "update", "patch", "delete",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect(),
     }
 }
 
@@ -764,57 +854,267 @@ fn k(group: &str, version: &str, kind: &str, plural: &str, short: &[&str], names
 pub fn demo_api_kinds() -> Vec<ApiKind> {
     let mut v = vec![
         k("", "v1", "Binding", "bindings", &[], true),
-        k("", "v1", "ComponentStatus", "componentstatuses", &["cs"], false),
+        k(
+            "",
+            "v1",
+            "ComponentStatus",
+            "componentstatuses",
+            &["cs"],
+            false,
+        ),
         k("", "v1", "ConfigMap", "configmaps", &["cm"], true),
         k("", "v1", "Endpoints", "endpoints", &["ep"], true),
         k("", "v1", "Event", "events", &["ev"], true),
         k("", "v1", "LimitRange", "limitranges", &["limits"], true),
         k("", "v1", "Namespace", "namespaces", &["ns"], false),
         k("", "v1", "Node", "nodes", &["no"], false),
-        k("", "v1", "PersistentVolumeClaim", "persistentvolumeclaims", &["pvc"], true),
-        k("", "v1", "PersistentVolume", "persistentvolumes", &["pv"], false),
+        k(
+            "",
+            "v1",
+            "PersistentVolumeClaim",
+            "persistentvolumeclaims",
+            &["pvc"],
+            true,
+        ),
+        k(
+            "",
+            "v1",
+            "PersistentVolume",
+            "persistentvolumes",
+            &["pv"],
+            false,
+        ),
         k("", "v1", "Pod", "pods", &["po"], true),
         k("", "v1", "PodTemplate", "podtemplates", &[], true),
-        k("", "v1", "ReplicationController", "replicationcontrollers", &["rc"], true),
-        k("", "v1", "ResourceQuota", "resourcequotas", &["quota"], true),
+        k(
+            "",
+            "v1",
+            "ReplicationController",
+            "replicationcontrollers",
+            &["rc"],
+            true,
+        ),
+        k(
+            "",
+            "v1",
+            "ResourceQuota",
+            "resourcequotas",
+            &["quota"],
+            true,
+        ),
         k("", "v1", "Secret", "secrets", &[], true),
         k("", "v1", "ServiceAccount", "serviceaccounts", &["sa"], true),
         k("", "v1", "Service", "services", &["svc"], true),
-        k("admissionregistration.k8s.io", "v1", "MutatingWebhookConfiguration", "mutatingwebhookconfigurations", &[], false),
-        k("admissionregistration.k8s.io", "v1", "ValidatingAdmissionPolicy", "validatingadmissionpolicies", &[], false),
-        k("admissionregistration.k8s.io", "v1", "ValidatingWebhookConfiguration", "validatingwebhookconfigurations", &[], false),
-        k("apiextensions.k8s.io", "v1", "CustomResourceDefinition", "customresourcedefinitions", &["crd", "crds"], false),
-        k("apiregistration.k8s.io", "v1", "APIService", "apiservices", &[], false),
-        k("apps", "v1", "ControllerRevision", "controllerrevisions", &[], true),
+        k(
+            "admissionregistration.k8s.io",
+            "v1",
+            "MutatingWebhookConfiguration",
+            "mutatingwebhookconfigurations",
+            &[],
+            false,
+        ),
+        k(
+            "admissionregistration.k8s.io",
+            "v1",
+            "ValidatingAdmissionPolicy",
+            "validatingadmissionpolicies",
+            &[],
+            false,
+        ),
+        k(
+            "admissionregistration.k8s.io",
+            "v1",
+            "ValidatingWebhookConfiguration",
+            "validatingwebhookconfigurations",
+            &[],
+            false,
+        ),
+        k(
+            "apiextensions.k8s.io",
+            "v1",
+            "CustomResourceDefinition",
+            "customresourcedefinitions",
+            &["crd", "crds"],
+            false,
+        ),
+        k(
+            "apiregistration.k8s.io",
+            "v1",
+            "APIService",
+            "apiservices",
+            &[],
+            false,
+        ),
+        k(
+            "apps",
+            "v1",
+            "ControllerRevision",
+            "controllerrevisions",
+            &[],
+            true,
+        ),
         k("apps", "v1", "DaemonSet", "daemonsets", &["ds"], true),
         k("apps", "v1", "Deployment", "deployments", &["deploy"], true),
         k("apps", "v1", "ReplicaSet", "replicasets", &["rs"], true),
         k("apps", "v1", "StatefulSet", "statefulsets", &["sts"], true),
-        k("autoscaling", "v2", "HorizontalPodAutoscaler", "horizontalpodautoscalers", &["hpa"], true),
+        k(
+            "autoscaling",
+            "v2",
+            "HorizontalPodAutoscaler",
+            "horizontalpodautoscalers",
+            &["hpa"],
+            true,
+        ),
         k("batch", "v1", "CronJob", "cronjobs", &["cj"], true),
         k("batch", "v1", "Job", "jobs", &[], true),
-        k("certificates.k8s.io", "v1", "CertificateSigningRequest", "certificatesigningrequests", &["csr"], false),
+        k(
+            "certificates.k8s.io",
+            "v1",
+            "CertificateSigningRequest",
+            "certificatesigningrequests",
+            &["csr"],
+            false,
+        ),
         k("coordination.k8s.io", "v1", "Lease", "leases", &[], true),
-        k("discovery.k8s.io", "v1", "EndpointSlice", "endpointslices", &[], true),
+        k(
+            "discovery.k8s.io",
+            "v1",
+            "EndpointSlice",
+            "endpointslices",
+            &[],
+            true,
+        ),
         k("events.k8s.io", "v1", "Event", "events", &["ev"], true),
-        k("flowcontrol.apiserver.k8s.io", "v1", "FlowSchema", "flowschemas", &[], false),
-        k("flowcontrol.apiserver.k8s.io", "v1", "PriorityLevelConfiguration", "prioritylevelconfigurations", &[], false),
-        k("metrics.k8s.io", "v1beta1", "NodeMetrics", "nodes", &[], false),
+        k(
+            "flowcontrol.apiserver.k8s.io",
+            "v1",
+            "FlowSchema",
+            "flowschemas",
+            &[],
+            false,
+        ),
+        k(
+            "flowcontrol.apiserver.k8s.io",
+            "v1",
+            "PriorityLevelConfiguration",
+            "prioritylevelconfigurations",
+            &[],
+            false,
+        ),
+        k(
+            "metrics.k8s.io",
+            "v1beta1",
+            "NodeMetrics",
+            "nodes",
+            &[],
+            false,
+        ),
         k("metrics.k8s.io", "v1beta1", "PodMetrics", "pods", &[], true),
-        k("networking.k8s.io", "v1", "IngressClass", "ingressclasses", &[], false),
-        k("networking.k8s.io", "v1", "Ingress", "ingresses", &["ing"], true),
-        k("networking.k8s.io", "v1", "NetworkPolicy", "networkpolicies", &["netpol"], true),
-        k("node.k8s.io", "v1", "RuntimeClass", "runtimeclasses", &[], false),
-        k("policy", "v1", "PodDisruptionBudget", "poddisruptionbudgets", &["pdb"], true),
-        k("rbac.authorization.k8s.io", "v1", "ClusterRoleBinding", "clusterrolebindings", &[], false),
-        k("rbac.authorization.k8s.io", "v1", "ClusterRole", "clusterroles", &[], false),
-        k("rbac.authorization.k8s.io", "v1", "RoleBinding", "rolebindings", &[], true),
-        k("rbac.authorization.k8s.io", "v1", "Role", "roles", &[], true),
-        k("scheduling.k8s.io", "v1", "PriorityClass", "priorityclasses", &["pc"], false),
-        k("storage.k8s.io", "v1", "CSIDriver", "csidrivers", &[], false),
+        k(
+            "networking.k8s.io",
+            "v1",
+            "IngressClass",
+            "ingressclasses",
+            &[],
+            false,
+        ),
+        k(
+            "networking.k8s.io",
+            "v1",
+            "Ingress",
+            "ingresses",
+            &["ing"],
+            true,
+        ),
+        k(
+            "networking.k8s.io",
+            "v1",
+            "NetworkPolicy",
+            "networkpolicies",
+            &["netpol"],
+            true,
+        ),
+        k(
+            "node.k8s.io",
+            "v1",
+            "RuntimeClass",
+            "runtimeclasses",
+            &[],
+            false,
+        ),
+        k(
+            "policy",
+            "v1",
+            "PodDisruptionBudget",
+            "poddisruptionbudgets",
+            &["pdb"],
+            true,
+        ),
+        k(
+            "rbac.authorization.k8s.io",
+            "v1",
+            "ClusterRoleBinding",
+            "clusterrolebindings",
+            &[],
+            false,
+        ),
+        k(
+            "rbac.authorization.k8s.io",
+            "v1",
+            "ClusterRole",
+            "clusterroles",
+            &[],
+            false,
+        ),
+        k(
+            "rbac.authorization.k8s.io",
+            "v1",
+            "RoleBinding",
+            "rolebindings",
+            &[],
+            true,
+        ),
+        k(
+            "rbac.authorization.k8s.io",
+            "v1",
+            "Role",
+            "roles",
+            &[],
+            true,
+        ),
+        k(
+            "scheduling.k8s.io",
+            "v1",
+            "PriorityClass",
+            "priorityclasses",
+            &["pc"],
+            false,
+        ),
+        k(
+            "storage.k8s.io",
+            "v1",
+            "CSIDriver",
+            "csidrivers",
+            &[],
+            false,
+        ),
         k("storage.k8s.io", "v1", "CSINode", "csinodes", &[], false),
-        k("storage.k8s.io", "v1", "StorageClass", "storageclasses", &["sc"], false),
-        k("storage.k8s.io", "v1", "VolumeAttachment", "volumeattachments", &[], false),
+        k(
+            "storage.k8s.io",
+            "v1",
+            "StorageClass",
+            "storageclasses",
+            &["sc"],
+            false,
+        ),
+        k(
+            "storage.k8s.io",
+            "v1",
+            "VolumeAttachment",
+            "volumeattachments",
+            &[],
+            false,
+        ),
     ];
     // The demo's CRDs.
     for crd in crate::demo::demo_snapshot().rows(ResourceKind::Crds) {
@@ -825,7 +1125,14 @@ pub fn demo_api_kinds() -> Vec<ApiKind> {
                 "ServiceMonitor" => vec!["smon"],
                 _ => vec![],
             };
-            v.push(k(&m.group, &m.version, &m.kind, &m.plural, &short, m.namespaced));
+            v.push(k(
+                &m.group,
+                &m.version,
+                &m.kind,
+                &m.plural,
+                &short,
+                m.namespaced,
+            ));
         }
     }
     sort_kinds(&mut v);
@@ -871,7 +1178,11 @@ fn demo_columns(kind: &ApiKind) -> Vec<ApiColumn> {
         ],
         ("apiregistration.k8s.io", "apiservices") => vec![
             c("Service", ".spec.service.name", 0),
-            c("Available", ".status.conditions[?(@.type==\"Available\")].status", 0),
+            c(
+                "Available",
+                ".status.conditions[?(@.type==\"Available\")].status",
+                0,
+            ),
         ],
         ("admissionregistration.k8s.io", "validatingwebhookconfigurations")
         | ("admissionregistration.k8s.io", "mutatingwebhookconfigurations") => {
@@ -884,14 +1195,22 @@ fn demo_columns(kind: &ApiKind) -> Vec<ApiColumn> {
             c("Ready", ".status.readyReplicas", 0),
         ],
         ("cert-manager.io", "certificates") => vec![
-            c("Ready", ".status.conditions[?(@.type==\"Ready\")].status", 0),
+            c(
+                "Ready",
+                ".status.conditions[?(@.type==\"Ready\")].status",
+                0,
+            ),
             c("Secret", ".spec.secretName", 0),
             c("Issuer", ".spec.issuerRef.name", 1),
         ],
-        ("cert-manager.io", "clusterissuers") => vec![
-            c("Ready", ".status.conditions[?(@.type==\"Ready\")].status", 0),
-        ],
-        ("monitoring.coreos.com", "servicemonitors") => vec![c("Endpoints", ".spec.endpoints[*].port", 0)],
+        ("cert-manager.io", "clusterissuers") => vec![c(
+            "Ready",
+            ".status.conditions[?(@.type==\"Ready\")].status",
+            0,
+        )],
+        ("monitoring.coreos.com", "servicemonitors") => {
+            vec![c("Endpoints", ".spec.endpoints[*].port", 0)]
+        }
         _ => Vec::new(),
     }
 }
@@ -903,7 +1222,10 @@ pub fn demo_table(kind: &ApiKind) -> ApiTable {
     let rows = objs
         .into_iter()
         .map(|o| {
-            let cells = cols.iter().map(|c| eval_json_path_text(&o, &c.json_path)).collect();
+            let cells = cols
+                .iter()
+                .map(|c| eval_json_path_text(&o, &c.json_path))
+                .collect();
             row_from_object(kind, o, cells)
         })
         .collect();
@@ -965,9 +1287,9 @@ pub fn demo_objects(kind: &ApiKind) -> Vec<Value> {
         ("admissionregistration.k8s.io", "mutatingwebhookconfigurations") => vec![
             json!({ "metadata": meta("cert-manager-webhook", None, 25), "webhooks": [{ "name": "webhook.cert-manager.io" }] }),
         ],
-        ("node.k8s.io", "runtimeclasses") => vec![
-            json!({ "metadata": meta("nvidia", None, 14), "handler": "nvidia" }),
-        ],
+        ("node.k8s.io", "runtimeclasses") => {
+            vec![json!({ "metadata": meta("nvidia", None, 14), "handler": "nvidia" })]
+        }
         ("cert-manager.io", "certificates") => vec![
             json!({ "metadata": meta("api-qubit-dev", Some("production"), 28), "spec": { "secretName": "api-qubit-dev-tls", "dnsNames": ["api.qubit.dev"], "issuerRef": { "name": "letsencrypt", "kind": "ClusterIssuer" } }, "status": { "conditions": [{ "type": "Ready", "status": "True", "reason": "Ready", "message": "Certificate is up to date and has not expired" }] } }),
             json!({ "metadata": meta("console-qubit-dev", Some("production"), 28), "spec": { "secretName": "console-qubit-dev-tls", "dnsNames": ["console.qubit.dev"], "issuerRef": { "name": "letsencrypt", "kind": "ClusterIssuer" } }, "status": { "conditions": [{ "type": "Ready", "status": "False", "reason": "Issuing", "message": "Issuing certificate as Secret does not exist" }] } }),
@@ -1000,8 +1322,14 @@ mod tests {
     fn resolves_short_names_and_groups() {
         let kinds = demo_api_kinds();
         let none = BTreeMap::new();
-        assert_eq!(resolve_kind("po", &kinds, &none), Some(KindRef::Builtin(ResourceKind::Pods)));
-        assert_eq!(resolve_kind("Deploy", &kinds, &none), Some(KindRef::Builtin(ResourceKind::Deployments)));
+        assert_eq!(
+            resolve_kind("po", &kinds, &none),
+            Some(KindRef::Builtin(ResourceKind::Pods))
+        );
+        assert_eq!(
+            resolve_kind("Deploy", &kinds, &none),
+            Some(KindRef::Builtin(ResourceKind::Deployments))
+        );
         match resolve_kind("pdb", &kinds, &none) {
             Some(KindRef::Api(k)) => assert_eq!(k.plural, "poddisruptionbudgets"),
             other => panic!("pdb resolved to {other:?}"),
@@ -1019,10 +1347,17 @@ mod tests {
 
     #[test]
     fn user_aliases_use_k9s_format() {
-        let aliases = parse_aliases("aliases:\n  dp: apps/v1/deployments\n  pp: v1/pods\n  q: quota\n");
+        let aliases =
+            parse_aliases("aliases:\n  dp: apps/v1/deployments\n  pp: v1/pods\n  q: quota\n");
         let kinds = demo_api_kinds();
-        assert_eq!(resolve_kind("dp", &kinds, &aliases), Some(KindRef::Builtin(ResourceKind::Deployments)));
-        assert_eq!(resolve_kind("pp", &kinds, &aliases), Some(KindRef::Builtin(ResourceKind::Pods)));
+        assert_eq!(
+            resolve_kind("dp", &kinds, &aliases),
+            Some(KindRef::Builtin(ResourceKind::Deployments))
+        );
+        assert_eq!(
+            resolve_kind("pp", &kinds, &aliases),
+            Some(KindRef::Builtin(ResourceKind::Pods))
+        );
         match resolve_kind("q", &kinds, &aliases) {
             Some(KindRef::Api(k)) => assert_eq!(k.kind, "ResourceQuota"),
             other => panic!("alias resolved to {other:?}"),

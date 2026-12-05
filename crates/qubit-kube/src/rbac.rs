@@ -74,7 +74,10 @@ impl Subject {
         match self.kind {
             SubjectKind::ServiceAccount => vec![
                 "system:serviceaccounts".into(),
-                format!("system:serviceaccounts:{}", self.namespace.as_deref().unwrap_or("default")),
+                format!(
+                    "system:serviceaccounts:{}",
+                    self.namespace.as_deref().unwrap_or("default")
+                ),
                 "system:authenticated".into(),
             ],
             SubjectKind::User => vec!["system:authenticated".into()],
@@ -93,11 +96,17 @@ impl Subject {
                 .or_else(|| binding_ns.map(String::from)),
             _ => None,
         };
-        Some(Self { kind, name, namespace })
+        Some(Self {
+            kind,
+            name,
+            namespace,
+        })
     }
 
     fn matches(&self, other: &Subject) -> bool {
-        self.kind == other.kind && self.name == other.name && (self.kind != SubjectKind::ServiceAccount || self.namespace == other.namespace)
+        self.kind == other.kind
+            && self.name == other.name
+            && (self.kind != SubjectKind::ServiceAccount || self.namespace == other.namespace)
     }
 }
 
@@ -128,11 +137,19 @@ impl EffectiveRule {
         if !self.non_resource_urls.is_empty() {
             return self.non_resource_urls.join(", ");
         }
-        let groups = if self.api_groups.is_empty() { vec![String::new()] } else { self.api_groups.clone() };
+        let groups = if self.api_groups.is_empty() {
+            vec![String::new()]
+        } else {
+            self.api_groups.clone()
+        };
         let mut out = Vec::new();
         for r in &self.resources {
             for g in &groups {
-                out.push(if g.is_empty() { r.clone() } else { format!("{r}.{g}") });
+                out.push(if g.is_empty() {
+                    r.clone()
+                } else {
+                    format!("{r}.{g}")
+                });
             }
         }
         let mut s = out.join(", ");
@@ -143,41 +160,70 @@ impl EffectiveRule {
     }
 
     pub fn is_wildcard(&self) -> bool {
-        self.verbs.iter().any(|v| v == "*") && (self.resources.iter().any(|r| r == "*") || self.non_resource_urls.iter().any(|u| u == "*"))
+        self.verbs.iter().any(|v| v == "*")
+            && (self.resources.iter().any(|r| r == "*")
+                || self.non_resource_urls.iter().any(|u| u == "*"))
     }
 
-    fn allows(&self, verb: &str, group: &str, resource: &str, namespace: Option<&str>, name: Option<&str>) -> bool {
+    fn allows(
+        &self,
+        verb: &str,
+        group: &str,
+        resource: &str,
+        namespace: Option<&str>,
+        name: Option<&str>,
+    ) -> bool {
         if let Some(scope) = &self.scope
-            && namespace != Some(scope.as_str()) {
-                return false;
-            }
+            && namespace != Some(scope.as_str())
+        {
+            return false;
+        }
         let any = |list: &[String], want: &str| list.iter().any(|x| x == "*" || x == want);
         if !any(&self.verbs, verb) || !any(&self.api_groups, group) {
             return false;
         }
         let res_ok = self.resources.iter().any(|r| {
-            r == "*" || r == resource || (r.ends_with("/*") && resource.starts_with(r.trim_end_matches('*')))
-                || (r.starts_with("*/") && resource.split_once('/').is_some_and(|(_, sub)| Some(sub) == r.strip_prefix("*/")))
+            r == "*"
+                || r == resource
+                || (r.ends_with("/*") && resource.starts_with(r.trim_end_matches('*')))
+                || (r.starts_with("*/")
+                    && resource
+                        .split_once('/')
+                        .is_some_and(|(_, sub)| Some(sub) == r.strip_prefix("*/")))
         });
         if !res_ok {
             return false;
         }
-        self.resource_names.is_empty() || name.is_some_and(|n| self.resource_names.iter().any(|x| x == n))
+        self.resource_names.is_empty()
+            || name.is_some_and(|n| self.resource_names.iter().any(|x| x == n))
     }
 }
 
 fn str_list(v: &Value, key: &str) -> Vec<String> {
     v.get(key)
         .and_then(|x| x.as_array())
-        .map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| s.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
-fn find_role<'a>(snap: &'a ClusterSnapshot, kind: &str, name: &str, ns: Option<&str>) -> Option<&'a ResourceRow> {
+fn find_role<'a>(
+    snap: &'a ClusterSnapshot,
+    kind: &str,
+    name: &str,
+    ns: Option<&str>,
+) -> Option<&'a ResourceRow> {
     if kind == "ClusterRole" {
-        snap.rows(ResourceKind::ClusterRoles).iter().find(|r| r.name == name)
+        snap.rows(ResourceKind::ClusterRoles)
+            .iter()
+            .find(|r| r.name == name)
     } else {
-        snap.rows(ResourceKind::Roles).iter().find(|r| r.name == name && r.namespace.as_deref() == ns)
+        snap.rows(ResourceKind::Roles)
+            .iter()
+            .find(|r| r.name == name && r.namespace.as_deref() == ns)
     }
 }
 
@@ -185,24 +231,51 @@ fn find_role<'a>(snap: &'a ClusterSnapshot, kind: &str, name: &str, ns: Option<&
 pub fn effective_rules(snap: &ClusterSnapshot, subject: &Subject) -> Vec<EffectiveRule> {
     let groups: BTreeSet<String> = subject.implied_groups().into_iter().collect();
     let mut out = Vec::new();
-    for bkind in [ResourceKind::ClusterRoleBindings, ResourceKind::RoleBindings] {
+    for bkind in [
+        ResourceKind::ClusterRoleBindings,
+        ResourceKind::RoleBindings,
+    ] {
         for b in snap.rows(bkind) {
-            let bns = if bkind == ResourceKind::RoleBindings { b.namespace.as_deref() } else { None };
-            let subjects = b.raw_json.get("subjects").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+            let bns = if bkind == ResourceKind::RoleBindings {
+                b.namespace.as_deref()
+            } else {
+                None
+            };
+            let subjects = b
+                .raw_json
+                .get("subjects")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
             let mut via: Option<Option<String>> = None;
             for s in &subjects {
-                let Some(bs) = Subject::from_binding_subject(s, bns) else { continue };
+                let Some(bs) = Subject::from_binding_subject(s, bns) else {
+                    continue;
+                };
                 if bs.matches(subject) {
                     via = Some(None);
                     break;
                 }
-                if bs.kind == SubjectKind::Group && groups.contains(&bs.name) && subject.kind != SubjectKind::Group {
+                if bs.kind == SubjectKind::Group
+                    && groups.contains(&bs.name)
+                    && subject.kind != SubjectKind::Group
+                {
                     via = Some(Some(bs.name.clone()));
                 }
             }
             let Some(via_group) = via else { continue };
-            let role_kind = b.raw_json.pointer("/roleRef/kind").and_then(|v| v.as_str()).unwrap_or("ClusterRole").to_string();
-            let role_name = b.raw_json.pointer("/roleRef/name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let role_kind = b
+                .raw_json
+                .pointer("/roleRef/kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("ClusterRole")
+                .to_string();
+            let role_name = b
+                .raw_json
+                .pointer("/roleRef/name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let role = find_role(snap, &role_kind, &role_name, bns);
             let base = EffectiveRule {
                 api_groups: vec![],
@@ -221,7 +294,13 @@ pub fn effective_rules(snap: &ClusterSnapshot, subject: &Subject) -> Vec<Effecti
             };
             match role {
                 Some(r) => {
-                    for rule in r.raw_json.get("rules").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+                    for rule in r
+                        .raw_json
+                        .get("rules")
+                        .and_then(|v| v.as_array())
+                        .cloned()
+                        .unwrap_or_default()
+                    {
                         let mut e = base.clone();
                         e.api_groups = str_list(&rule, "apiGroups");
                         e.resources = str_list(&rule, "resources");
@@ -253,19 +332,39 @@ pub struct RoleBindingRef {
 }
 
 /// Who is bound to a Role (`role_ns` set) or ClusterRole.
-pub fn bound_to(snap: &ClusterSnapshot, role_kind: &str, role_name: &str, role_ns: Option<&str>) -> Vec<RoleBindingRef> {
+pub fn bound_to(
+    snap: &ClusterSnapshot,
+    role_kind: &str,
+    role_name: &str,
+    role_ns: Option<&str>,
+) -> Vec<RoleBindingRef> {
     let mut out = Vec::new();
-    for bkind in [ResourceKind::ClusterRoleBindings, ResourceKind::RoleBindings] {
+    for bkind in [
+        ResourceKind::ClusterRoleBindings,
+        ResourceKind::RoleBindings,
+    ] {
         for b in snap.rows(bkind) {
-            let rk = b.raw_json.pointer("/roleRef/kind").and_then(|v| v.as_str()).unwrap_or("");
-            let rn = b.raw_json.pointer("/roleRef/name").and_then(|v| v.as_str()).unwrap_or("");
+            let rk = b
+                .raw_json
+                .pointer("/roleRef/kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let rn = b
+                .raw_json
+                .pointer("/roleRef/name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
             if rk != role_kind || rn != role_name {
                 continue;
             }
             if role_kind == "Role" && b.namespace.as_deref() != role_ns {
                 continue;
             }
-            let bns = if bkind == ResourceKind::RoleBindings { b.namespace.as_deref() } else { None };
+            let bns = if bkind == ResourceKind::RoleBindings {
+                b.namespace.as_deref()
+            } else {
+                None
+            };
             out.push(RoleBindingRef {
                 binding_kind: bkind,
                 binding_name: b.name.clone(),
@@ -275,7 +374,11 @@ pub fn bound_to(snap: &ClusterSnapshot, role_kind: &str, role_name: &str, role_n
                     .raw_json
                     .get("subjects")
                     .and_then(|v| v.as_array())
-                    .map(|a| a.iter().filter_map(|s| Subject::from_binding_subject(s, bns)).collect())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|s| Subject::from_binding_subject(s, bns))
+                            .collect()
+                    })
                     .unwrap_or_default(),
             });
         }
@@ -288,12 +391,29 @@ pub fn known_subjects(snap: &ClusterSnapshot) -> Vec<Subject> {
     let mut set: BTreeSet<Subject> = snap
         .rows(ResourceKind::ServiceAccounts)
         .iter()
-        .map(|sa| Subject { kind: SubjectKind::ServiceAccount, name: sa.name.clone(), namespace: sa.namespace.clone() })
+        .map(|sa| Subject {
+            kind: SubjectKind::ServiceAccount,
+            name: sa.name.clone(),
+            namespace: sa.namespace.clone(),
+        })
         .collect();
-    for bkind in [ResourceKind::ClusterRoleBindings, ResourceKind::RoleBindings] {
+    for bkind in [
+        ResourceKind::ClusterRoleBindings,
+        ResourceKind::RoleBindings,
+    ] {
         for b in snap.rows(bkind) {
-            let bns = if bkind == ResourceKind::RoleBindings { b.namespace.as_deref() } else { None };
-            for s in b.raw_json.get("subjects").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+            let bns = if bkind == ResourceKind::RoleBindings {
+                b.namespace.as_deref()
+            } else {
+                None
+            };
+            for s in b
+                .raw_json
+                .get("subjects")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default()
+            {
                 if let Some(sub) = Subject::from_binding_subject(&s, bns) {
                     set.insert(sub);
                 }
@@ -331,7 +451,19 @@ impl AccessQuery {
                 }
             }
         }
-        const SUBRESOURCES: &[&str] = &["log", "exec", "status", "scale", "portforward", "attach", "proxy", "eviction", "binding", "ephemeralcontainers", "*"];
+        const SUBRESOURCES: &[&str] = &[
+            "log",
+            "exec",
+            "status",
+            "scale",
+            "portforward",
+            "attach",
+            "proxy",
+            "eviction",
+            "binding",
+            "ephemeralcontainers",
+            "*",
+        ];
         let (base, sub, name) = match target.split_once('/') {
             Some((r, s)) if SUBRESOURCES.contains(&s) => (r.to_string(), Some(s.to_string()), None),
             Some((r, n)) if !n.is_empty() => (r.to_string(), None, Some(n.to_string())),
@@ -345,16 +477,26 @@ impl AccessQuery {
             Some(s) => format!("{base}/{s}"),
             None => base,
         };
-        Some(Self { verb, group, resource, namespace, name })
+        Some(Self {
+            verb,
+            group,
+            resource,
+            namespace,
+            name,
+        })
     }
 }
 
 fn default_group(resource: &str) -> &'static str {
     match resource.split('/').next().unwrap_or(resource) {
-        "deployments" | "statefulsets" | "daemonsets" | "replicasets" | "controllerrevisions" => "apps",
+        "deployments" | "statefulsets" | "daemonsets" | "replicasets" | "controllerrevisions" => {
+            "apps"
+        }
         "jobs" | "cronjobs" => "batch",
         "ingresses" | "networkpolicies" | "ingressclasses" => "networking.k8s.io",
-        "roles" | "rolebindings" | "clusterroles" | "clusterrolebindings" => "rbac.authorization.k8s.io",
+        "roles" | "rolebindings" | "clusterroles" | "clusterrolebindings" => {
+            "rbac.authorization.k8s.io"
+        }
         "horizontalpodautoscalers" => "autoscaling",
         "storageclasses" | "csidrivers" | "volumeattachments" => "storage.k8s.io",
         "poddisruptionbudgets" => "policy",
@@ -366,9 +508,16 @@ fn default_group(resource: &str) -> &'static str {
 
 /// Local answer from the rules (the first rule that allows it).
 pub fn local_can_i<'a>(rules: &'a [EffectiveRule], q: &AccessQuery) -> Option<&'a EffectiveRule> {
-    rules
-        .iter()
-        .find(|r| r.non_resource_urls.is_empty() && r.allows(&q.verb, &q.group, &q.resource, q.namespace.as_deref(), q.name.as_deref()))
+    rules.iter().find(|r| {
+        r.non_resource_urls.is_empty()
+            && r.allows(
+                &q.verb,
+                &q.group,
+                &q.resource,
+                q.namespace.as_deref(),
+                q.name.as_deref(),
+            )
+    })
 }
 
 /// The API server's answer: `(allowed, reason)`. With no subject, asks about the current user.
@@ -398,7 +547,10 @@ pub async fn server_can_i(
     let status = match subject {
         None => {
             let review = SelfSubjectAccessReview {
-                spec: SelfSubjectAccessReviewSpec { resource_attributes: Some(attrs), ..Default::default() },
+                spec: SelfSubjectAccessReviewSpec {
+                    resource_attributes: Some(attrs),
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             Api::<SelfSubjectAccessReview>::all(client)
@@ -432,7 +584,11 @@ mod tests {
     use crate::demo::demo_snapshot;
 
     fn sa(ns: &str, name: &str) -> Subject {
-        Subject { kind: SubjectKind::ServiceAccount, name: name.into(), namespace: Some(ns.into()) }
+        Subject {
+            kind: SubjectKind::ServiceAccount,
+            name: name.into(),
+            namespace: Some(ns.into()),
+        }
     }
 
     #[test]
@@ -440,8 +596,16 @@ mod tests {
         let snap = demo_snapshot();
         let rules = effective_rules(&snap, &sa("production", "ci-deployer"));
         // Role deployer in production (3 rules) + ClusterRole edit in staging (3 rules).
-        assert!(rules.iter().any(|r| r.role_name == "deployer" && r.scope.as_deref() == Some("production")));
-        assert!(rules.iter().any(|r| r.role_name == "edit" && r.scope.as_deref() == Some("staging")));
+        assert!(
+            rules
+                .iter()
+                .any(|r| r.role_name == "deployer" && r.scope.as_deref() == Some("production"))
+        );
+        assert!(
+            rules
+                .iter()
+                .any(|r| r.role_name == "edit" && r.scope.as_deref() == Some("staging"))
+        );
         assert!(rules.iter().all(|r| r.via_group.is_none()));
         let q = AccessQuery::parse("update deployments -n production").unwrap();
         assert_eq!(q.group, "apps");
@@ -457,17 +621,32 @@ mod tests {
     #[test]
     fn users_inherit_group_bindings_and_resource_names_limit() {
         let snap = demo_snapshot();
-        let grp = Subject { kind: SubjectKind::Group, name: "platform-oncall".into(), namespace: None };
+        let grp = Subject {
+            kind: SubjectKind::Group,
+            name: "platform-oncall".into(),
+            namespace: None,
+        };
         let rules = effective_rules(&snap, &grp);
-        assert!(rules.iter().any(|r| r.role_name == "view" && r.scope.is_none()));
-        let alice = Subject { kind: SubjectKind::User, name: "alice@qubit.dev".into(), namespace: None };
+        assert!(
+            rules
+                .iter()
+                .any(|r| r.role_name == "view" && r.scope.is_none())
+        );
+        let alice = Subject {
+            kind: SubjectKind::User,
+            name: "alice@qubit.dev".into(),
+            namespace: None,
+        };
         let rules = effective_rules(&snap, &alice);
         assert!(rules.iter().any(|r| r.role_name == "deployer"));
         assert!(rules.iter().any(|r| r.role_name == "view"));
 
         let gw = effective_rules(&snap, &sa("production", "api-gateway"));
         let mut q = AccessQuery::parse("get configmaps -n production").unwrap();
-        assert!(local_can_i(&gw, &q).is_none(), "no name given, rule is name-restricted");
+        assert!(
+            local_can_i(&gw, &q).is_none(),
+            "no name given, rule is name-restricted"
+        );
         q.name = Some("api-gateway-config".into());
         assert!(local_can_i(&gw, &q).is_some());
     }
@@ -475,25 +654,49 @@ mod tests {
     #[test]
     fn cluster_admin_and_who_is_bound() {
         let snap = demo_snapshot();
-        let masters = Subject { kind: SubjectKind::Group, name: "system:masters".into(), namespace: None };
+        let masters = Subject {
+            kind: SubjectKind::Group,
+            name: "system:masters".into(),
+            namespace: None,
+        };
         let rules = effective_rules(&snap, &masters);
         assert!(rules.iter().any(|r| r.is_wildcard()));
         assert!(local_can_i(&rules, &AccessQuery::parse("delete nodes").unwrap()).is_some());
         let edit = bound_to(&snap, "ClusterRole", "edit", None);
-        let names: Vec<_> = edit.iter().flat_map(|b| b.subjects.iter().map(|s| s.display())).collect();
+        let names: Vec<_> = edit
+            .iter()
+            .flat_map(|b| b.subjects.iter().map(|s| s.display()))
+            .collect();
         assert!(names.contains(&"production/ci-deployer".to_string()));
         assert!(names.contains(&"platform-oncall".to_string()));
-        assert!(known_subjects(&snap).iter().any(|s| s.kind == SubjectKind::User && s.name == "alice@qubit.dev"));
+        assert!(
+            known_subjects(&snap)
+                .iter()
+                .any(|s| s.kind == SubjectKind::User && s.name == "alice@qubit.dev")
+        );
     }
 
     #[test]
     fn parses_can_i_queries() {
         let q = AccessQuery::parse("get pods/log -n shop").unwrap();
-        assert_eq!((q.resource.as_str(), q.name.as_deref(), q.namespace.as_deref()), ("pods/log", None, Some("shop")));
+        assert_eq!(
+            (
+                q.resource.as_str(),
+                q.name.as_deref(),
+                q.namespace.as_deref()
+            ),
+            ("pods/log", None, Some("shop"))
+        );
         let q = AccessQuery::parse("delete pods/web-1 -n shop").unwrap();
-        assert_eq!((q.resource.as_str(), q.name.as_deref()), ("pods", Some("web-1")));
+        assert_eq!(
+            (q.resource.as_str(), q.name.as_deref()),
+            ("pods", Some("web-1"))
+        );
         let q = AccessQuery::parse("list widgets.demo.qubit.dev").unwrap();
-        assert_eq!((q.resource.as_str(), q.group.as_str()), ("widgets", "demo.qubit.dev"));
+        assert_eq!(
+            (q.resource.as_str(), q.group.as_str()),
+            ("widgets", "demo.qubit.dev")
+        );
         assert!(AccessQuery::parse("get").is_none());
     }
 }
