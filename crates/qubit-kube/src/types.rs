@@ -588,38 +588,9 @@ impl ResourceRow {
                     == Some(ns))
     }
 
+    /// Namespace scope plus the k9s-style filter (`text`, `-f fuzzy`, `-l selector`, `!inverse`).
     pub fn matches_filter(&self, query: &str, namespace: Option<&str>) -> bool {
-        if let Some(ns) = namespace {
-            if self.kind.is_namespaced() && !self.in_namespace(ns) {
-                return false;
-            }
-        }
-        if query.is_empty() {
-            return true;
-        }
-        let q = query.to_ascii_lowercase();
-        if self.name.to_ascii_lowercase().contains(&q)
-            || self.status.to_ascii_lowercase().contains(&q)
-            || self.subtitle.to_ascii_lowercase().contains(&q)
-            || self
-                .namespace
-                .as_deref()
-                .map(|n| n.to_ascii_lowercase().contains(&q))
-                .unwrap_or(false)
-            || self
-                .owner
-                .as_deref()
-                .map(|o| o.to_ascii_lowercase().contains(&q))
-                .unwrap_or(false)
-        {
-            return true;
-        }
-        if self.cells.iter().any(|c| c.to_ascii_lowercase().contains(&q)) {
-            return true;
-        }
-        self.labels
-            .iter()
-            .any(|(k, v)| k.to_ascii_lowercase().contains(&q) || v.to_ascii_lowercase().contains(&q))
+        crate::filter::TableFilter::parse(query).matches(self, namespace)
     }
 
     pub fn to_yaml(&self, strip_managed_fields: bool) -> String {

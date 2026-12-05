@@ -1238,13 +1238,13 @@ impl Workspace {
 
             let all_rows = self.snapshot.rows(self.active_kind);
             let ns = self.selected_namespace.as_deref();
-            let q = self.filter_query.trim();
+            let tf = qubit_kube::filter::TableFilter::parse(&self.filter_query);
 
             // 1. Filter by index (ZERO ResourceRow clones!)
             let mut indices: Vec<usize> = all_rows
                 .iter()
                 .enumerate()
-                .filter(|(_, r)| r.matches_filter(q, ns))
+                .filter(|(_, r)| tf.matches(r, ns))
                 .map(|(i, _)| i)
                 .collect();
 
@@ -1271,13 +1271,7 @@ impl Workspace {
                     SortColumn::Cell(ci, _) => {
                         let va = a.cells.get(ci).map(|s| s.as_str()).unwrap_or("");
                         let vb = b.cells.get(ci).map(|s| s.as_str()).unwrap_or("");
-                        let na = va.split('/').next().and_then(|s| s.trim().parse::<i64>().ok());
-                        let nb = vb.split('/').next().and_then(|s| s.trim().parse::<i64>().ok());
-                        match (na, nb) {
-                            (Some(x), Some(y)) => x.cmp(&y),
-                            _ => va.to_ascii_lowercase().cmp(&vb.to_ascii_lowercase()),
-                        }
-                        .then_with(|| a.name.cmp(&b.name))
+                        qubit_kube::filter::compare_cells(va, vb).then_with(|| a.name.cmp(&b.name))
                     }
                 };
                 if sort_asc { ord } else { ord.reverse() }
@@ -1441,12 +1435,12 @@ impl Workspace {
 
     pub fn filtered_rows(&self) -> Vec<ResourceRow> {
         let ns = self.selected_namespace.as_deref();
-        let q = self.filter_query.trim();
+        let tf = qubit_kube::filter::TableFilter::parse(&self.filter_query);
         let mut rows: Vec<ResourceRow> = self
             .snapshot
             .rows(self.active_kind)
             .iter()
-            .filter(|r| r.matches_filter(q, ns))
+            .filter(|r| tf.matches(r, ns))
             .cloned()
             .collect();
 
@@ -1468,13 +1462,7 @@ impl Workspace {
                 SortColumn::Cell(ci, _) => {
                     let va = a.cells.get(ci).map(|s| s.as_str()).unwrap_or("");
                     let vb = b.cells.get(ci).map(|s| s.as_str()).unwrap_or("");
-                    let na = va.split('/').next().and_then(|s| s.trim().parse::<i64>().ok());
-                    let nb = vb.split('/').next().and_then(|s| s.trim().parse::<i64>().ok());
-                    match (na, nb) {
-                        (Some(x), Some(y)) => x.cmp(&y),
-                        _ => va.to_ascii_lowercase().cmp(&vb.to_ascii_lowercase()),
-                    }
-                    .then_with(|| a.name.cmp(&b.name))
+                    qubit_kube::filter::compare_cells(va, vb).then_with(|| a.name.cmp(&b.name))
                 }
             };
             if self.sort_asc { ord } else { ord.reverse() }
