@@ -7,6 +7,9 @@ pub mod demo;
 pub mod helm;
 pub mod kubeconfig;
 pub mod portforward;
+pub mod logs;
+pub mod helm_ops;
+pub mod plugins;
 pub mod types;
 
 pub use client::*;

@@ -19,7 +19,9 @@ foreign-types = "0.5"
 futures.workspace = true
 gpui.workspace = true
 image.workspace = true
+libc = "0.2"
 raw-window-handle = "0.6"
+regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 qubit-kube.workspace = true
 qubit-model.workspace = true

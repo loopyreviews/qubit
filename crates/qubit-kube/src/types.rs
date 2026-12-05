@@ -281,7 +281,7 @@ impl ResourceKind {
     }
 
     pub fn supports_logs(self) -> bool {
-        matches!(self, Self::Pods)
+        crate::logs::kind_has_logs(self)
     }
 
     pub fn supports_exec(self) -> bool {

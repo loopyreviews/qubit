@@ -5,12 +5,12 @@
 
 use crate::workspace::{ActivePopover, ExecStatus, InspectorTab, Workspace};
 use gpui::{
-    ClipboardItem, Context, Focusable, FontWeight, MouseButton, ScrollWheelEvent, SharedString,
+    ClipboardItem, Context, Focusable, FontWeight, MouseButton, SharedString,
     Window, div, prelude::*,
 };
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
-    FONT_MONO, FONT_SANS, QubitTheme, Transition, alpha, log_document_highlights, qubit_card,
+    FONT_MONO, FONT_SANS, QubitTheme, Transition, alpha, qubit_card,
     qubit_code_block, qubit_glyph, qubit_icon, qubit_icon_button, qubit_obsidian_pane, qubit_obsidian_pill,
     qubit_pane, qubit_pill_secondary, qubit_status_pill, qubit_tag_pill,
     selectable_highlighted_text, selectable_text, spx as px, status_color, tween, tween_from,
@@ -36,6 +36,9 @@ impl Workspace {
             (InspectorTab::Overview, "tab-overview", "Overview", 78.0),
             (InspectorTab::Yaml, "tab-yaml", "YAML", 56.0),
         ];
+        if row.kind == ResourceKind::HelmReleases {
+            tabs.push((InspectorTab::Release, "tab-release", "Release", 70.0));
+        }
         if show_logs {
             tabs.push((InspectorTab::Logs, "tab-logs", "Logs", 54.0));
         }
@@ -220,7 +223,7 @@ impl Workspace {
                             self.render_inspector_yaml(row, window, cx).into_any_element()
                         }
                         InspectorTab::Logs => {
-                            self.render_inspector_logs(row, window, cx).into_any_element()
+                            self.kc_render_logs(row, window, cx).into_any_element()
                         }
                         InspectorTab::Exec => {
                             self.render_inspector_exec(row, window, cx).into_any_element()
@@ -230,6 +233,9 @@ impl Workspace {
                         }
                         InspectorTab::Events => {
                             self.render_inspector_events(row, cx).into_any_element()
+                        }
+                        InspectorTab::Release => {
+                            self.kc_render_release(row, window, cx).into_any_element()
                         }
                     }),
             )
@@ -493,6 +499,8 @@ impl Workspace {
                             cx.notify();
                         })),
                     )
+                    // Plugins and Helm release actions
+                    .children(self.kc_menu_rows(&row, crate::kc::MenuPlace::InspectorActions, cx))
                     // Destructive Delete row
                     .when(can_delete && !ro, |d| {
                         let ns_del = row_ns.clone();
@@ -1000,311 +1008,6 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn render_inspector_logs(
-        &self,
-        row: &ResourceRow,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let t = QubitTheme::of(cx);
-        let filter = self.log_filter_query.to_ascii_lowercase();
-        let filtered_logs: Vec<String> = self
-            .log_lines
-            .iter()
-            .filter(|l| filter.is_empty() || l.to_ascii_lowercase().contains(&filter))
-            .cloned()
-            .collect();
-        let logs_copy = filtered_logs.join("\n");
-        let search_p = tween(
-            "log-search-exp",
-            if self.log_search_open { 1.0 } else { 0.0 },
-            Transition::PANEL,
-            window,
-        );
-        let active_ctr_restarts = row
-            .containers
-            .iter()
-            .find(|c| self.active_container.as_deref() == Some(c.name.as_str()))
-            .or_else(|| row.containers.first())
-            .map(|c| c.restarts)
-            .unwrap_or(0);
-        let obs_sel_bg = alpha(t.accent, 0.38);
-
-        qubit_obsidian_pane(&t)
-            .size_full()
-            .flex()
-            .flex_col()
-            // Single consolidated floating top pill bar (snug container tabs + expandable search + icon toggles)
-            .child(
-                div()
-                    .mx(px(10.0))
-                    .mt(px(10.0))
-                    .p(px(3.0))
-                    .rounded(px(999.0))
-                    .bg(t.obsidian_code)
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(6.0))
-                    .overflow_hidden()
-                    // Left: snug sliding container switcher tabs
-                    .child(self.render_container_tabs(row, "log-ctr-bar", true, window, cx))
-                    // Right: expandable search icon + compact stream action icons
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(3.0))
-                            .flex_shrink_0()
-                            // Expandable inline search bar
-                            .child(
-                                div()
-                                    .h(px(24.0))
-                                    .rounded(px(999.0))
-                                    .bg(alpha(t.obsidian_ink, 0.11 * search_p))
-                                    .flex()
-                                    .items_center()
-                                    .child(
-                                        div()
-                                            .id("log-search-btn")
-                                            .size(px(24.0))
-                                            .rounded(px(999.0))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .cursor_pointer()
-                                            .hover(|s| s.bg(alpha(t.obsidian_ink, 0.12)))
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.log_search_open = true;
-                                                window.focus(
-                                                    &this.log_filter_input.read(cx).focus_handle(cx),
-                                                );
-                                                cx.notify();
-                                            }))
-                                            .child(qubit_icon(
-                                                "search",
-                                                12.5,
-                                                if self.log_search_open
-                                                    || !self.log_filter_query.is_empty()
-                                                {
-                                                    t.obsidian_ink
-                                                } else {
-                                                    alpha(t.obsidian_ink, 0.65)
-                                                },
-                                            )),
-                                    )
-                                    .when(search_p > 0.02, |d| {
-                                        d.child(
-                                            div()
-                                                .w(px(154.0 * search_p))
-                                                .h(px(24.0))
-                                                .pr(px(3.0))
-                                                .overflow_hidden()
-                                                .opacity(search_p)
-                                                .flex()
-                                                .items_center()
-                                                .gap(px(2.0))
-                                                .child(
-                                                    div()
-                                                        .flex_1()
-                                                        .min_w_0()
-                                                        .child(self.log_filter_input.clone()),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .id("log-search-close")
-                                                        .size(px(18.0))
-                                                        .rounded(px(999.0))
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .cursor_pointer()
-                                                        .hover(|s| {
-                                                            s.bg(alpha(t.obsidian_ink, 0.14))
-                                                        })
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.log_search_open = false;
-                                                                this.log_filter_query.clear();
-                                                                this.log_filter_input.update(
-                                                                    cx,
-                                                                    |i, cx| i.clear(cx),
-                                                                );
-                                                                window.focus(&this.focus_handle);
-                                                                cx.notify();
-                                                            },
-                                                        ))
-                                                        .child(qubit_icon(
-                                                            "x",
-                                                            10.5,
-                                                            t.obsidian_muted,
-                                                        )),
-                                                ),
-                                        )
-                                    }),
-                            )
-                            // Sticky-to-bottom follow toggle icon (does NOT restart the stream!)
-                            .child(
-                                obsidian_bar_icon_btn(
-                                    "log-follow",
-                                    "arrow-down",
-                                    self.log_follow,
-                                    &t,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.log_follow = !this.log_follow;
-                                    if this.log_follow {
-                                        this.log_scroll.scroll_to_bottom();
-                                    }
-                                    cx.notify();
-                                })),
-                            )
-                            // Timestamps toggle icon
-                            .child(
-                                obsidian_bar_icon_btn(
-                                    "log-ts",
-                                    "clock",
-                                    self.log_timestamps,
-                                    &t,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.log_timestamps = !this.log_timestamps;
-                                    this.start_log_stream(cx);
-                                })),
-                            )
-                            // Previous container toggle icon (only shown when container has restarts)
-                            .when(active_ctr_restarts > 0 || self.log_previous, |d| {
-                                d.child(
-                                    obsidian_bar_icon_btn(
-                                        "log-prev",
-                                        "history",
-                                        self.log_previous,
-                                        &t,
-                                    )
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.log_previous = !this.log_previous;
-                                        this.start_log_stream(cx);
-                                    })),
-                                )
-                            })
-                            // Copy all filtered logs icon
-                            .child(
-                                obsidian_bar_icon_btn("log-copy", "copy", false, &t).on_click(
-                                    cx.listener(move |this, _, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            logs_copy.clone(),
-                                        ));
-                                        this.toast = Some("Copied logs to clipboard".into());
-                                        cx.notify();
-                                    }),
-                                ),
-                            ),
-                    ),
-            )
-            // Drag-selectable syntax-highlighted log stream with sticky-to-bottom tracking
-            .child({
-                if self.log_follow && !filtered_logs.is_empty() {
-                    self.log_scroll.scroll_to_bottom();
-                }
-                let max_h = f32::from(self.log_scroll.max_offset().height);
-                let off_y = f32::from(self.log_scroll.offset().y);
-                let show_jump_bottom =
-                    !self.log_follow && !filtered_logs.is_empty() && max_h > 40.0 && (-off_y) + 32.0 < max_h;
-
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        div()
-                            .id("logs-scroll")
-                            .size_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.log_scroll)
-                            .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| {
-                                let dy = f32::from(ev.delta.pixel_delta(gpui::px(18.0)).y);
-                                if dy > 2.0 && this.log_follow {
-                                    // User scrolled up to read earlier logs -> release sticky follow
-                                    this.log_follow = false;
-                                    cx.notify();
-                                } else if dy < -2.0 && !this.log_follow {
-                                    // Re-engage sticky follow when user reaches bottom
-                                    let max_h = f32::from(this.log_scroll.max_offset().height);
-                                    let next_y = f32::from(this.log_scroll.offset().y) + dy;
-                                    if max_h <= 1.0 || (-next_y) + 28.0 >= max_h {
-                                        this.log_follow = true;
-                                        this.log_scroll.scroll_to_bottom();
-                                        cx.notify();
-                                    }
-                                }
-                            }))
-                            .p(px(12.0))
-                            .font_family(FONT_MONO)
-                            .text_size(px(11.5))
-                            .line_height(px(18.0))
-                            .text_color(t.obsidian_ink)
-                            .child(if filtered_logs.is_empty() {
-                                div()
-                                    .py(px(24.0))
-                                    .text_color(t.obsidian_muted)
-                                    .child(if self.log_streaming {
-                                        "Streaming logs from container…"
-                                    } else {
-                                        "No log lines matching filter."
-                                    })
-                                    .into_any_element()
-                            } else {
-                                let tail: Vec<String> = filtered_logs
-                                    .into_iter()
-                                    .rev()
-                                    .take(800)
-                                    .rev()
-                                    .collect();
-                                let (log_doc, log_hl) = log_document_highlights(&tail, &t);
-                                div()
-                                    .w_full()
-                                    .child(selectable_highlighted_text(
-                                        format!("logs-doc-{}", row.uid),
-                                        log_doc,
-                                        log_hl,
-                                        obs_sel_bg,
-                                    ))
-                                    .into_any_element()
-                            }),
-                    )
-                    // Floating "Follow bottom" pill when scrolled up
-                    .when(show_jump_bottom, |d| {
-                        d.child(
-                            div()
-                                .id("logs-jump-bottom")
-                                .absolute()
-                                .bottom(px(12.0))
-                                .right(px(12.0))
-                                .h(px(28.0))
-                                .px(px(10.0))
-                                .rounded(px(999.0))
-                                .bg(t.obsidian_ink)
-                                .text_color(t.obsidian)
-                                .flex()
-                                .items_center()
-                                .gap(px(5.0))
-                                .font_family(FONT_SANS)
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_size(px(11.5))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(alpha(t.obsidian_ink, 0.88)))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.log_follow = true;
-                                    this.log_scroll.scroll_to_bottom();
-                                    cx.notify();
-                                }))
-                                .child(qubit_icon("arrow-down", 12.0, t.obsidian))
-                                .child("Latest"),
-                        )
-                    })
-            })
-    }
-
     fn render_inspector_exec(
         &self,
         row: &ResourceRow,
@@ -1668,7 +1371,7 @@ impl Workspace {
     }
 }
 
-fn obsidian_bar_icon_btn(
+pub(crate) fn obsidian_bar_icon_btn(
     id: &'static str,
     icon: &'static str,
     active: bool,

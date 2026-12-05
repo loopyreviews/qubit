@@ -1899,7 +1899,8 @@ impl Workspace {
         let vp = window.viewport_size();
         let menu_w = 232.0f32 * self.zoom;
         let ka_count = if is_bulk { 0 } else { self.ka_menu_actions(&row).len() };
-        let menu_h = (if is_bulk { 188.0 } else { 290.0 } + 32.0 * ka_count as f32) * self.zoom;
+        let kc_rows = if is_bulk { 0 } else { self.kc_menu_row_count(&row) };
+        let menu_h = (if is_bulk { 188.0 } else { 290.0 } + 32.0 * ka_count as f32 + kc_rows as f32 * 30.0) * self.zoom;
         let x = raw_x.min((f32::from(vp.width) - menu_w - 10.0).max(8.0)).max(8.0);
         let y = raw_y.min((f32::from(vp.height) - menu_h - 10.0).max(8.0)).max(8.0);
 
@@ -2196,6 +2197,8 @@ impl Workspace {
                                     cx.notify();
                                 })),
                             )
+                            // Plugins and Helm release actions
+                            .children(self.kc_menu_rows(&row, crate::kc::MenuPlace::RowContextMenu, cx))
                             .when(can_del, |d| {
                                 d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
                                     .child(menu_row("ctx-kill", "trash", del_lbl, true).on_click(
