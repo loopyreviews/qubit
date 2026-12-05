@@ -1,0 +1,25 @@
+<p>Qubit is a native Mac app for the clusters you run. Browse every Kubernetes resource, stream logs and open a shell in any container, across every context in your kubeconfig, then switch to SSH for your servers without leaving the window.</p>
+
+<h2>Your kubeconfig, with no setup</h2>
+<p>Qubit reads your kubeconfig, so the clusters you already use show up straight away, and it talks to them directly from your Mac. Exec plugins such as aws, gcloud and kubelogin work as they do in your shell, nothing about your clusters goes to a Qubit server, and the Kubernetes side doesn't need an account.</p>
+
+<h2>Every resource, one keystroke away</h2>
+<p>The sidebar groups 27 kinds of resource, from Pods and Deployments to RBAC, storage and network policies, along with Helm releases and custom resources. <code>⌘K</code> reaches any context, namespace or resource, <code>⌘F</code> filters the table in front of you, and <code>:</code> takes the commands, short names and aliases you know from k9s.</p>
+
+<h2>Logs, a shell and YAML</h2>
+<p>Click any row for an inspector with its usage, YAML, events and, for pods, live logs and a real shell with tab completion, vim and top. Open Logs on a Deployment and every pod's lines arrive merged by time. Edit YAML in the inspector and press <code>⌘S</code>, or open it in your own editor and every save applies.</p>
+
+<h2>Helm and Argo CD</h2>
+<p>Helm releases are decoded from Helm's own release Secrets, so you don't need a Helm binary, with history, rollback and uninstall. An Argo CD view shows every application with its sync and health state.</p>
+
+<h2>Trends, not just numbers</h2>
+<p>The overview charts memory, disk and CPU over time next to node utilization, pods by namespace, workloads that need attention and a live stream of events.</p>
+
+<h2>Native, not a browser in a window</h2>
+<p>Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind the Zed editor. Tables filter as you type, logs follow as they arrive, and everything scrolls at your display's refresh rate, up to 120Hz.</p>
+
+<h2>Your k9s setup and your coding agents</h2>
+<p>Qubit reads the files you've already written for k9s: <code>plugins.yaml</code>, the plugins folder, <code>hotkeys.yaml</code> and aliases. It also ships a <code>qubit</code> command and a skill for Claude Code, Codex and Muse, which run with your kubeconfig without ever seeing it. Set any context to Off, Ask or Allow.</p>
+
+<h2>SSH in the same window</h2>
+<p>Hosts, keys, snippets, SFTP and port forwarding on a Ghostty-powered terminal, one <code>⌘⇧M</code> away. See <a href="/ssh-client-mac">Qubit for SSH</a>, or how it compares with <a href="/blog/qubit-vs-lens">Lens</a> and <a href="/blog/qubit-vs-k9s">k9s</a>.</p>

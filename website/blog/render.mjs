@@ -9,14 +9,14 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const ORIGIN = "https://usequbit.app";
+export const ORIGIN = "https://usequbit.app";
 const DOWNLOAD = "https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg";
 const DOCS = "https://docs.usequbit.app";
 // Every blog screenshot is a 1600x1013 window capture (tools/blog-images.py checks).
 const SHOT_W = 1600;
 const SHOT_H = 1013;
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 const dateLabel = (iso) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
@@ -26,7 +26,7 @@ function readingMinutes(html) {
   return Math.max(1, Math.round(words / 230));
 }
 
-function picture(name, alt, { cls = "", lazy = true } = {}) {
+export function picture(name, alt, { cls = "", lazy = true } = {}) {
   return (
     `<picture><source srcset="/assets/blog-${name}-dark.webp" media="(prefers-color-scheme: dark)">` +
     `<img class="shot${cls ? ` ${cls}` : ""}" src="/assets/blog-${name}-light.webp" width="${SHOT_W}" height="${SHOT_H}" alt="${esc(alt)}"${lazy ? ' loading="lazy"' : ""}></picture>`
@@ -56,7 +56,7 @@ export function card(post, { level = "h3", lazy = true } = {}) {
 </a>`;
 }
 
-function head({ title, description, path, image, imageAlt, type, jsonld }) {
+export function head({ title, description, path, image, imageAlt, type, jsonld }) {
   const url = `${ORIGIN}${path}`;
   return `<!doctype html>
 <html lang="en">
@@ -94,7 +94,7 @@ function head({ title, description, path, image, imageAlt, type, jsonld }) {
 <body class="sub">`;
 }
 
-function cta() {
+export function cta() {
   return `<section class="tile dark post-cta" aria-labelledby="cta-title">
     <div>
       <h2 class="title" id="cta-title">Try Qubit</h2>
@@ -107,20 +107,26 @@ function cta() {
   </section>`;
 }
 
-export async function buildBlog({ root, out }) {
-  const posts = JSON.parse(await readFile(join(root, "blog", "posts.json"), "utf8"));
-  const home = await readFile(join(out, "index.html"), "utf8");
-
-  // Chrome shared with the home page; its in-page links point back at the home page.
+/** The home page's icon sprite, header and footer, shared by every other page so they stay in step. */
+export function chrome(home) {
+  // Its in-page links point back at the home page.
   const pick = (re, what) => {
     const m = home.match(re);
-    if (!m) throw new Error(`blog: no ${what} in index.html`);
+    if (!m) throw new Error(`site: no ${what} in index.html`);
     return m[0].replace(/(<a\b[^>]*\shref=")#/g, "$1/#");
   };
   const sprite = pick(/<svg class="sprite"[\s\S]*?\n<\/svg>/, "icon sprite");
   const header = pick(/<header class="top"[\s\S]*?<\/header>/, "header").replace('class="top"', 'class="top shown"');
   const footer = pick(/<footer class="foot">[\s\S]*?<\/footer>/, "footer");
   const tail = `${footer}\n\n<script src="/assets/site.js" defer></script>\n</body>\n</html>\n`;
+  return { sprite, header, tail };
+}
+
+/** Renders the blog; `pages` (from pages/render.mjs) join the sitemap. Returns the posts. */
+export async function buildBlog({ root, out, pages = [] }) {
+  const posts = JSON.parse(await readFile(join(root, "blog", "posts.json"), "utf8"));
+  const home = await readFile(join(out, "index.html"), "utf8");
+  const { sprite, header, tail } = chrome(home);
 
   await mkdir(join(out, "blog"), { recursive: true });
   const publisher = { "@type": "Organization", name: "Qubit", url: ORIGIN, logo: `${ORIGIN}/apple-touch-icon.png` };
@@ -225,6 +231,7 @@ ${tail}`;
   const urls = [
     ["/", latest],
     ["/blog", latest],
+    ...pages.map((p) => [p.path, p.updated ?? p.date]),
     ...posts.map((p) => [`/blog/${p.slug}`, p.updated ?? p.date]),
   ];
   await writeFile(
@@ -260,5 +267,5 @@ ${posts
 `,
   );
 
-  return posts.length;
+  return posts;
 }

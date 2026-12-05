@@ -1,0 +1,66 @@
+[
+  {
+    "slug": "ssh-client-mac",
+    "title": "SSH client for Mac",
+    "headline": "A native SSH client for Mac, with SFTP and a team vault",
+    "description": "Qubit is a fast SSH client for macOS: hosts, keys, snippets, SFTP and port forwarding on a Ghostty-powered terminal, synced through an end-to-end encrypted vault. Free for one person.",
+    "date": "2026-12-05",
+    "gradient": "mint",
+    "cover": "ssh-hosts",
+    "coverAlt": "Qubit's SSH host list",
+    "faq": [
+      {
+        "q": "Is Qubit a free SSH client for Mac?",
+        "a": "Yes, for one person: Kubernetes and SSH, unlimited clusters and hosts, the end-to-end encrypted vault and sync across your Macs. Teams that share vaults pay $60 a month per organization on Qubit Cloud, however many people are in it, and nothing on their own server."
+      },
+      {
+        "q": "Does Qubit support SFTP?",
+        "a": "Yes. Browse, upload and download files on the host you're connected to, right next to its terminal."
+      },
+      {
+        "q": "Which Macs does Qubit run on?",
+        "a": "Apple silicon Macs on macOS 13 or later."
+      },
+      {
+        "q": "Can my team share SSH hosts and keys?",
+        "a": "Yes, on Business. Shared vaults, members with roles, access policies, an audit log and an SSH certificate authority that gives members short-lived certificates when they connect."
+      },
+      {
+        "q": "Can I run the sync server myself?",
+        "a": "Yes. It is one small container on SQLite or Postgres, run with Docker, Docker Compose or a Helm chart. Or use Qubit Cloud, which the app uses by default."
+      }
+    ]
+  },
+  {
+    "slug": "kubernetes-gui-mac",
+    "title": "Kubernetes GUI for Mac",
+    "headline": "A native Kubernetes GUI and IDE for Mac",
+    "description": "Qubit is a fast Kubernetes app for macOS: 27 resource views, Helm releases and CRDs, live logs, YAML and a real shell in any container, across every context in your kubeconfig. Free, with no limits.",
+    "date": "2026-12-05",
+    "gradient": "sky",
+    "cover": "k8s-overview",
+    "coverAlt": "Qubit's Kubernetes cluster overview",
+    "faq": [
+      {
+        "q": "Is Qubit's Kubernetes app free?",
+        "a": "Yes. Everything Kubernetes in Qubit is free for everyone, at any company size, with unlimited clusters, and it doesn't need an account."
+      },
+      {
+        "q": "Does Qubit work with EKS, GKE and my other clusters?",
+        "a": "Qubit reads your kubeconfig, so the clusters you already use show up with no setup. Exec plugins such as aws, gcloud and kubelogin work as they do in your shell."
+      },
+      {
+        "q": "Does my cluster data go through a Qubit server?",
+        "a": "No. Qubit talks to your clusters directly from your Mac, and nothing about them goes to a Qubit server."
+      },
+      {
+        "q": "Can I keep using my k9s plugins?",
+        "a": "Yes. Qubit reads your k9s plugins.yaml, plugins folder, hotkeys.yaml and aliases, and : takes the commands and short names you know."
+      },
+      {
+        "q": "Which Macs does Qubit run on?",
+        "a": "Apple silicon Macs on macOS 13 or later."
+      }
+    ]
+  }
+]
