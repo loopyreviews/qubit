@@ -128,9 +128,13 @@ if want dashboard; then
   rm -rf "$RAW/dashboard" && mkdir -p "$RAW/dashboard"
   (cd "$APP" && PORT=5199 MOCK_PORT=18788 npm run dev >"$RAW/dashboard-dev.log" 2>&1 </dev/null) &
   dev_pid=$!
-  for _ in $(seq 1 200); do curl -sf localhost:5199/signin >/dev/null && break; sleep 0.3; done
-  (cd "$APP" && node scripts/screenshots.mjs "$RAW/dashboard" http://localhost:5199)
+  # A second mock playing a fresh self-hosted server, for the setup wizard.
+  (cd "$APP" && PORT=5198 MOCK_PORT=18789 MOCK_FRESH=1 npm run dev >"$RAW/dashboard-fresh-dev.log" 2>&1 </dev/null) &
+  fresh_pid=$!
+  for _ in $(seq 1 200); do curl -sf localhost:5199/signin >/dev/null && curl -sf localhost:5198/setup >/dev/null && break; sleep 0.3; done
+  (cd "$APP" && ONLY="${ONLY_SHOTS:-}" node scripts/screenshots.mjs "$RAW/dashboard" http://localhost:5199 http://localhost:5198)
   kill_tree "$dev_pid"
+  kill_tree "$fresh_pid"
 fi
 
 # ---------------------------------------------------------------------------------------------

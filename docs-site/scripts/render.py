@@ -75,12 +75,19 @@ NOISE = ("url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' 
          "<feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .6 0'/></filter>"
          "<rect width='100%' height='100%' filter='url(%23n)'/></svg>\")")
 
-# Dashboard screens the web agent is still building. (name, alt text for the card)
-# Screens not captured yet. Each is a grey card until screenshots.mjs writes `<name>-desktop-<mode>.png`;
-# from then on the real capture is used.
-PLACEHOLDERS = [
-    "setup-token", "setup-account", "setup-recovery", "setup-email", "setup-test-email",
-    "signin-email-link", "signin-magic", "admin-server", "admin-email",
+# Self-hosted screens: the setup wizard, email sign-in and the Server page, shot by
+# screenshots.mjs at 1440x900 ("wide") against a fresh mock. (output name, source stem); a missing
+# capture falls back to a grey card.
+SELF_HOSTED = [
+    ("setup-token", "setup-token-wide"),
+    ("setup-account", "setup-account-wide"),
+    ("setup-recovery", "setup-recovery-wide"),
+    ("setup-email", "setup-email-ses-wide"),
+    ("setup-test-email", "setup-test-sent-wide"),
+    ("signin-email-link", "signin-magic-form-wide"),
+    ("signin-magic", "signin-magic-totp-wide"),
+    ("admin-server", "admin-wide"),
+    ("admin-email", "admin-edit-wide"),
 ]
 # website/app/scripts/screenshots.mjs shots the pages use: (output name, source stem).
 DASHBOARD = [
@@ -215,9 +222,9 @@ def main():
                     im = Image.open(src).convert("RGB")
                     save_webp(im, OUT / "dashboard" / f"{name}-{mode}.webp", 780 if "phone" in name else DASH_WIDTH)
 
-    for name in PLACEHOLDERS:
+    for name, stem in SELF_HOSTED:
         for mode in MODES:
-            src = dash / f"{name}-desktop-{mode}.png"
+            src = dash / f"{stem}-{mode}.png"
             if src.exists():
                 save_webp(Image.open(src).convert("RGB"), OUT / "dashboard" / f"{name}-{mode}.webp", DASH_WIDTH)
             else:
