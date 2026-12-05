@@ -637,6 +637,15 @@ pub struct ExecSessionHandle {
 }
 
 impl ExecSessionHandle {
+    /// Wraps the channels of a session driven elsewhere (attach, node shell in `actions.rs`).
+    pub(crate) fn from_channels(
+        stdin_tx: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+        resize_tx: tokio::sync::mpsc::UnboundedSender<(u16, u16)>,
+        shutdown_tx: tokio::sync::oneshot::Sender<()>,
+    ) -> Self {
+        Self { stdin_tx, resize_tx, shutdown_tx: Some(shutdown_tx) }
+    }
+
     /// Write raw keyboard / paste / terminal-response bytes to the remote PTY stdin.
     pub fn write(&self, bytes: Vec<u8>) {
         if !bytes.is_empty() {
