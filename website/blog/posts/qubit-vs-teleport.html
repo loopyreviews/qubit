@@ -10,6 +10,7 @@
     <tr><th scope="row">Client</th><td>Native Mac app</td><td><code>tsh</code>, the web UI or Teleport Connect</td></tr>
     <tr><th scope="row">Short-lived SSH certificates</th><td>[y]</td><td>[y]</td></tr>
     <tr><th scope="row">Kubernetes</th><td>[y] With your own kubeconfig</td><td>[y] Proxied and audited</td></tr>
+    <tr><th scope="row">AI agent access</th><td>[y] A <code>qubit</code> command and skills for Claude Code, Codex and Muse, approved in the app</td><td>[y] MCP access, audited</td></tr>
     <tr><th scope="row">Databases, Windows desktops, web apps</th><td>[n]</td><td>[y]</td></tr>
     <tr><th scope="row">Session recording</th><td>[n]</td><td>[y]</td></tr>
     <tr><th scope="row">Just-in-time access requests</th><td>[n]</td><td>[y] Enterprise</td></tr>
@@ -18,7 +19,7 @@
   </tbody>
 </table>
 </div>
-<p class="note">Teleport details are from its website in December 2026.</p>
+<p class="note">Teleport details are from its website and docs in December 2026.</p>
 
 <h2>Two ways to hand out certificates</h2>
 <h3>Teleport: a proxy in the middle</h3>
@@ -41,6 +42,11 @@
 <p>Qubit is a full client in its own right: hosts in groups with tags and jump hosts, keys, snippets, SFTP and port forwarding on a terminal built on Ghostty's VT engine, and a Kubernetes browser with logs and a shell in any pod. Shared hosts, keys and snippets live in end-to-end encrypted vaults, using classical and post-quantum algorithms together, so the server can't read them.</p>
 
 <x-shot name="ssh-terminal" g="dusk" alt="An SSH session in Qubit's terminal">Turn on Use org certificate on a host and Qubit fetches a certificate each time you connect.</x-shot>
+
+<h2>Coding agents</h2>
+<p>Both let AI agents reach infrastructure without holding a long-lived credential. Teleport gives agents their own identities and puts MCP servers behind its proxy, with every tool call in its audit log.</p>
+<p>Qubit's approach is local. The Mac app ships a <code>qubit</code> command and installs a skill into Claude Code, Codex and Muse. An agent runs <code>qubit ssh run web-1 -- uptime</code> or <code>qubit kube logs api -n prod</code>; the app runs it with your keys and kubeconfig, which the agent never sees. You set each host and context to Off, Ask or Allow, approve the rest in a prompt that shows the exact command, and see every request under Activity.</p>
+<p>See <a href="https://docs.usequbit.app/app/agents">Agents and the CLI</a> in the docs.</p>
 
 <h2>Pricing</h2>
 <p>Teleport Enterprise is quoted and priced on two numbers: monthly active users and protected resources, such as servers, clusters and databases. Teleport also publishes a free Community Edition; check its license terms against your company's size.</p>
