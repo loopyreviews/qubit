@@ -43,7 +43,7 @@ impl Workspace {
                         group
                             .kinds()
                             .iter()
-                            .position(|&k| k == self.active_kind)
+                            .position(|&k| k == self.kb_sidebar_kind())
                             .map(|idx| {
                                 let y = tween(
                                     ("sb-pill-y", group as usize),
@@ -153,7 +153,7 @@ impl Workspace {
                                             )
                                         })
                                         .children(group.kinds().iter().copied().map(|kind| {
-                                            let active = self.active_kind == kind;
+                                            let active = self.kb_sidebar_kind() == kind;
                                             let count = self.snapshot.count(kind, ns_filter);
                                             let is_warn = kind == ResourceKind::Events
                                                 && self.snapshot.overview.warning_events > 0;
@@ -195,7 +195,7 @@ impl Workspace {
                                                     ))
                                                     .child(div().truncate().child(kind.label())),
                                             )
-                                            .when(kind != ResourceKind::Overview, |r| {
+                                            .when(kind != ResourceKind::Overview && !kind.is_tool_view(), |r| {
                                                 r.child(
                                                     div()
                                                         .font_family(FONT_SANS)

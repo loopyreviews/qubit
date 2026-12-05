@@ -1,0 +1,312 @@
+//! Checks (k9s Popeye): lint findings per resource kind with severity and a score per section,
+//! for the selected namespace or the whole cluster. Clicking a finding opens its resource.
+
+use crate::ssh::widgets;
+use crate::workspace::Workspace;
+use gpui::{AnyElement, Context, FontWeight, Hsla, Window, div, prelude::*};
+use qubit_kube::checks::{self as kc, Finding, Report, Section, Severity};
+use qubit_ui::{QubitTheme, Transition, hex, qubit_glyph, qubit_icon, spx as px, tween_from};
+use std::rc::Rc;
+
+/// Fill and text colour for a letter grade.
+fn grade_colors(grade: char) -> (Hsla, Hsla) {
+    match grade {
+        'A' => (widgets::green(), gpui::white()),
+        'B' => (hex(0x65a30d), gpui::white()),
+        'C' => (widgets::yellow(), hex(0x111111)),
+        'D' => (hex(0xe06832), gpui::white()),
+        _ => (widgets::red(), gpui::white()),
+    }
+}
+
+fn severity_badge(s: Severity) -> gpui::Div {
+    match s {
+        Severity::Error => widgets::badge("ERROR", widgets::red(), gpui::white(), None),
+        Severity::Warn => widgets::badge("WARN", widgets::yellow(), hex(0x111111), None),
+        Severity::Info => widgets::badge("INFO", hex(0x3b6ff5), gpui::white(), None),
+    }
+}
+
+impl Workspace {
+    fn checks_report(&self) -> Rc<Report> {
+        let ctx = self.active_context_name();
+        let pdbs = self
+            .kb
+            .pdbs
+            .as_ref()
+            .filter(|(c, _)| *c == ctx)
+            .map(|(_, v)| v.as_slice());
+        let key = (
+            self.snapshot_gen,
+            self.selected_namespace.clone(),
+            pdbs.is_some(),
+        );
+        if let Some((k, r)) = self.kb.checks_cache.borrow().as_ref()
+            && *k == key
+        {
+            return r.clone();
+        }
+        let report = Rc::new(kc::run(
+            &self.snapshot,
+            pdbs,
+            self.selected_namespace.as_deref(),
+        ));
+        *self.kb.checks_cache.borrow_mut() = Some((key, report.clone()));
+        report
+    }
+
+    pub(crate) fn render_checks(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let t = QubitTheme::of(cx);
+        let report = self.checks_report();
+        let min = self.kb.checks_min;
+        let q = self.filter_query.trim().to_ascii_lowercase();
+        let keep = |f: &Finding| {
+            f.severity >= min
+                && (q.is_empty()
+                    || f.name.to_ascii_lowercase().contains(&q)
+                    || f.message.to_ascii_lowercase().contains(&q)
+                    || f.namespace.as_deref().is_some_and(|n| n.contains(&q))
+                    || f.subject
+                        .as_deref()
+                        .is_some_and(|s| s.to_ascii_lowercase().contains(&q)))
+        };
+        let scanned: usize = report.sections.iter().map(|s| s.scanned).sum();
+        let enter_p = tween_from(
+            ("checks-in", self.mode_gen),
+            0.0,
+            1.0,
+            Transition::PANEL,
+            window,
+        );
+
+        let header = widgets::page_header(
+            "Checks",
+            Some(format!("{scanned} resources")),
+            enter_p,
+            [
+                self.kb_ns_chip(cx),
+                Some(self.kb_segmented(
+                    "checks-sev",
+                    &[
+                        (Severity::Info, "All"),
+                        (Severity::Warn, "Warnings"),
+                        (Severity::Error, "Errors"),
+                    ],
+                    min,
+                    |this, s, _| this.kb.checks_min = s,
+                    cx,
+                )),
+                Some(self.kb_search_field(220.0, cx)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            &t,
+        );
+
+        let (g_bg, g_fg) = grade_colors(report.grade());
+        let counts = [
+            (report.count(Severity::Error), "Errors", widgets::red()),
+            (report.count(Severity::Warn), "Warnings", widgets::yellow()),
+            (report.count(Severity::Info), "Info", hex(0x3b6ff5)),
+        ];
+        let summary = div()
+            .flex()
+            .items_center()
+            .gap(px(14.0))
+            .px(px(16.0))
+            .py(px(12.0))
+            .child(
+                div()
+                    .size(px(42.0))
+                    .rounded(px(10.0))
+                    .bg(g_bg)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .text_size(px(22.0))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(g_fg)
+                    .child(report.grade().to_string()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.0))
+                    .child(
+                        div()
+                            .text_size(px(15.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(t.ink)
+                            .child(format!("Score {}", report.score)),
+                    )
+                    .child(div().flex().items_center().gap(px(12.0)).children(
+                        counts.into_iter().map(|(n, label, color)| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(5.0))
+                                .text_size(px(12.0))
+                                .text_color(t.muted)
+                                .child(widgets::status_dot(color, 7.0))
+                                .child(format!("{n} {label}"))
+                        }),
+                    )),
+            )
+            .child(div().flex_1())
+            .child(div().text_size(px(12.0)).text_color(t.muted).child(
+                match &self.selected_namespace {
+                    Some(ns) => format!("Namespace {ns}"),
+                    None => "All namespaces".to_string(),
+                },
+            ));
+
+        let sections: Vec<(&Section, Vec<&Finding>)> = report
+            .sections
+            .iter()
+            .map(|s| (s, s.findings.iter().filter(|f| keep(f)).collect::<Vec<_>>()))
+            .filter(|(_, f)| q.is_empty() || !f.is_empty())
+            .collect();
+        let p = tween_from(
+            ("checks-rows", min as usize),
+            0.0,
+            1.0,
+            Transition::PANEL,
+            window,
+        );
+        let mut row_ix = 0usize;
+        let mut list: Vec<AnyElement> = Vec::new();
+        for (section, findings) in sections {
+            list.push(self.render_checks_section_header(section, findings.len(), cx));
+            for f in findings {
+                list.push(self.render_finding_row(row_ix, f, p, cx));
+                row_ix += 1;
+            }
+        }
+
+        let body = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(summary)
+            .child(widgets::hairline(&t))
+            .child(if list.is_empty() {
+                widgets::empty_state("shield-check", "Nothing to show", None, None, &t)
+                    .into_any_element()
+            } else {
+                div()
+                    .id("checks-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .pb(px(8.0))
+                    .children(list)
+                    .into_any_element()
+            });
+        widgets::list_page(header, body, &t)
+    }
+
+    fn render_checks_section_header(
+        &self,
+        s: &Section,
+        shown: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = QubitTheme::of(cx);
+        let grade = kc::grade(s.score);
+        let (bg, fg) = grade_colors(grade);
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .px(px(22.0))
+            .pt(px(14.0))
+            .pb(px(4.0))
+            .child(qubit_glyph(s.kind.icon(), 14.0, t.muted))
+            .child(widgets::section_title(s.kind.label(), &t))
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(t.muted)
+                    .child(format!("{} scanned", s.scanned)),
+            )
+            .child(div().flex_1())
+            .when(shown == 0, |d| {
+                d.child(qubit_icon("circle-check", 14.0, widgets::green()))
+            })
+            .child(widgets::badge(format!("{grade} {}", s.score), bg, fg, None))
+            .into_any_element()
+    }
+
+    fn render_finding_row(
+        &self,
+        ix: usize,
+        f: &Finding,
+        p: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = QubitTheme::of(cx);
+        let (kind, uid) = (f.kind, f.uid.clone());
+        let selected = self.selected_uid.as_deref() == Some(f.uid.as_str());
+        let row = widgets::list_row(("finding", ix), &t)
+            .h(px(32.0))
+            .cursor_pointer()
+            .when(selected, |d| d.bg(t.pane))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.kb_inspect(kind, &uid, window, cx);
+            }))
+            .child(
+                div()
+                    .w(px(54.0))
+                    .flex_shrink_0()
+                    .flex()
+                    .child(severity_badge(f.severity)),
+            )
+            .child(
+                div()
+                    .w(px(280.0))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .min_w_0()
+                    .when(self.selected_namespace.is_none(), |d| {
+                        d.when_some(f.namespace.clone(), |d, ns| {
+                            d.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_size(px(12.0))
+                                    .text_color(t.muted)
+                                    .child(format!("{ns}/")),
+                            )
+                        })
+                    })
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(t.ink)
+                            .child(f.name.clone()),
+                    ),
+            )
+            .when_some(f.subject.clone(), |d, s| d.child(widgets::chip(s, &t)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.5))
+                    .text_color(t.ink_soft)
+                    .child(f.message.clone()),
+            );
+        widgets::row_settle(row, ix, p).into_any_element()
+    }
+}

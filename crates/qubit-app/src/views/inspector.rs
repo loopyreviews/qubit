@@ -35,6 +35,7 @@ impl Workspace {
         let mut tabs: Vec<(InspectorTab, &'static str, &'static str, f32)> = vec![
             (InspectorTab::Overview, "tab-overview", "Overview", 78.0),
             (InspectorTab::Yaml, "tab-yaml", "YAML", 56.0),
+            (InspectorTab::Describe, "tab-describe", "Describe", 74.0),
         ];
         if show_logs {
             tabs.push((InspectorTab::Logs, "tab-logs", "Logs", 54.0));
@@ -227,6 +228,9 @@ impl Workspace {
                         InspectorTab::Events => {
                             self.render_inspector_events(row, cx).into_any_element()
                         }
+                        InspectorTab::Describe => {
+                            self.render_inspector_describe(row, cx).into_any_element()
+                        }
                     }),
             )
     }
@@ -250,13 +254,13 @@ impl Workspace {
         let kubectl_cmd = match &row_ns {
             Some(ns) => format!(
                 "kubectl get {} {} -n {} -o yaml",
-                row_kind.kubectl_name(),
+                self.kubectl_resource_name(row_kind),
                 row_name,
                 ns
             ),
             None => format!(
                 "kubectl get {} {} -o yaml",
-                row_kind.kubectl_name(),
+                self.kubectl_resource_name(row_kind),
                 row_name
             ),
         };
@@ -274,6 +278,7 @@ impl Workspace {
                 | ResourceKind::Jobs
                 | ResourceKind::CronJobs
                 | ResourceKind::Pvcs
+                | ResourceKind::Dynamic
         );
 
         let name_copy = row_name.clone();
