@@ -63,6 +63,7 @@ impl ResourceGroup {
                 ResourceKind::Ingresses,
                 ResourceKind::Endpoints,
                 ResourceKind::NetworkPolicies,
+                ResourceKind::PortForwards,
             ],
             Self::Config => &[
                 ResourceKind::ConfigMaps,
@@ -118,6 +119,8 @@ pub enum ResourceKind {
     HelmReleases,
     Crds,
     ArgoApps,
+    /// Qubit's own list of active port forwards (not an API kind).
+    PortForwards,
 }
 
 impl ResourceKind {
@@ -182,6 +185,7 @@ impl ResourceKind {
             Self::HelmReleases => "Helm Releases",
             Self::Crds => "Custom Resources",
             Self::ArgoApps => "Argo CD",
+            Self::PortForwards => "Port Forwards",
         }
     }
 
@@ -216,6 +220,7 @@ impl ResourceKind {
             Self::HelmReleases => "secrets",
             Self::Crds => "crd",
             Self::ArgoApps => "applications.argoproj.io",
+            Self::PortForwards => "portforwards",
         }
     }
 
@@ -248,6 +253,7 @@ impl ResourceKind {
             Self::HelmReleases => "helm",
             Self::Crds => "grid-dots",
             Self::ArgoApps => "logo:argocd",
+            Self::PortForwards => "arrows-exchange",
         }
     }
 
@@ -262,6 +268,7 @@ impl ResourceKind {
                 | Self::ClusterRoles
                 | Self::ClusterRoleBindings
                 | Self::Crds
+                | Self::PortForwards
         )
     }
 
@@ -440,7 +447,7 @@ impl ResourceKind {
                 ("Destination", 170.0),
                 ("Age", 64.0),
             ],
-            Self::Overview => &[],
+            Self::Overview | Self::PortForwards => &[],
         }
     }
 }
