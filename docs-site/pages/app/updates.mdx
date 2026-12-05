@@ -1,0 +1,25 @@
+---
+title: Updates
+description: How Qubit keeps itself up to date.
+icon: refresh-cw
+---
+
+Qubit checks for a new version shortly after it opens and then every four hours. It downloads a new
+version in the background and, when it's ready, says **Qubit X is ready. Restart to update.** with
+a **Restart to update** button in the top bar. If you don't restart, it installs when you quit.
+
+Check by hand with ⌘K **Check for Updates**.
+
+## What Qubit checks before installing
+
+Before it replaces itself, Qubit checks the download's size and SHA-256 against the release feed,
+that it's the Qubit app at the expected version, that it's signed with Loopy's Developer ID (team
+`A8X2693XRP`), and that it passes Gatekeeper. If any check fails, it keeps the version you have.
+
+## When it can't update
+
+| Message | What to do |
+| --- | --- |
+| **Move Qubit to your Applications folder to get updates** | You're running it from the disk image or from Downloads. Drag it to Applications and open it from there. |
+| **Qubit can't replace itself in …** | The folder isn't writable by your user. Download the new version from [usequbit.app](https://usequbit.app). |
+| **Couldn't update: …** | Usually the network. Qubit tries again at the next check. |

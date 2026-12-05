@@ -1,0 +1,28 @@
+---
+title: Shared vaults
+description: Organization vaults, and choosing where an item lives.
+icon: vault
+---
+
+<img className="shot window light-only" src="/images/app/org-vaults-light.webp" alt="An organization's vaults, each with its item count, key version and your role" />
+<img className="shot window dark-only" src="/images/app/org-vaults-dark.webp" alt="An organization's vaults, each with its item count, key version and your role" />
+
+You have a **Personal** vault that only you can open. Each organization has one or more shared
+vaults; a new organization starts with **Shared**. Owners and admins add more with **New vault**,
+for example one for production and one for staging.
+
+Each vault has its own key. The key's version (**key v1**, **key v2**…) goes up every time it
+rotates, which happens when a confirmed member is removed.
+
+## See one vault or all of them
+
+The vault pill in the top bar filters every SSH view: **All vaults**, **Personal**, or one shared
+vault, with how many items each holds.
+
+## Where an item lives
+
+Every host, key, identity, snippet and tunnel belongs to one vault. Put what the team needs in a
+shared vault and what's yours alone in **Personal**.
+
+Changes to shared vaults sync to everyone who can open them, and the
+[audit log](/teams/audit-log) records how many items each person changed, without saying which.

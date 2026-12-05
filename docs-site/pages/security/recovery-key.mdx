@@ -1,0 +1,42 @@
+---
+title: Recovery key
+description: The one way back into your vault if you forget your master password.
+icon: life-buoy
+---
+
+Every account has a recovery key that looks like `QBT1-XXXX-XXXX-…`. It unwraps your account key
+just as your master password does. Those two are the only ways in.
+
+<Warning>
+  If you lose both your master password and your recovery key, your vault is gone. Qubit, and the
+  operator of a self-hosted server, can't reset your password or read your vault. That is the cost
+  of zero knowledge.
+</Warning>
+
+## Save it
+
+Qubit shows the recovery key once, right after you create your account, on **Save your recovery
+kit**. Choose **Copy**, store it offline (a password manager you don't unlock with Qubit, or
+paper in a safe place), then choose **I've stored it**.
+
+The [first-run setup](/self-hosting/first-run-setup) shows the admin's recovery key the same way.
+
+## Use it
+
+<Steps>
+  <Step title="Open the unlock screen">
+    On **Unlock vault**, choose **Use recovery key**.
+
+    <img className="shot window light-only" src="/images/app/ssh-unlock-light.webp" alt="The Unlock vault screen with Use recovery key and Sign out links" />
+    <img className="shot window dark-only" src="/images/app/ssh-unlock-dark.webp" alt="The Unlock vault screen with Use recovery key and Sign out links" />
+  </Step>
+  <Step title="Reset your master password">
+    On **Reset master password**, enter the **Recovery key** and a **New master password** (at least
+    8 characters), then choose **Reset**.
+  </Step>
+</Steps>
+
+Resetting signs out every session on the server, so sign in again on your other Macs with the new password.
+
+Recovery attempts count toward the same limit as sign-ins: by default 10 failures per 15 minutes
+for each IP address and email.

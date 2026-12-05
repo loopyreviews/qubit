@@ -1,0 +1,54 @@
+---
+title: Docker
+description: Run qubit-server as one container with SQLite.
+icon: container
+---
+
+One container, one volume, SQLite. This is enough for most teams.
+
+```bash
+docker run -d --name qubit \
+  -p 8787:8787 -p 127.0.0.1:9787:9787 \
+  -v qubit-data:/data \
+  -e QUBIT_SECRET_KEY='<your secret key>' \
+  -e QUBIT_PUBLIC_URL='https://qubit.example.com' \
+  --read-only --tmpfs /tmp --restart unless-stopped \
+  ghcr.io/loopyreviews/qubit-server:latest
+```
+
+- `-v qubit-data:/data` holds the SQLite database. Back it up: see [Backups](/self-hosting/backups).
+- `-p 127.0.0.1:9787:9787` keeps Prometheus metrics on the host only.
+- The image has a built-in Docker `HEALTHCHECK` that calls `qubit-server healthcheck`.
+
+Then find the setup link in the log:
+
+```bash
+docker logs qubit 2>&1 | grep 'First-run setup'
+```
+
+Open it and continue with the [first-run setup](/self-hosting/first-run-setup).
+
+## Run a subcommand
+
+Add the subcommand after the image name, with the same environment and volume:
+
+```bash
+docker run --rm -v qubit-data:/data \
+  -e QUBIT_SECRET_KEY='<your secret key>' \
+  ghcr.io/loopyreviews/qubit-server:<tag> migrate
+```
+
+See [Server commands](/self-hosting/cli) for the full list.
+
+## Put TLS in front
+
+Point a reverse proxy at port 8787 and add `-e QUBIT_TRUST_PROXY=true`. With Caddy, for example:
+
+```text Caddyfile
+qubit.example.com {
+  reverse_proxy 127.0.0.1:8787
+}
+```
+
+Set `QUBIT_TRUST_PROXY=true` only behind a proxy you control: the server then takes the client IP
+from the **last** `X-Forwarded-For` entry, the one your proxy appended.

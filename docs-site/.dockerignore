@@ -1,0 +1,8 @@
+node_modules
+dist
+.capture
+Dockerfile
+.dockerignore
+README.md
+scripts/capture.sh
+scripts/render.py

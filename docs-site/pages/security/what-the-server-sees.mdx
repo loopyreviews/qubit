@@ -1,0 +1,53 @@
+---
+title: What the server can see
+description: The metadata a Qubit server holds, and the one secret it keeps.
+icon: eye
+---
+
+This is the same for Qubit Cloud and for a server you run.
+
+## It can't read
+
+- Anything inside a vault: hosts, addresses, usernames, passwords, private keys, snippets, tunnels,
+  known hosts, notes.
+- Your master password or recovery key.
+- The vault keys it relays between members.
+
+## It does see
+
+- Account email addresses and display names, organization names and vault names.
+- Who belongs to which organization, with which role.
+- How many items each vault holds, their kinds (host, key, snippet and so on), their sizes, and when
+  they change.
+- IP addresses, sign-in times, and each organization's [audit log](/teams/audit-log): member
+  changes, invites, item update counts, certificates issued.
+- Which SSH certificates were issued, to whom, for which logins.
+
+## The one secret it holds
+
+The [SSH certificate authority](/teams/ssh-certificates) only works if the server can sign, so each
+organization's CA private key lives on the server, encrypted under its `QUBIT_SECRET_KEY`. This is
+the same model as Teleport or Smallstep, and it means:
+
+- **Whoever runs the server, or breaks into it while it runs, can mint SSH certificates** for any
+  organization on it. Run it on infrastructure you trust, limit who can reach it, and keep
+  certificate lifetimes short. A host trusts an organization's CA only if you add it to
+  `TrustedUserCAKeys`.
+- **Host patterns are checked only when a certificate is issued.** A certificate carries logins
+  (principals), not hostnames. One issued "for `db-*`" with the login `deploy` works on any host
+  that trusts the CA and accepts `deploy`. To really separate hosts, give each group its own login
+  (`deploy-db`, `deploy-web`) and use `AuthorizedPrincipalsFile`.
+
+Vault contents never depend on the server's secrets: losing or leaking `QUBIT_SECRET_KEY` exposes
+no vault.
+
+## Other things worth knowing
+
+- **Passwords.** A database leak exposes Argon2id hashes. Strong passwords hold up; weak ones can
+  still be guessed offline, slowly. Use a long passphrase.
+- **Finding accounts.** The sign-in pre-check answers a stable fake salt for unknown emails, so it
+  doesn't reveal who has an account. Registration does reveal an existing email, so turn sign-ups
+  off when you don't need them.
+- **Email sign-in links** answer the same way whether or not the account exists.
+- **Rate limits** on sign-in and recovery count per IP address and email, in memory on each
+  replica.

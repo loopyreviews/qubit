@@ -1,0 +1,46 @@
+---
+title: Keys and identities
+description: Generate and import SSH keys, and save identities that many hosts share.
+icon: key-round
+---
+
+<img className="shot window light-only" src="/images/app/ssh-keychain-light.webp" alt="The Keychain with keys and identities" />
+<img className="shot window dark-only" src="/images/app/ssh-keychain-dark.webp" alt="The Keychain with keys and identities" />
+
+**Keychain** (listed as **Keys** in the sidebar) holds your SSH keys and identities. Both are vault
+items: encrypted, synced, and shared when they're in a shared vault.
+
+## Generate a key
+
+Choose **Generate key**, give it a **Label**, pick an **Algorithm**, and optionally a
+**Passphrase**.
+
+<img className="shot light-only" src="/images/app/ssh-modal-generate-light.webp" alt="The Generate key sheet with the algorithm menu" />
+<img className="shot dark-only" src="/images/app/ssh-modal-generate-dark.webp" alt="The Generate key sheet with the algorithm menu" />
+
+| Algorithm | |
+| --- | --- |
+| **ED25519** | Fast and small. Use this unless a server can't. |
+| **ECDSA P-256** | For servers that want NIST curves. |
+| **ECDSA P-384** | A stronger NIST curve. |
+| **RSA 4096** | For old servers. |
+
+Copy the public key from the key's row into the server's `~/.ssh/authorized_keys`.
+
+## Import a key
+
+Choose **Import**, then paste the **Private key** or **Choose file**, and enter its **Passphrase**
+if it has one.
+
+## Identities
+
+An identity is a username with a password, a key, or both, under one label. Set it on a host, or on
+a group so every host in it signs in the same way. Choose **New identity** and fill in **Label**,
+**Username**, **Password** and **Key**.
+
+## Certificates
+
+When you connect to a host with **Use org certificate** on, Qubit asks your organization's server
+to sign the host's key for the host's username, and signs in with that short-lived certificate.
+Keys that carry a certificate wear a **CERT** badge. See
+[SSH certificates](/teams/ssh-certificates).

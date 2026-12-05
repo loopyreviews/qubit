@@ -1,0 +1,44 @@
+---
+title: Settings
+description: Terminal, security, sync and account settings.
+icon: settings
+---
+
+In SSH mode, **Settings** is at the bottom of the sidebar. Changes apply as you make them.
+
+<img className="shot window light-only" src="/images/app/ssh-settings-light.webp" alt="Qubit's Settings: Terminal, Security, Sync and Account" />
+<img className="shot window dark-only" src="/images/app/ssh-settings-dark.webp" alt="Qubit's Settings: Terminal, Security, Sync and Account" />
+
+## Terminal
+
+| Setting | Options | Default |
+| --- | --- | --- |
+| **Font size** | 11, 12, 13, 14, 15, 16, 18 | 12 |
+| **Keepalive** | Off, 15 s, 30 s, 1 min, 2 min. Used by hosts without their own. | 30 s |
+
+## Security
+
+| Setting | |
+| --- | --- |
+| **Auto-lock** | Lock the vault after 5 min, 15 min (default), 30 min or 1 hour away, or **Never**. |
+| **Two-factor** | **Turn on** to ask for a code when signing in on a new device. Needs a sync server. See [Two-factor](/security/two-factor). |
+| **Lock now** | **Lock** locks the vault right away (⌘L). |
+
+## Sync
+
+| Setting | |
+| --- | --- |
+| **Server** | **Qubit Cloud**, your server's address, or **This Mac only**. |
+| **Status** | When the vault last synced, and **Sync now**. |
+
+## Account
+
+Your name and email, your **Key fingerprint** (teammates compare it before
+[confirming you](/teams/confirming-members)), and **Sign out**, which erases this Mac's copy of the
+vault.
+
+## Appearance
+
+Qubit follows macOS's light or dark appearance. Switch with the sun or moon in the top bar, ⌘⇧L, or
+⌘K **Toggle Light / Dark Theme**. Zoom the whole window with ⌘+ and ⌘−, from 70% to 160%; ⌘0 resets
+it.

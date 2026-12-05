@@ -1,0 +1,39 @@
+---
+title: Qubit
+description: A native Mac app for SSH hosts, terminals and Kubernetes, with an end-to-end encrypted vault you can share with your team.
+icon: house
+---
+
+<img className="hero light-only" src="/images/hero/exec-light.webp" alt="Qubit inspecting a pod, with a shell open in the container" />
+<img className="hero dark-only" src="/images/hero/exec-dark.webp" alt="Qubit inspecting a pod, with a shell open in the container" />
+
+Qubit is a native Mac app, written in Rust, for the servers and clusters you work on every day:
+
+- **SSH**: hosts, tabs of terminals, SFTP, port forwarding, snippets, keys.
+- **Kubernetes**: every resource in your clusters, logs, a shell in any pod, Helm and Argo CD.
+- **A vault** for all of it, end-to-end encrypted with post-quantum hybrid cryptography, synced
+  across your Macs and shared with your team.
+
+## Start here
+
+<Columns cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Install the app, create your vault and connect to your first host.
+  </Card>
+  <Card title="How Qubit works" icon="workflow" href="/how-it-works">
+    What runs on your Mac, what the server does, and what it can't see.
+  </Card>
+  <Card title="Share with your team" icon="users" href="/teams/organizations">
+    Organizations, roles, shared vaults and SSH certificates.
+  </Card>
+  <Card title="Run your own server" icon="server" href="/self-hosting/overview">
+    One container, SQLite or PostgreSQL, set up in the browser.
+  </Card>
+</Columns>
+
+## What you need
+
+- **A Mac with Apple silicon.**
+- For Kubernetes, a kubeconfig. Or none: Qubit has a built-in sandbox cluster to try it on.
+- For sync and teams, an account on **Qubit Cloud** or on [your own server](/self-hosting/overview).
+  A vault can also stay on one Mac with no server at all.

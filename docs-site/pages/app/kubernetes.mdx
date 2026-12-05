@@ -1,0 +1,82 @@
+---
+title: Kubernetes
+description: Clusters, workloads, logs and a shell in any pod, from your kubeconfig.
+icon: ship-wheel
+---
+
+<img className="hero light-only" src="/images/hero/overview-light.webp" alt="Qubit's cluster overview with memory, CPU and disk charts" />
+<img className="hero dark-only" src="/images/hero/overview-dark.webp" alt="Qubit's cluster overview with memory, CPU and disk charts" />
+
+Kubernetes mode reads your kubeconfig (`~/.kube/config`, or `KUBECONFIG`) and talks to the cluster
+directly. It needs no account, and nothing about your clusters goes to a Qubit server.
+
+## Contexts and namespaces
+
+The top bar shows the current context, with a status dot, and the namespace (**All Namespaces** by
+default). Click either to switch, or type a context or namespace name in ⌘K. Exec plugins in your
+kubeconfig (`aws`, `gcloud`, `kubelogin` and so on) work as they do in your shell.
+
+**qubit-demo (sandbox)** is always in the list: a built-in cluster with sample workloads.
+
+## Overview
+
+The first page shows live **Memory**, **Disk** and **CPU**, refreshed every 8 seconds, **Pods
+Running**, **Warnings**, **Node Utilization**, **Pods by Namespace**, **Workloads Needing
+Attention**, and a **Live Cluster Stream** of events. Usage comes from the metrics API
+(`metrics-server`) and the kubelet's stats.
+
+## Resources
+
+The sidebar groups 27 kinds of resource:
+
+| Group | Views |
+| --- | --- |
+| **Cluster** | Overview, Nodes, Namespaces, Events |
+| **Workloads** | Pods, Deployments, DaemonSets, StatefulSets, ReplicaSets, Jobs, CronJobs |
+| **Network** | Services, Ingresses, Endpoints, Network Policies |
+| **Config** | ConfigMaps, Secrets, Autoscalers (HPA) |
+| **Storage** | Volume Claims, Persistent Volumes, Storage Classes |
+| **Access Control** | Service Accounts, Roles, Cluster Roles, Role Bindings, Cluster Role Bindings |
+| **Helm & CRDs** | Helm Releases, Custom Resources |
+| **GitOps** | [Argo CD](/app/argo-cd) |
+
+<img className="shot window light-only" src="/images/app/k8s-pods-light.webp" alt="The Pods table" />
+<img className="shot window dark-only" src="/images/app/k8s-pods-dark.webp" alt="The Pods table" />
+
+In a table:
+
+- **Filter resources…** (⌘F) narrows the rows.
+- **Group by** groups rows by deployment, namespace, status or a column.
+- Select several rows to **Restart**, **Copy Names** or delete them together.
+- Right-click a row for **Inspect**, **View Logs**, **Exec Shell**, **Rollout Restart**, **Copy
+  Name**, **Copy YAML**, **Copy kubectl Command** and **Delete** (**Kill Pod** for pods).
+
+Helm releases are read from Helm's own release Secrets, so Qubit needs no Helm binary.
+
+## The inspector
+
+Click a row to open the inspector beside the table.
+
+<img className="shot window light-only" src="/images/app/k8s-logs-light.webp" alt="The inspector's Logs tab, streaming a pod's logs" />
+<img className="shot window dark-only" src="/images/app/k8s-logs-dark.webp" alt="The inspector's Logs tab, streaming a pod's logs" />
+
+| Tab | |
+| --- | --- |
+| **Overview** | Usage, metadata and conditions. |
+| **YAML** | The manifest, highlighted. **Clean** hides `managedFields`; **Full** shows everything. |
+| **Logs** | Pods only. Streams and follows the logs; filter, show timestamps, or read the previous container's. |
+| **Exec** | Pods only. A real shell in the container, with Tab completion, `vim` and `top`. It disconnects when you leave the tab. |
+| **Instances** | Custom resource definitions: the resources of that kind. |
+| **Events** | Events about this resource. |
+
+The **Actions** menu holds **View Logs**, **Exec Shell**, a **Replicas** stepper for Deployments
+and StatefulSets, **Rollout Restart**, the copy actions, and **Delete**. For Secrets, **Reveal
+Base64** shows the decoded values; **Mask Values** hides them again.
+
+<img className="shot window light-only" src="/images/app/k8s-exec-light.webp" alt="A shell in a pod in the inspector's Exec tab" />
+<img className="shot window dark-only" src="/images/app/k8s-exec-dark.webp" alt="A shell in a pod in the inspector's Exec tab" />
+
+## Refreshing
+
+Qubit refreshes the cluster every 8 seconds while **Live** is on. Turn it off with ⌘K **Toggle Live
+Auto-Refresh**, and refresh by hand with ⌘R.
