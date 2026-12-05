@@ -1,11 +1,13 @@
 // Copies site/ to dist/, renaming every file under assets/ to name.<hash>.ext and
 // rewriting references in HTML and CSS, so the Worker can cache assets/ forever.
-// Then builds the dashboard (app/, Vite) into dist/app.html + dist/app-assets/ (hashed by Vite).
+// Then builds the dashboard (app/, Vite) into dist/app.html + dist/app-assets/ (hashed by Vite), and
+// the blog (blog/, see blog/render.mjs).
 import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { buildBlog } from "./blog/render.mjs";
 
 const root = new URL(".", import.meta.url).pathname;
 const src = join(root, "site");
@@ -44,9 +46,12 @@ execSync("npm run build", { cwd: app, stdio: "inherit" });
 await cp(join(app, "dist", "app.html"), join(out, "app.html"));
 await cp(join(app, "dist", "app-assets"), join(out, "app-assets"), { recursive: true });
 
-for (const name of await readdir(out)) {
-  if (extname(name) !== ".html") continue;
-  const path = join(out, name);
+// The blog's pages, the home page's post cards and the sitemap (blog/render.mjs).
+const posts = await buildBlog({ root, out });
+
+for (const entry of await readdir(out, { recursive: true, withFileTypes: true })) {
+  if (!entry.isFile() || ![".html", ".xml"].includes(extname(entry.name))) continue;
+  const path = join(entry.parentPath, entry.name);
   await writeFile(path, rewrite(await readFile(path, "utf8")));
 }
 
@@ -54,4 +59,4 @@ function rewrite(text) {
   return text.replace(/\/assets\/[A-Za-z0-9._-]+/g, (ref) => map.get(ref) ?? ref);
 }
 
-console.log(`Built dist/ with ${map.size} hashed site assets and the dashboard (app.html, app-assets/).`);
+console.log(`Built dist/ with ${map.size} hashed site assets, ${posts} blog posts and the dashboard (app.html, app-assets/).`);

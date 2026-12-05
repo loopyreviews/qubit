@@ -100,6 +100,30 @@ try {
     check("/ serves the marketing page", r.status === 200 && html.includes('class="signin" href="/signin"'));
     check("/ keeps the marketing CSP (no wasm, no connect-src)", csp.includes("script-src 'self'") && !csp.includes("wasm") && !csp.includes("connect-src"));
     check("/ Get Business goes to /signin?next=billing", html.includes('href="/signin?next=billing"'));
+    check("/ links the docs and the blog's posts", html.includes('href="https://docs.usequbit.app"') && html.includes('class="post-card" href="/blog/qubit-vs-termius"'));
+  }
+
+  console.log("Blog");
+  for (const path of ["/blog", "/blog/", "/blog/qubit-vs-termius", "/blog/qubit-vs-k9s"]) {
+    const r = await get(path);
+    const html = await r.text();
+    const csp = r.headers.get("content-security-policy") ?? "";
+    check(
+      `${path} serves a page with the marketing CSP and no style attributes`,
+      r.status === 200 && html.includes('<main>') && !csp.includes("wasm") && !/\sstyle="/.test(html) && !html.includes('href="/#mark"'),
+      `${r.status}`,
+    );
+  }
+  for (const path of ["/blog/nope", "/blog/qubit-vs-termius/x"]) {
+    const r = await get(path);
+    await r.arrayBuffer();
+    check(`${path} -> 404`, r.status === 404, `${r.status}`);
+  }
+  {
+    const sitemap = await (await get("/sitemap.xml")).text();
+    check("the sitemap lists every post", sitemap.includes("https://usequbit.app/blog/qubit-vs-teleport") && sitemap.includes("<loc>https://usequbit.app/blog</loc>"));
+    const feed = await get("/blog/feed.xml");
+    check("the blog has an RSS feed", feed.status === 200 && (await feed.text()).includes("<rss"));
   }
 
   console.log("Dashboard routes");

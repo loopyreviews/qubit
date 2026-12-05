@@ -1,0 +1,74 @@
+<p>Termius and Qubit solve the same everyday problem: your SSH hosts, keys and snippets live in one encrypted vault that follows you between machines and can be shared with your team. Past that, they make different bets. Termius runs everywhere, from Windows to your phone. Qubit is a native Mac app that also does Kubernetes, and lets you run the sync server yourself.</p>
+
+<h2>At a glance</h2>
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Termius</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Platforms</th><td>macOS 13+, Apple Silicon</td><td>macOS, Windows, Linux, iOS, iPadOS, Android</td></tr>
+    <tr><th scope="row">SSH, SFTP, port forwarding</th><td>[y]</td><td>[y]</td></tr>
+    <tr><th scope="row">Snippets, jump hosts, known hosts</th><td>[y]</td><td>[y]</td></tr>
+    <tr><th scope="row">Kubernetes</th><td>[y] 27 resource views, logs, exec, Helm</td><td>[n]</td></tr>
+    <tr><th scope="row">End-to-end encrypted sync</th><td>[y] Hybrid post-quantum</td><td>[y]</td></tr>
+    <tr><th scope="row">Self-hosted sync server</th><td>[y] Docker, Compose or Helm</td><td>[n]</td></tr>
+    <tr><th scope="row">Shared team vaults</th><td>[y] Business</td><td>[y] Team and Business</td></tr>
+    <tr><th scope="row">SAML single sign-on</th><td>[n]</td><td>[y] Business add-on, Enterprise</td></tr>
+    <tr><th scope="row">Team of 10</th><td>$60/month on Qubit Cloud, $0 self-hosted</td><td>$200/month on Team</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note">Termius figures are from its pricing page in December 2026 and are billed annually. Qubit Business is billed monthly.</p>
+
+<h2>The vault</h2>
+<p>Both apps encrypt your vault on your device before it syncs, with a key derived from your password, so the sync service only stores ciphertext. Termius describes its sync as end-to-end encrypted with a client-side key derived from your password.</p>
+<p>Qubit goes one step further on the cryptography. Every vault key is wrapped with classical and post-quantum algorithms together: <code>X25519 + ML-KEM-768</code> for key exchange and <code>Ed25519 + ML-DSA-65</code> for signatures, with <code>XChaCha20-Poly1305</code> for the data and <code>Argon2id</code> for your master password. Someone recording your traffic today would have to break both to read it later. The <a href="https://docs.usequbit.app/security/cryptography">cryptography page</a> has the details.</p>
+
+<x-shot name="ssh-hosts" g="mint" alt="Qubit's Hosts view with production, database and staging groups">Hosts in groups, with tags, last connection and live sessions.</x-shot>
+
+<h2>Where Termius is ahead</h2>
+<ul>
+  <li><strong>Every platform.</strong> Termius has apps for Windows, Linux, iOS and Android as well as the Mac. If part of your team isn't on a Mac, or you fix servers from your phone, Termius covers that and Qubit doesn't.</li>
+  <li><strong>Single sign-on.</strong> SAML SSO is an add-on on Termius Business and included in Enterprise. Qubit signs people in with their master password, two-factor codes and, on the web dashboard, email links.</li>
+  <li><strong>A free tier with extras.</strong> Termius's free Starter plan includes SFTP, port forwarding and AI-powered autocomplete, on a local vault.</li>
+</ul>
+
+<h2>Where Qubit is ahead</h2>
+<h3>Kubernetes in the same window</h3>
+<p>Qubit reads your kubeconfig and gives every cluster the same treatment as your hosts: 27 resource views, Helm releases and custom resources, live logs and a real shell in any container. Press <code>⌘⇧M</code> to switch between Kubernetes and SSH, or <code>⌘K</code> to jump to any context, namespace, pod or host. Termius is an SSH client and has no Kubernetes view.</p>
+
+<x-shot name="ssh-terminal" g="mint" alt="An SSH session in Qubit's terminal">The terminal is built on Ghostty's VT engine, so vim, top and tmux behave like they do locally.</x-shot>
+
+<h3>A sync server you can run</h3>
+<p>Termius syncs through its own cloud. Qubit's sync server is one small container on SQLite or Postgres, and you can run it with <a href="https://docs.usequbit.app/self-hosting/docker">Docker</a>, <a href="https://docs.usequbit.app/self-hosting/docker-compose">Docker Compose</a> or <a href="https://docs.usequbit.app/self-hosting/kubernetes">a Helm chart</a>. The first time it starts it prints a setup link, and a short wizard creates the administrator account and connects email for invites. Or skip all that and use Qubit Cloud.</p>
+
+<h3>SSH certificates with policies</h3>
+<p>Every Qubit organization has its own SSH certificate authority. Servers trust the CA once, and members get short-lived certificates when they connect. <a href="https://docs.usequbit.app/teams/ssh-certificates">Access policies</a> say which roles get which logins on which hosts and for how long, and every certificate issued or denied lands in the audit log. Nobody's public key has to be copied into <code>authorized_keys</code> again.</p>
+
+<x-shot name="org-members" g="mint" alt="An organization's members with their roles">New members get the organization's vault keys only after an admin compares their key fingerprint.</x-shot>
+
+<h3>Native, and fast</h3>
+<p>Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind the Zed editor. Tables, logs and terminals scroll at your display's refresh rate, up to 120Hz.</p>
+
+<h2>Pricing for a team</h2>
+<p>Termius charges per person. Qubit charges per organization, and not at all if you host the server yourself.</p>
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col">Team size</th><th scope="col">Qubit Cloud Business</th><th scope="col">Termius Team</th><th scope="col">Termius Business</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">3 people</th><td>$60/month</td><td>$60/month</td><td>$90/month</td></tr>
+    <tr><th scope="row">10 people</th><td>$60/month</td><td>$200/month</td><td>$300/month</td></tr>
+    <tr><th scope="row">25 people</th><td>$60/month</td><td>$500/month</td><td>$750/month</td></tr>
+    <tr><th scope="row">Self-hosted</th><td>$0, any size</td><td>Not offered</td><td>Not offered</td></tr>
+  </tbody>
+</table>
+</div>
+<p>For one person, both are free to start. Termius Pro, at $10 a month billed annually, adds a personal cloud vault and sync. Qubit's free plan already syncs your vault across your Macs.</p>
+
+<h2>Moving over</h2>
+<p>Qubit imports hosts from <code>~/.ssh/config</code> and trusted keys from <code>~/.ssh/known_hosts</code>, and uses your existing private keys. The <a href="https://docs.usequbit.app/quickstart">quickstart</a> walks through it.</p>
+
+<h2>Which one to pick</h2>
+<ul>
+  <li><strong>Pick Termius</strong> if your team uses Windows or Linux, if you need SSH on your phone, or if you need SAML SSO today.</li>
+  <li><strong>Pick Qubit</strong> if your team is on Macs, if you also live in Kubernetes, if you want the sync server on your own infrastructure, or if per-seat pricing is adding up.</li>
+</ul>
