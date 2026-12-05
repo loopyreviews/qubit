@@ -7,6 +7,7 @@
 
 pub mod api;
 pub mod auth;
+pub mod billing;
 pub mod ca;
 pub mod config;
 pub mod db;
@@ -106,6 +107,7 @@ impl App {
             _ => None,
         };
         let dummy_auth_hash = qubit_vault::crypto::hash_auth_key(&qubit_vault::crypto::random_bytes::<32>())?;
+        let billing = cfg.billing.clone().map(billing::Stripe::new).transpose()?;
         let limiter = RateLimiter::new(cfg.login_attempts_per_window, Duration::from_secs(15 * 60));
         Ok(Self {
             state: AppState(Arc::new(Inner {
@@ -116,6 +118,7 @@ impl App {
                 limiter,
                 metrics: Metrics::default(),
                 mailer,
+                billing,
                 dummy_auth_hash,
             })),
         })
@@ -127,6 +130,7 @@ impl App {
             .route("/healthz", get(healthz))
             .route("/readyz", get(readyz))
             .route("/invite/{token}", get(api::invite_landing))
+            .route("/webhooks/stripe", axum::routing::post(api::billing::webhook))
             .nest(API_PREFIX, api::router())
             .layer(middleware::from_fn_with_state(self.state.clone(), count_responses))
             .with_state(self.state.clone())
@@ -274,6 +278,14 @@ pub async fn run(cfg: Config) -> Result<()> {
 
 /// `qubit-server migrate`: apply migrations and exit. Uses sqlx's migrator, which takes a
 /// PostgreSQL advisory lock, so replicas starting together do not race.
+/// `qubit-server billing-plan`: give an organization the paid plan by hand (`Some("business")`),
+/// or hand it back to Stripe (`None`).
+pub async fn set_billing_plan(cfg: &Config, org: uuid::Uuid, plan: Option<&str>) -> Result<()> {
+    let db = db::Db::connect(&cfg.database_url, 2).await?;
+    db.migrate().await?;
+    billing::set_override(&db, org, plan).await
+}
+
 pub async fn migrate(cfg: &Config) -> Result<()> {
     let db = Db::connect(&cfg.database_url, 2).await?;
     db.migrate().await?;

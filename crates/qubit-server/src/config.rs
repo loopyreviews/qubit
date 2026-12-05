@@ -19,6 +19,13 @@
 //! LAST `X-Forwarded-For` entry), `QUBIT_DB_MAX_CONNECTIONS` (10),
 //! `QUBIT_LOGIN_ATTEMPTS_PER_15MIN` (10), `QUBIT_SMTP_HELO` (EHLO name; defaults to the host of
 //! `QUBIT_PUBLIC_URL`).
+//!
+//! Billing is off unless `QUBIT_STRIPE_SECRET_KEY` is set, so a self-hosted server has no plans and
+//! no member limits. With it on: `QUBIT_STRIPE_WEBHOOK_SECRET` (required),
+//! `QUBIT_STRIPE_PRICE_LOOKUP_KEY` (`qubit_business_monthly`), `QUBIT_STRIPE_PORTAL_CONFIGURATION`
+//! (optional `bpc_…`), `QUBIT_STRIPE_API_URL` (`https://api.stripe.com`), `QUBIT_FREE_MEMBER_LIMIT`
+//! (1, members an organization may have without the paid plan) and `QUBIT_WEB_URL` (where Stripe
+//! sends people back; defaults to `QUBIT_PUBLIC_URL`).
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -50,6 +57,48 @@ pub struct Config {
     pub trust_proxy: bool,
     pub db_max_connections: u32,
     pub login_attempts_per_window: u32,
+    /// Stripe billing; `None` (the default, and every self-hosted server) means no plans or limits.
+    pub billing: Option<BillingConfig>,
+}
+
+/// Stripe settings, present only when `QUBIT_STRIPE_SECRET_KEY` is set.
+#[derive(Clone)]
+pub struct BillingConfig {
+    pub secret_key: String,
+    pub webhook_secret: String,
+    /// Lookup key of the paid plan's monthly price.
+    pub price_lookup_key: String,
+    pub portal_configuration: Option<String>,
+    pub api_url: String,
+    /// Members an organization may have on the free plan.
+    pub free_member_limit: u32,
+    /// Base URL of the web dashboard, for Checkout and portal return links.
+    pub web_url: String,
+}
+
+impl BillingConfig {
+    fn from_env(public_url: Option<&str>) -> Result<Option<Self>> {
+        let Some(secret_key) = env("QUBIT_STRIPE_SECRET_KEY") else {
+            return Ok(None);
+        };
+        let webhook_secret = env("QUBIT_STRIPE_WEBHOOK_SECRET")
+            .ok_or_else(|| anyhow!("QUBIT_STRIPE_WEBHOOK_SECRET is required when QUBIT_STRIPE_SECRET_KEY is set"))?;
+        let web_url = env("QUBIT_WEB_URL")
+            .or_else(|| public_url.map(str::to_string))
+            .ok_or_else(|| anyhow!("QUBIT_WEB_URL (or QUBIT_PUBLIC_URL) is required when billing is on"))?;
+        Ok(Some(Self {
+            secret_key,
+            webhook_secret,
+            price_lookup_key: env("QUBIT_STRIPE_PRICE_LOOKUP_KEY").unwrap_or_else(|| "qubit_business_monthly".into()),
+            portal_configuration: env("QUBIT_STRIPE_PORTAL_CONFIGURATION"),
+            api_url: env("QUBIT_STRIPE_API_URL")
+                .unwrap_or_else(|| "https://api.stripe.com".into())
+                .trim_end_matches('/')
+                .to_string(),
+            free_member_limit: env_u64("QUBIT_FREE_MEMBER_LIMIT", 1)?.max(1) as u32,
+            web_url: web_url.trim_end_matches('/').to_string(),
+        }))
+    }
 }
 
 impl std::fmt::Debug for Config {
@@ -64,6 +113,7 @@ impl std::fmt::Debug for Config {
             .field("smtp", &self.smtp_url.as_deref().map(redact_url))
             .field("session_ttl", &self.session_ttl)
             .field("trust_proxy", &self.trust_proxy)
+            .field("billing", &self.billing.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -153,12 +203,15 @@ impl Config {
             })
             .transpose()?
             .unwrap_or_default();
+        let public_url = env("QUBIT_PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string());
+        let billing = BillingConfig::from_env(public_url.as_deref())?;
         Ok(Self {
             listen,
             metrics_listen,
             previous_secret_keys,
+            billing,
             database_url: env("DATABASE_URL").unwrap_or_else(|| DEFAULT_DATABASE_URL.into()),
-            public_url: env("QUBIT_PUBLIC_URL").map(|u| u.trim_end_matches('/').to_string()),
+            public_url,
             secret_key: parse_secret_key(&secret)?,
             allow_signups: env_bool("QUBIT_ALLOW_SIGNUPS", true)?,
             smtp_url,
@@ -190,6 +243,7 @@ impl Config {
             trust_proxy: false,
             db_max_connections: 10,
             login_attempts_per_window: 10,
+            billing: None,
         }
     }
 }

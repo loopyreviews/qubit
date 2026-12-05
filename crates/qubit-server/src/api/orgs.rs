@@ -422,6 +422,7 @@ pub async fn invite(
     if existing.is_some() {
         return Err(ApiError::conflict("that person is already a member"));
     }
+    crate::billing::require_room(st.billing.as_ref(), &st.db, org, true).await?;
     let name = org_name(&st, org).await?;
     let (token, token_hash) = new_token("qbi_");
     let id = Uuid::new_v4();
@@ -564,6 +565,8 @@ pub async fn accept_invite(
     if membership(&mut *tx, org, user.id).await?.is_some() {
         return Err(ApiError::conflict("you are already a member of this organization"));
     }
+    // An invite sent while the org was on Business can't add a member after it lapsed.
+    crate::billing::require_room(st.billing.as_ref(), &st.db, org, false).await?;
     let role = parse_role(&row.try_get::<String, _>("role")?)?;
     let now = now_ms();
     sqlx::query(

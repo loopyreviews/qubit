@@ -31,9 +31,15 @@ sqlx = { version = "0.9", default-features = false, features = ["any", "macros",
 ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["std", "ed25519"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots"] }
 tracing = "0.1"
+# Stripe's REST API. Built without a bundled crypto provider: the ring one (also used by sqlx) is
+# installed at startup, so the image needs no aws-lc toolchain.
+reqwest = { version = "0.13", default-features = false, features = ["json", "form", "query", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
 [dev-dependencies]
+# The billing test's stub Stripe reads form bodies.
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "tokio"] }
 data-encoding = "2"
 qubit-vault = { path = "../qubit-vault", features = ["test-util"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }

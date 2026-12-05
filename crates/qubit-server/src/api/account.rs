@@ -25,6 +25,7 @@ pub async fn server_info(State(st): State<AppState>) -> Json<ServerInfo> {
         signups_allowed: st.cfg.allow_signups,
         public_url: st.cfg.public_url.clone(),
         smtp_enabled: st.mailer.is_some(),
+        billing: st.billing.is_some(),
     })
 }
 

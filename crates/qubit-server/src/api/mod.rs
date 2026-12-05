@@ -1,6 +1,7 @@
 //! JSON API (`/api/v1`) and shared handler helpers.
 
 mod account;
+pub mod billing;
 mod orgs;
 mod ssh;
 mod sync;
@@ -51,6 +52,9 @@ pub fn router() -> Router<AppState> {
         .route("/invites/accept", post(orgs::accept_invite))
         .route("/invites/{id}", delete(orgs::revoke_invite))
         .route("/orgs/{org}/audit", get(orgs::audit_log))
+        .route("/orgs/{org}/billing", get(billing::view))
+        .route("/orgs/{org}/billing/checkout", post(billing::checkout))
+        .route("/orgs/{org}/billing/portal", post(billing::portal))
         .route("/orgs/{org}/policies", get(orgs::list_policies).post(orgs::create_policy))
         .route("/policies/{id}", put(orgs::update_policy).delete(orgs::delete_policy))
         .route("/orgs/{org}/ca", get(ssh::ca_public_key))

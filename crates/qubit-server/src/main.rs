@@ -5,6 +5,8 @@
 //! qubit-server serve               serve
 //! qubit-server migrate             apply database migrations and exit
 //! qubit-server rotate-secret-key   re-encrypt server-sealed data under QUBIT_SECRET_KEY
+//! qubit-server billing-plan ORG business|none
+//!                                  give an organization the paid plan by hand, or take it back
 //! qubit-server gen-secret          print a fresh base64 QUBIT_SECRET_KEY
 //! qubit-server healthcheck [URL]   exit 0 if URL (default http://127.0.0.1:8787/healthz) answers 200
 //! ```
@@ -14,11 +16,13 @@ use base64::Engine as _;
 use qubit_server::Config;
 use tracing_subscriber::EnvFilter;
 
-const USAGE: &str = "qubit-server [serve|migrate|rotate-secret-key|gen-secret|healthcheck [URL]|--version]
+const USAGE: &str = "qubit-server [serve|migrate|rotate-secret-key|billing-plan ORG business|none|gen-secret|healthcheck [URL]|--version]
 
 Environment: QUBIT_LISTEN, QUBIT_METRICS_LISTEN, DATABASE_URL, QUBIT_PUBLIC_URL, QUBIT_SECRET_KEY,
 QUBIT_SECRET_KEY_PREVIOUS, QUBIT_ALLOW_SIGNUPS, QUBIT_SMTP_URL, QUBIT_SMTP_FROM, QUBIT_SMTP_HELO, QUBIT_TRUST_PROXY,
-QUBIT_DB_MAX_CONNECTIONS, RUST_LOG. See docs/self-hosting.md.";
+QUBIT_DB_MAX_CONNECTIONS, RUST_LOG. Billing (Qubit Cloud only): QUBIT_STRIPE_SECRET_KEY,
+QUBIT_STRIPE_WEBHOOK_SECRET, QUBIT_STRIPE_PRICE_LOOKUP_KEY, QUBIT_STRIPE_PORTAL_CONFIGURATION,
+QUBIT_FREE_MEMBER_LIMIT, QUBIT_WEB_URL. See docs/self-hosting.md.";
 
 fn init_logging() {
     let filter = EnvFilter::try_from_default_env()
@@ -68,7 +72,7 @@ fn main() -> Result<()> {
             let url = args.get(1).map(String::as_str).unwrap_or("http://127.0.0.1:8787/healthz");
             return healthcheck(url);
         }
-        "serve" | "migrate" | "rotate-secret-key" => {}
+        "serve" | "migrate" | "rotate-secret-key" | "billing-plan" => {}
         other => bail!("unknown command {other:?}\n\n{USAGE}"),
     }
 
@@ -85,6 +89,16 @@ fn main() -> Result<()> {
                      QUBIT_SECRET_KEY; you can now remove QUBIT_SECRET_KEY_PREVIOUS",
                     r.ca_keys, r.invites, r.totp_secrets
                 );
+                Ok(())
+            }
+            "billing-plan" => {
+                let (Some(org), Some(plan)) = (args.get(1), args.get(2)) else {
+                    bail!("usage: qubit-server billing-plan ORG business|none");
+                };
+                let org: uuid::Uuid = org.parse().context("ORG must be an organization id")?;
+                let plan = (plan != "none").then_some(plan.as_str());
+                qubit_server::set_billing_plan(&cfg, org, plan).await?;
+                println!("{org}: plan {}", plan.unwrap_or("from Stripe"));
                 Ok(())
             }
             _ => qubit_server::run(cfg).await,

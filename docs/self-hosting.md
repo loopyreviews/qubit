@@ -156,6 +156,27 @@ Invite emails contain `QUBIT_PUBLIC_URL/invite/<token>`. That page opens the app
 `qubit://invite/<token>?server=<url>` deep link and also shows the token, so the invitee can paste
 it into the app.
 
+### Billing
+
+A self-hosted server has no billing: every organization can have as many members as it likes,
+and the web dashboard hides the Billing page. Leave the variables below unset.
+
+Qubit Cloud turns billing on with them. Organizations on the free plan are limited to
+`QUBIT_FREE_MEMBER_LIMIT` members; the paid plan is a Stripe subscription opened through Checkout
+and managed in Stripe's customer portal.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `QUBIT_STRIPE_SECRET_KEY` | unset | Turns billing on. A restricted key needs write access to Customers, Checkout Sessions and Customer portal, and read access to Prices and Subscriptions. |
+| `QUBIT_STRIPE_WEBHOOK_SECRET` | unset | Signing secret of the webhook endpoint `QUBIT_PUBLIC_URL/webhooks/stripe`. Required with the key. Subscribe it to `checkout.session.completed`, `customer.subscription.created`, `.updated`, `.deleted`, `.paused`, `.resumed`, `invoice.payment_failed` and `invoice.payment_succeeded`. |
+| `QUBIT_STRIPE_PRICE_LOOKUP_KEY` | `qubit_business_monthly` | Lookup key of the paid plan's monthly price. |
+| `QUBIT_STRIPE_PORTAL_CONFIGURATION` | unset | A `bpc_…` customer-portal configuration; Stripe's default when unset. |
+| `QUBIT_FREE_MEMBER_LIMIT` | `1` | Members an organization may have without the paid plan. |
+| `QUBIT_WEB_URL` | `QUBIT_PUBLIC_URL` | The web dashboard, where Checkout and the portal send people back. |
+
+`qubit-server billing-plan <org-id> business` gives an organization the paid plan by hand, ahead
+of anything in Stripe; `none` hands it back to Stripe.
+
 ## Endpoints and ports
 
 | Port | Path | Purpose |
@@ -163,6 +184,7 @@ it into the app.
 | 8787 | `GET /healthz` | Liveness: the process is up. |
 | 8787 | `GET /readyz` | Readiness. Returns 200 when the database answers **and** `QUBIT_SECRET_KEY` matches the database. Otherwise 503. |
 | 8787 | `GET /invite/<token>` | Landing page for emailed invite links. |
+| 8787 | `POST /webhooks/stripe` | Stripe's webhook, when billing is on. 404 otherwise. |
 | 8787 | `/api/v1/...` | The sync API used by the app. |
 | 8787 | `GET /api/v1/orgs/<org>/ca.pub` | An org's SSH CA public key. No authentication needed. |
 | 9787 | `GET /metrics` | Prometheus metrics: requests by status class, logins, pushes, certificates issued, and so on. |
@@ -180,6 +202,8 @@ when to close them, so pooled connections don't get reset under it.
 qubit-server                     serve (default)
 qubit-server migrate             apply database migrations and exit
 qubit-server rotate-secret-key   re-encrypt server-held secrets under QUBIT_SECRET_KEY
+qubit-server billing-plan ORG business|none
+                                 give an organization the paid plan by hand, or take it back
 qubit-server gen-secret          print a fresh QUBIT_SECRET_KEY
 qubit-server healthcheck [URL]   exit 0 if URL (default http://127.0.0.1:8787/healthz) answers 200
 ```

@@ -63,6 +63,8 @@ pub mod codes {
     pub const RATE_LIMITED: &str = "rate_limited";
     pub const LAST_OWNER: &str = "last_owner";
     pub const POLICY_DENIED: &str = "policy_denied";
+    /// The organization's plan doesn't cover this (HTTP 402); upgrade to add more members.
+    pub const PLAN_REQUIRED: &str = "plan_required";
     pub const INTERNAL: &str = "internal";
 }
 
@@ -268,6 +270,9 @@ pub struct ServerInfo {
     pub signups_allowed: bool,
     pub public_url: Option<String>,
     pub smtp_enabled: bool,
+    /// Whether this server bills organizations (Qubit Cloud); self-hosted servers don't.
+    #[serde(default)]
+    pub billing: bool,
 }
 
 // ---------------------------------------------------------------------------------------------

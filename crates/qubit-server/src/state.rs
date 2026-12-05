@@ -27,6 +27,8 @@ pub struct Inner {
     pub limiter: RateLimiter,
     pub metrics: Metrics,
     pub mailer: Option<Mailer>,
+    /// Stripe billing; `None` unless `QUBIT_STRIPE_SECRET_KEY` is set.
+    pub billing: Option<crate::billing::Stripe>,
     /// A valid stored hash of a random auth key, verified on logins for unknown emails so both
     /// paths cost one Argon2id evaluation.
     pub dummy_auth_hash: String,
