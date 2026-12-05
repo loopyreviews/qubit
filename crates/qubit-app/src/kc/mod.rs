@@ -587,6 +587,9 @@ impl Workspace {
                 }
             }
         }
+        if var("QUBIT_KC_SHELL").is_some() {
+            self.kc_open_shell(window, cx);
+        }
         if let (Some(name), Some(row)) = (var("QUBIT_KC_RUN"), self.selected_resource().cloned()) {
             {
                 for n in name.split(',') {

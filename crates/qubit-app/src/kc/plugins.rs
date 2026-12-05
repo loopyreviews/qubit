@@ -77,6 +77,21 @@ struct TabDrag {
 /// GPUI drag payload for a dock tab; the strip draws the tab itself, so the drag view is empty.
 struct DraggedDockTab;
 
+/// `Run::plugin` for the dock's own shells.
+const SHELL_RUN: &str = "qubit:shell";
+
+/// What to start in a dock tab.
+struct Launch {
+    name: String,
+    title: String,
+    command_line: String,
+    program: String,
+    args: Vec<String>,
+    env: Vec<(String, OsString)>,
+    background: bool,
+    overwrite: bool,
+}
+
 /// Space between tabs in the strip.
 const TAB_GAP: f32 = 2.0;
 /// Strip height.
@@ -174,17 +189,73 @@ impl Workspace {
         let mut env: Vec<(String, OsString)> = vars.env().into_iter().map(|(k, v)| (k, OsString::from(v))).collect();
         env.push(("PATH".into(), plugin_path()));
         let title = if vars.name.is_empty() { plugin.title().to_string() } else { format!("{} · {}", plugin.title(), vars.name) };
+        let launch = Launch {
+            name: plugin.name.clone(),
+            title,
+            command_line,
+            program,
+            args,
+            env,
+            background: plugin.background,
+            overwrite: plugin.overwrite_output,
+        };
+        self.kc_launch(launch, window, cx);
+    }
+
+    /// A login shell in the dock for the active context: `kubectl`, `helm` and friends talk to
+    /// the cluster Qubit is showing, without touching the kubeconfig's own current context.
+    pub fn kc_open_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let context = self.active_context_name();
+        let kubeconfig = context_kubeconfig(&context, &std::env::temp_dir().join("qubit-plugins"))
+            .unwrap_or_else(|_| std::env::var("KUBECONFIG").unwrap_or_default());
+        let shell = std::env::var("SHELL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "/bin/zsh".into());
+        let mut env = vec![("PATH".to_string(), plugin_path())];
+        if !kubeconfig.is_empty() {
+            env.push(("KUBECONFIG".to_string(), OsString::from(kubeconfig)));
+        }
+        let launch = Launch {
+            name: SHELL_RUN.into(),
+            title: if context.is_empty() { "Terminal".into() } else { context.clone() },
+            command_line: if context.is_empty() { shell.clone() } else { format!("{shell}  ·  kubectl context {context}") },
+            program: shell,
+            args: vec!["-l".into()],
+            env,
+            background: false,
+            overwrite: false,
+        };
+        self.kc_launch(launch, window, cx);
+    }
+
+    /// The dock's toggle (top bar button, ⌃`): opens a shell when the dock is empty, otherwise
+    /// shows or hides it.
+    pub fn kc_toggle_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dock = &mut self.kc.dock;
+        if dock.runs.is_empty() {
+            self.kc_open_shell(window, cx);
+            return;
+        }
+        dock.collapsed = !dock.collapsed;
+        if !dock.collapsed {
+            if let Some(RunBody::Terminal { term, .. }) = dock.runs.get(dock.active).map(|r| &r.body) {
+                window.focus(&term.read(cx).focus_handle(cx));
+            }
+        }
+        cx.notify();
+    }
+
+    fn kc_launch(&mut self, launch: Launch, window: &mut Window, cx: &mut Context<Self>) {
+        let Launch { name, title, command_line, program, args, env, background, overwrite } = launch;
         let cwd = std::env::var_os("HOME").map(std::path::PathBuf::from);
 
         // overwriteOutput: reuse this plugin's previous tab instead of opening another.
-        if let Some(i) = self.kc.dock.runs.iter().position(|r| plugin.overwrite_output && r.plugin == plugin.name) {
+        if let Some(i) = self.kc.dock.runs.iter().position(|r| overwrite && r.plugin == name) {
             self.kc.dock.runs.remove(i);
         }
         self.kc.dock.next_id += 1;
         let id = self.kc.dock.next_id;
         self.kc.dock.collapsed = false;
 
-        if plugin.background {
+        if background {
             let spawned = Command::new(&program)
                 .args(&args)
                 .envs(env.iter().map(|(k, v)| (k, v)))
@@ -199,7 +270,7 @@ impl Workspace {
             };
             self.kc.dock.runs.push(Run {
                 id,
-                plugin: plugin.name.clone(),
+                plugin: name.clone(),
                 title,
                 command_line,
                 body: RunBody::Output { text },
@@ -300,7 +371,7 @@ impl Workspace {
         window.focus(&term.read(cx).focus_handle(cx));
         self.kc.dock.runs.push(Run {
             id,
-            plugin: plugin.name.clone(),
+            plugin: name,
             title,
             command_line,
             body: RunBody::Terminal { term: term.clone(), pty: spawned.ok(), _sub: sub },
@@ -649,7 +720,7 @@ impl Workspace {
                         div()
                             .relative()
                             .h(px(TAB_H))
-                            .w(px(strip_w + TAB_GAP))
+                            .w(px(strip_w + TAB_GAP + 30.0))
                             // Positions come from the strip's own bounds, which move with its
                             // scroll, so a scrolled strip needs no correction.
                             .on_drag_move(cx.listener(move |this, e: &gpui::DragMoveEvent<DraggedDockTab>, _, cx| {
@@ -661,7 +732,22 @@ impl Workspace {
                             .children(indicator)
                             .children(closing)
                             .children(tabs)
-                            .children(dragged),
+                            .children(dragged)
+                            .child(
+                                div().absolute().top_0().left(px(strip_w + TAB_GAP)).h(px(TAB_H)).flex().items_center().child(
+                                    div()
+                                        .id("kc-dock-new")
+                                        .size(px(26.0))
+                                        .rounded(px(999.0))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(alpha(t.obsidian_ink, 0.12)))
+                                        .on_click(cx.listener(|this, _, window, cx| this.kc_open_shell(window, cx)))
+                                        .child(qubit_icon("plus", 13.0, alpha(t.obsidian_ink, 0.7))),
+                                ),
+                            ),
                     ),
             )
             .child(
@@ -700,8 +786,9 @@ impl Workspace {
                         .truncate()
                         .font_family(FONT_MONO)
                         .text_size(px(11.0))
+                        .whitespace_nowrap()
                         .text_color(alpha(t.obsidian_ink, 0.75))
-                        .child(run.command_line.clone()),
+                        .child(run.command_line.replace(['\n', '\r'], " ")),
                 )
                 .child(match &run.status {
                     RunStatus::Running if matches!(run.body, RunBody::Output { .. }) => {

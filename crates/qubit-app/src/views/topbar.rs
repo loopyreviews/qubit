@@ -289,6 +289,12 @@ impl Workspace {
                                 .child("Restart to update"),
                         )
                     })
+                    .when(!ssh_mode, |d| {
+                        d.child(
+                            qubit_icon_button("dock-btn", "terminal", &t)
+                                .on_click(cx.listener(|this, _, window, cx| this.kc_toggle_dock(window, cx))),
+                        )
+                    })
                     .child(
                         qubit_icon_button("agents-btn", "robot", &t)
                             .on_click(cx.listener(|this, _, _, cx| this.agents_open(crate::agents::Tab::Access, cx))),

@@ -49,6 +49,7 @@ actions!(
         ZoomOut,
         ZoomReset,
         ToggleMode,
+        ToggleDock,
         SshNewConnection,
         SshCloseTab,
         SshNextTab,
@@ -94,6 +95,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-5", JumpServices, ctx),
         KeyBinding::new("cmd-6", JumpEvents, ctx),
         KeyBinding::new("cmd-shift-m", ToggleMode, ctx),
+        KeyBinding::new("ctrl-`", ToggleDock, Some("QubitWorkspace && !ssh_mode")),
     ]);
     // SSH mode: registered after the Kubernetes keys so they win at the same context depth.
     let ssh = Some("QubitWorkspace && ssh_mode");
@@ -412,6 +414,7 @@ pub enum PaletteItem {
     CheckForUpdates,
     ShowTour,
     OpenAgents,
+    OpenTerminal,
     Ssh(SshPaletteItem),
     Kb(crate::views::kb::KbPaletteItem),
 }
@@ -1955,6 +1958,7 @@ impl Workspace {
         all.push(PaletteItem::CheckForUpdates);
         all.push(PaletteItem::ShowTour);
         all.push(PaletteItem::OpenAgents);
+        all.push(PaletteItem::OpenTerminal);
 
         // Contexts
         for (i, c) in self.contexts.iter().enumerate() {
@@ -2107,6 +2111,7 @@ impl Workspace {
             PaletteItem::CheckForUpdates => self.check_for_updates(true, cx),
             PaletteItem::ShowTour => self.open_tour(window, cx),
             PaletteItem::OpenAgents => self.agents_open(crate::agents::Tab::Access, cx),
+            PaletteItem::OpenTerminal => self.kc_open_shell(window, cx),
             PaletteItem::Ssh(item) => {
                 window.focus(&self.focus_handle);
                 self.set_ssh_mode(true, window, cx);
@@ -2124,6 +2129,12 @@ impl Workspace {
 
     fn on_open_palette(&mut self, _: &OpenPalette, window: &mut Window, cx: &mut Context<Self>) {
         self.open_palette(window, cx);
+    }
+
+    fn on_toggle_dock(&mut self, _: &ToggleDock, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ssh_mode {
+            self.kc_toggle_dock(window, cx);
+        }
     }
 
     fn on_toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
@@ -2446,6 +2457,7 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(Self::on_open_palette))
             .on_action(cx.listener(Self::on_toggle_sidebar))
+            .on_action(cx.listener(Self::on_toggle_dock))
             .on_action(cx.listener(Self::on_refresh))
             .on_action(cx.listener(Self::on_toggle_theme))
             .on_action(cx.listener(Self::on_focus_filter))

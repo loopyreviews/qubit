@@ -257,6 +257,7 @@ impl PaletteItem {
             PaletteItem::CheckForUpdates => 9u8.hash(&mut h),
             PaletteItem::ShowTour => 10u8.hash(&mut h),
             PaletteItem::OpenAgents => 11u8.hash(&mut h),
+            PaletteItem::OpenTerminal => 12u8.hash(&mut h),
             PaletteItem::Ssh(item) => item.stable_key(&mut h),
             PaletteItem::Kb(item) => item.stable_key(&mut h),
         }
@@ -337,6 +338,12 @@ impl PaletteItem {
                 "info-circle",
                 "Show Welcome Tour".into(),
                 "Qubit's features, then sign in".into(),
+                "ACTION",
+            ),
+            PaletteItem::OpenTerminal => (
+                "terminal",
+                "Open Terminal".into(),
+                "⌃`".into(),
                 "ACTION",
             ),
             PaletteItem::OpenAgents => (
