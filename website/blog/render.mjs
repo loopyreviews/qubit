@@ -212,7 +212,7 @@ ${header}
 <main>
   <section class="tile blog-head" aria-labelledby="blog-title">
     <h1 id="blog-title">Blog</h1>
-    <p class="lede">How Qubit compares, and what's new.</p>
+    <p class="lede">How Qubit compares with Termius, Lens, Infisical, Teleport and k9s, and what's new in Qubit. Qubit is a native Mac app for SSH hosts, terminals and Kubernetes, with an end-to-end encrypted vault you can share with your team.</p>
   </section>
   <section class="post-grid post-grid-index" aria-label="Posts">
 ${posts.map((p, i) => card(p, { level: "h2", lazy: i > 2 })).join("\n")}
