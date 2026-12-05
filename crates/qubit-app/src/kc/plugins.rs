@@ -12,8 +12,8 @@ use gpui::{
 use qubit_kube::plugins::{Plugin, PluginVars, column_var_name, context_kubeconfig, display_command, kind_gvr};
 use qubit_kube::ResourceRow;
 use qubit_ui::{
-    FONT_MONO, FONT_SANS, GhosttyTerminal, QubitTheme, TerminalEvent, alpha, qubit_icon,
-    qubit_obsidian_pane, qubit_spinner, selectable_text, spx as px,
+    FONT_MONO, FONT_SANS, GhosttyTerminal, QubitTheme, Spring, TerminalEvent, alpha, hex, qubit_icon,
+    qubit_obsidian_pane, qubit_spinner, selectable_text, spring, spring_from, spring_track, spx as px,
 };
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
@@ -50,12 +50,50 @@ pub struct Dock {
     pub runs: Vec<Run>,
     pub active: usize,
     pub collapsed: bool,
+    /// Tabs shrinking away after Close, drawn where they were.
+    closing: Vec<ClosingRun>,
+    /// The tab being dragged to a new place in the strip.
+    drag: Option<TabDrag>,
     next_id: u64,
+}
+
+struct ClosingRun {
+    id: u64,
+    title: String,
+    terminal: bool,
+    width: f32,
+    x: f32,
+}
+
+#[derive(Clone, Copy)]
+struct TabDrag {
+    id: u64,
+    /// Where in the tab the pointer took hold.
+    grab: f32,
+    /// The tab's left edge, following the pointer.
+    x: f32,
+}
+
+/// GPUI drag payload for a dock tab; the strip draws the tab itself, so the drag view is empty.
+struct DraggedDockTab;
+
+/// Space between tabs in the strip.
+const TAB_GAP: f32 = 2.0;
+/// Strip height.
+const TAB_H: f32 = 30.0;
+
+fn tab_width(title: &str) -> f32 {
+    (title.chars().count() as f32 * 6.6 + 74.0).clamp(112.0, 240.0)
 }
 
 impl Dock {
     fn index_of(&self, id: u64) -> Option<usize> {
         self.runs.iter().position(|r| r.id == id)
+    }
+
+    /// Left edge of the tab at `ix` when every tab sits in its slot.
+    fn slot_x(&self, ix: usize) -> f32 {
+        self.runs[..ix].iter().map(|r| tab_width(&r.title) + TAB_GAP).sum()
     }
 }
 
@@ -327,7 +365,18 @@ impl Workspace {
     fn kc_close_run(&mut self, id: u64, cx: &mut Context<Self>) {
         let dock = &mut self.kc.dock;
         if let Some(i) = dock.index_of(id) {
-            dock.runs.remove(i);
+            let x = dock.slot_x(i);
+            let run = dock.runs.remove(i);
+            dock.closing.push(ClosingRun {
+                id,
+                width: tab_width(&run.title),
+                terminal: matches!(run.body, RunBody::Terminal { .. }),
+                title: run.title,
+                x,
+            });
+            if dock.drag.is_some_and(|d| d.id == id) {
+                dock.drag = None;
+            }
             if dock.active >= dock.runs.len() {
                 dock.active = dock.runs.len().saturating_sub(1);
             } else if dock.active > i {
@@ -337,92 +386,284 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The plugin dock under the panes (nothing when no plugin has run).
-    pub fn kc_render_dock(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let dock = &self.kc.dock;
-        if dock.runs.is_empty() {
+    fn kc_begin_tab_drag(&mut self, id: u64, grab: f32, cx: &mut Context<Self>) {
+        let dock = &mut self.kc.dock;
+        let Some(ix) = dock.index_of(id) else { return };
+        dock.drag = Some(TabDrag { id, grab, x: dock.slot_x(ix) });
+        cx.notify();
+    }
+
+    /// Moves the dragged tab's left edge to `x` and reorders once its centre passes a neighbour's.
+    fn kc_drag_tab_to(&mut self, x: f32, cx: &mut Context<Self>) {
+        let dock = &mut self.kc.dock;
+        let Some(mut drag) = dock.drag else { return };
+        let Some(ix) = dock.index_of(drag.id) else {
+            dock.drag = None;
+            return;
+        };
+        let active_id = dock.runs.get(dock.active).map(|r| r.id);
+        let w = tab_width(&dock.runs[ix].title);
+        let total = dock.slot_x(dock.runs.len()) - TAB_GAP;
+        drag.x = x.clamp(0.0, (total - w).max(0.0));
+        let centre = drag.x + w / 2.0;
+        let run = dock.runs.remove(ix);
+        let (mut slot, mut edge) = (0, 0.0);
+        for r in &dock.runs {
+            let tw = tab_width(&r.title);
+            if centre > edge + tw / 2.0 {
+                slot += 1;
+            }
+            edge += tw + TAB_GAP;
+        }
+        dock.runs.insert(slot, run);
+        if let Some(i) = active_id.and_then(|a| dock.index_of(a)) {
+            dock.active = i;
+        }
+        dock.drag = Some(drag);
+        cx.notify();
+    }
+
+    fn kc_end_tab_drag(&mut self, cx: &mut Context<Self>) {
+        if self.kc.dock.drag.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The plugin dock under the panes (nothing when no plugin has run). Its tabs match the SSH
+    /// terminal's: raised pills in an inset strip, sliding on springs, with one highlight that
+    /// springs to the active tab, and drag to reorder.
+    pub fn kc_render_dock(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.kc.dock.runs.is_empty() {
+            self.kc.dock.closing.clear();
+            self.kc.dock.drag = None;
             return div().into_any_element();
         }
         let t = QubitTheme::of(cx);
+        let zoom = window.rem_size() / gpui::px(16.0);
+
+        // Closing tabs shrink away in place, then drop.
+        let mut finished = Vec::new();
+        let closing: Vec<AnyElement> = self
+            .kc
+            .dock
+            .closing
+            .iter()
+            .map(|c| {
+                let p = spring_from(("kc-dock-tab-close", c.id as usize), 1.0, 0.0, Spring::SNAPPY, window).max(0.0);
+                if p <= 0.02 {
+                    finished.push(c.id);
+                }
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(c.x))
+                    .w(px(c.width * p))
+                    .h(px(TAB_H))
+                    .overflow_hidden()
+                    .opacity(p.min(1.0))
+                    .child(
+                        div()
+                            .w(px(c.width))
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.0))
+                            .pl(px(5.0))
+                            .child(run_icon(c.terminal, None, &t))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_family(FONT_SANS)
+                                    .text_size(px(12.0))
+                                    .text_color(t.obsidian_muted)
+                                    .child(c.title.clone()),
+                            ),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        self.kc.dock.closing.retain(|c| !finished.contains(&c.id));
+
+        let dock = &self.kc.dock;
         let collapsed = dock.collapsed;
         let active = dock.active.min(dock.runs.len() - 1);
+        let drag = dock.drag;
+        let weak = cx.entity().downgrade();
 
-        let tabs = div()
-            .id("kc-dock-tabs")
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(2.0))
-            .overflow_x_scroll()
-            .children(dock.runs.iter().enumerate().map(|(i, run)| {
-                let on = i == active && !collapsed;
-                let dot = match &run.status {
-                    RunStatus::Running => t.ok,
-                    RunStatus::Exited(Some(0)) => alpha(t.obsidian_ink, 0.35),
-                    RunStatus::Exited(_) | RunStatus::Failed(_) => t.err,
-                };
-                let id = run.id;
-                div()
-                    .id(("kc-dock-tab", run.id as usize))
-                    .h(px(26.0))
-                    .pl(px(10.0))
-                    .pr(px(4.0))
-                    .rounded(px(999.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(7.0))
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .bg(if on { alpha(t.obsidian_ink, 0.14) } else { gpui::transparent_black() })
-                    .hover(|s| s.bg(alpha(t.obsidian_ink, 0.1)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
+        let mut slot_x = 0.0;
+        let mut active_slot: Option<(f32, f32)> = None;
+        let mut tabs: Vec<AnyElement> = Vec::with_capacity(dock.runs.len());
+        let mut dragged: Option<AnyElement> = None;
+        for (i, run) in dock.runs.iter().enumerate() {
+            let id = run.id;
+            let on = i == active && !collapsed;
+            let w = tab_width(&run.title);
+            let my_slot = slot_x;
+            slot_x += w + TAB_GAP;
+            let held = drag.filter(|d| d.id == id);
+            let x_key = ("kc-dock-tab-x", id as usize);
+            let x = match held {
+                Some(d) => {
+                    spring_track(x_key, d.x, window);
+                    d.x
+                }
+                None => spring_from(x_key, my_slot, my_slot, Spring::BOUNCY, window),
+            };
+            if on {
+                active_slot = Some((x, w));
+            }
+            // Grows in from nothing with a small overshoot.
+            let open = spring_from(("kc-dock-tab-open", id as usize), 0.0, 1.0, Spring::BOUNCY, window).max(0.0);
+            let dot = match &run.status {
+                RunStatus::Running => t.ok,
+                RunStatus::Exited(Some(0)) => alpha(t.obsidian_ink, 0.35),
+                RunStatus::Exited(_) | RunStatus::Failed(_) => t.err,
+            };
+            let weak = weak.clone();
+            let el = div()
+                .id(("kc-dock-tab", id as usize))
+                .absolute()
+                .top_0()
+                .left(px(x))
+                .w(px(w * open))
+                .h(px(TAB_H))
+                .overflow_hidden()
+                .opacity(open.min(1.0))
+                .rounded(px(999.0))
+                .when(held.is_some(), |d| raised(d, 1.6, zoom, &t))
+                .when(held.is_none() && !on, |d| d.hover(|s| s.bg(alpha(t.obsidian_ink, 0.06))))
+                .cursor_pointer()
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
                         if let Some(i) = this.kc.dock.index_of(id) {
                             this.kc.dock.active = i;
                             this.kc.dock.collapsed = false;
                         }
                         cx.notify();
-                    }))
-                    .child(div().size(px(7.0)).rounded(px(999.0)).bg(dot))
-                    .child(qubit_icon(
-                        if matches!(run.body, RunBody::Terminal { .. }) { "terminal" } else { "bolt" },
-                        12.0,
-                        alpha(t.obsidian_ink, 0.6),
-                    ))
-                    .child(
-                        div()
-                            .max_w(px(220.0))
-                            .truncate()
-                            .font_family(FONT_SANS)
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_size(px(12.0))
-                            .text_color(if on { t.obsidian_ink } else { alpha(t.obsidian_ink, 0.7) })
-                            .child(run.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .id(("kc-dock-close", run.id as usize))
-                            .size(px(18.0))
-                            .rounded(px(999.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .hover(|s| s.bg(alpha(t.obsidian_ink, 0.16)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.kc_close_run(id, cx);
-                            }))
-                            .child(qubit_icon("x", 10.5, t.obsidian_muted)),
-                    )
-            }));
+                    }),
+                )
+                .on_mouse_up(gpui::MouseButton::Middle, cx.listener(move |this, _, _, cx| this.kc_close_run(id, cx)))
+                .on_drag(DraggedDockTab, move |_, offset, _window, cx| {
+                    let grab = offset.x / gpui::px(1.0) / zoom;
+                    let _ = weak.update(cx, |s, cx| s.kc_begin_tab_drag(id, grab, cx));
+                    cx.new(|_| gpui::EmptyView)
+                })
+                .child(
+                    div()
+                        .w(px(w))
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(7.0))
+                        .pl(px(5.0))
+                        .pr(px(5.0))
+                        .child(run_icon(matches!(run.body, RunBody::Terminal { .. }), Some(dot), &t))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font_family(FONT_SANS)
+                                .text_size(px(12.0))
+                                .font_weight(if on { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                                .text_color(if on { t.obsidian_ink } else { t.obsidian_muted })
+                                .child(run.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .id(("kc-dock-close", id as usize))
+                                .size(px(20.0))
+                                .rounded(px(999.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .flex_shrink_0()
+                                .hover(|s| s.bg(alpha(t.obsidian_ink, 0.14)))
+                                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.kc_close_run(id, cx);
+                                }))
+                                .child(qubit_icon("x", 11.0, t.obsidian_muted)),
+                        ),
+                )
+                .into_any_element();
+            // The held tab paints last, above the ones sliding under it.
+            if held.is_some() {
+                dragged = Some(el);
+            } else {
+                tabs.push(el);
+            }
+        }
+        let strip_w = spring("kc-dock-strip-w", (slot_x - TAB_GAP).max(0.0), Spring::BOUNCY, window);
+        // While the active tab is held it draws its own raised pill, glued to the pointer; the
+        // highlight just tracks it and takes over on release.
+        let held_active = drag.is_some_and(|d| dock.runs.get(active).is_some_and(|r| r.id == d.id));
+        let indicator = active_slot.and_then(|(x, w)| {
+            if held_active {
+                spring_track("kc-dock-ind-x", x, window);
+                spring_track("kc-dock-ind-w", w, window);
+                return None;
+            }
+            let ix = spring("kc-dock-ind-x", x, Spring::BOUNCY, window);
+            let iw = spring("kc-dock-ind-w", w, Spring::BOUNCY, window);
+            Some(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(ix))
+                    .w(px(iw.max(0.0)))
+                    .h(px(TAB_H))
+                    .rounded(px(999.0))
+                    .map(|d| raised(d, 1.0, zoom, &t))
+                    .into_any_element(),
+            )
+        });
 
         let header = div()
-            .h(px(36.0))
-            .px(px(6.0))
+            .mx(px(10.0))
+            .mt(px(10.0))
+            .mb(px(if collapsed { 10.0 } else { 0.0 }))
+            .p(px(3.0))
+            .rounded(px(999.0))
+            // Pressed into the pane: darkest under the top lip, a faint lit edge along the bottom.
+            .bg(gpui::linear_gradient(
+                180.0,
+                gpui::linear_color_stop(hex(0x060607), 0.0),
+                gpui::linear_color_stop(t.obsidian_code, 0.55),
+            ))
+            .border_b_1()
+            .border_color(alpha(t.obsidian_ink, 0.07))
             .flex()
             .items_center()
-            .gap(px(6.0))
-            .child(tabs)
+            .gap(px(4.0))
+            .child(
+                div()
+                    .id("kc-dock-tabs")
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(TAB_H))
+                    .overflow_x_scroll()
+                    .child(
+                        div()
+                            .relative()
+                            .h(px(TAB_H))
+                            .w(px(strip_w + TAB_GAP))
+                            // Positions come from the strip's own bounds, which move with its
+                            // scroll, so a scrolled strip needs no correction.
+                            .on_drag_move(cx.listener(move |this, e: &gpui::DragMoveEvent<DraggedDockTab>, _, cx| {
+                                let Some(d) = this.kc.dock.drag else { return };
+                                let local = (e.event.position.x - e.bounds.origin.x) / gpui::px(1.0) / zoom;
+                                this.kc_drag_tab_to(local - d.grab, cx);
+                            }))
+                            .on_drop(cx.listener(|this, _: &DraggedDockTab, _, cx| this.kc_end_tab_drag(cx)))
+                            .children(indicator)
+                            .children(closing)
+                            .children(tabs)
+                            .children(dragged),
+                    ),
+            )
             .child(
                 div()
                     .id("kc-dock-collapse")
@@ -498,16 +739,79 @@ impl Workspace {
                         .into_any_element()
                 }
             };
-            div().h(px(250.0)).flex().flex_col().gap(px(6.0)).child(cmd_bar).child(content)
+            div().h(px(250.0)).pt(px(8.0)).flex().flex_col().gap(px(6.0)).child(cmd_bar).child(content)
         });
 
         div()
             .flex_shrink_0()
             .px(t.pane_gap)
             .pb(t.pane_gap)
-            .child(qubit_obsidian_pane(&t).flex().flex_col().child(header).children(body))
+            .child(
+                qubit_obsidian_pane(&t)
+                    .flex()
+                    .flex_col()
+                    // A drag let go outside the strip still ends (and the tab springs home).
+                    .when(drag.is_some(), |d| d.capture_any_mouse_up(cx.listener(|this, _, _, cx| this.kc_end_tab_drag(cx))))
+                    .child(header)
+                    .children(body),
+            )
             .into_any_element()
     }
+}
+
+/// A pill that pops up out of the inset strip: lit from above, with a soft shadow. `lift` scales
+/// the shadow (the held tab floats higher than the active one). Same as the SSH terminal's tabs.
+fn raised<E: Styled>(d: E, lift: f32, zoom: f32, t: &QubitTheme) -> E {
+    let z = |v: f32| gpui::px(v * zoom);
+    d.bg(gpui::linear_gradient(
+        180.0,
+        gpui::linear_color_stop(alpha(t.obsidian_ink, 0.20), 0.0),
+        gpui::linear_color_stop(alpha(t.obsidian_ink, 0.09), 1.0),
+    ))
+    .shadow(vec![
+        gpui::BoxShadow {
+            color: alpha(hex(0x000000), 0.5),
+            offset: gpui::point(z(0.0), z(1.0)),
+            blur_radius: z(2.0),
+            spread_radius: z(0.0),
+        },
+        gpui::BoxShadow {
+            color: alpha(hex(0x000000), 0.32 * lift.min(1.3)),
+            offset: gpui::point(z(0.0), z(3.0 * lift)),
+            blur_radius: z(8.0 * lift),
+            spread_radius: z(-1.0),
+        },
+    ])
+}
+
+/// A run's squircle in its tab (a terminal or a bolt), the status dot tucked on its corner.
+fn run_icon(terminal: bool, status: Option<gpui::Hsla>, t: &QubitTheme) -> gpui::Div {
+    div()
+        .relative()
+        .flex_shrink_0()
+        .child(
+            div()
+                .size(px(20.0))
+                .rounded(px(6.0))
+                .bg(alpha(t.obsidian_ink, 0.13))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(qubit_icon(if terminal { "terminal" } else { "bolt" }, 12.0, t.obsidian_ink)),
+        )
+        .when_some(status, |d, c| {
+            d.child(
+                div()
+                    .absolute()
+                    .right(px(-2.5))
+                    .bottom(px(-2.5))
+                    .size(px(9.0))
+                    .rounded(px(999.0))
+                    .border_2()
+                    .border_color(hex(0x1b1b1e))
+                    .bg(c),
+            )
+        })
 }
 
 fn status_text(s: &str, color: gpui::Hsla) -> AnyElement {

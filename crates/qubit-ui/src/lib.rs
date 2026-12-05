@@ -14,7 +14,7 @@ pub use assets::Assets;
 pub use charts::{ChartSeries, grafana_area_chart, grafana_radial_gauge, grafana_sparkline};
 pub use components::*;
 pub use input::{InputChanged, InputEscaped, InputSubmitted, QubitInput};
-pub use motion::{Ease, Transition, lerp, tween, tween_from};
+pub use motion::{Ease, Spring, Transition, lerp, spring, spring_from, spring_track, tween, tween_from};
 pub use selectable::{
     GlobalTextSelection, SelectableText, active_selected_text, clear_active_selection,
     register_selection_focus, select_all_active_text, selectable_highlighted_text,
