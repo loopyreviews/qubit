@@ -119,6 +119,11 @@ icons![
     "users",
     "world",
     "x",
+    // Logs toolbar and Helm history (KC)
+    "text-wrap",
+    "filter",
+    "eraser",
+    "arrow-back-up",
 ];
 
 /// Single-colour brand layers (scripts/brand.py writes them); GPUI tints each one.

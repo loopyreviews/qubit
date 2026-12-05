@@ -5,7 +5,7 @@
 use crate::snapshot;
 use gpui::{
     App, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Render, ScrollHandle, ScrollStrategy,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Render, ScrollStrategy,
     Subscription, Task, UniformListScrollHandle, Window, actions, div, prelude::*,
 };
 use qubit_kube::{
@@ -173,6 +173,7 @@ pub enum InspectorTab {
     Exec,
     CrdInstances,
     Events,
+    Release,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -470,16 +471,13 @@ pub struct Workspace {
     pub active_container: Option<String>,
 
     // Streaming Pod Logs
-    pub log_lines: Vec<String>,
     pub log_streaming: bool,
-    pub log_follow: bool,
     pub log_timestamps: bool,
     pub log_previous: bool,
     pub log_search_open: bool,
     pub log_filter_query: String,
     pub log_filter_input: Entity<QubitInput>,
-    pub log_scroll: ScrollHandle,
-    log_task: Option<Task<()>>,
+    pub(crate) log_task: Option<Task<()>>,
 
     // Persistent Interactive Pod Exec (Ghostty VT)
     pub exec_terminal: Entity<GhosttyTerminal>,
@@ -519,6 +517,8 @@ pub struct Workspace {
     pub(crate) _update_on_quit: Option<Subscription>,
     _snapshot_task: Option<Task<()>>,
     _subs: Vec<Subscription>,
+    /// Logs, Helm, plugins and hotkeys (see `crate::kc`).
+    pub kc: crate::kc::KcState,
 }
 
 impl Workspace {
@@ -712,15 +712,12 @@ impl Workspace {
             strip_managed_fields: true,
             reveal_secrets: false,
             active_container: None,
-            log_lines: Vec::new(),
             log_streaming: false,
-            log_follow: true,
             log_timestamps: true,
             log_previous: false,
             log_search_open: false,
             log_filter_query: String::new(),
             log_filter_input,
-            log_scroll: ScrollHandle::new(),
             log_task: None,
             exec_terminal,
             exec_status: ExecStatus::Idle,
@@ -750,6 +747,7 @@ impl Workspace {
             _update_on_quit: None,
             _snapshot_task: None,
             _subs: subs,
+            kc: crate::kc::KcState::new(),
         };
 
         if initial_demo {
@@ -767,6 +765,7 @@ impl Workspace {
                         Some("logs") => InspectorTab::Logs,
                         Some("exec") => InspectorTab::Exec,
                         Some("events") => InspectorTab::Events,
+                        Some("release") => InspectorTab::Release,
                         _ => InspectorTab::Overview,
                     };
                     ws.select_resource_by_uid(&uid, window, cx);
@@ -787,6 +786,7 @@ impl Workspace {
                 Some("logs") => InspectorTab::Logs,
                 Some("exec") => InspectorTab::Exec,
                 Some("events") => InspectorTab::Events,
+                Some("release") => InspectorTab::Release,
                 _ => InspectorTab::Overview,
             };
             let open_pal = std::env::var("QUBIT_PALETTE").ok().as_deref() == Some("1");
@@ -832,6 +832,7 @@ impl Workspace {
                     if open_pal && !ws.palette_open {
                         ws.open_palette(window, cx);
                     }
+                    ws.kc_apply_env(window, cx);
                     if let Ok(script) = std::env::var("QUBIT_EXEC_INPUT") {
                         if let Some(ref handle) = ws.exec_session {
                             handle.write(script.replace("\\n", "\r").into_bytes());
@@ -1497,7 +1498,6 @@ impl Workspace {
         self.selected_uid = Some(uid.to_string());
         self.reveal_secrets = false;
         self.log_previous = false;
-        self.log_lines.clear();
         self.log_task = None;
         self.log_streaming = false;
         self.stop_exec_session();
@@ -1567,89 +1567,8 @@ impl Workspace {
     }
 
     pub fn start_log_stream(&mut self, cx: &mut Context<Self>) {
-        let Some(row) = self.selected_resource().cloned() else {
-            return;
-        };
-        let ns = row.namespace.unwrap_or_else(|| "default".into());
-        let pod = row.name;
-        let container = self.active_container.clone();
-        let ctx_name = self.active_context_name();
-        let is_demo = self.is_demo_active();
-        let timestamps = self.log_timestamps;
-        let previous = self.log_previous;
-        // Always stream live logs unless viewing historical previous container logs;
-        // `self.log_follow` controls sticky-to-bottom auto-scroll without restarting the stream.
-        let follow = !previous;
-
-        if is_demo {
-            self.log_lines = qubit_kube::demo_logs_for_pod(&pod);
-            self.log_streaming = false;
-            if self.log_follow {
-                self.log_scroll.scroll_to_bottom();
-            }
-            cx.notify();
-            return;
-        }
-
-        self.log_lines.clear();
-        self.log_streaming = true;
-        if self.log_follow {
-            self.log_scroll.scroll_to_bottom();
-        }
-        cx.notify();
-
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-        let tx_err = tx.clone();
-        tokio_rt().spawn(async move {
-            if let Err(e) = qubit_kube::fetch_pod_logs_stream(
-                &ctx_name, is_demo, &ns, &pod, container, 300, timestamps, previous, follow, tx,
-            )
-            .await
-            {
-                let _ = tx_err.send(format!("ERROR: {e:#}"));
-            }
-        });
-
-        // Bridge tokio mpsc channel into GPUI entity notifications smoothly in batches!
-        self.log_task = Some(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(80))
-                    .await;
-                let mut batch = Vec::new();
-                let mut closed = false;
-                loop {
-                    match rx.try_recv() {
-                        Ok(line) => batch.push(line),
-                        Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
-                        Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
-                            closed = true;
-                            break;
-                        }
-                    }
-                }
-                if !batch.is_empty() || closed {
-                    let ok = this.update(cx, |ws, cx| {
-                        let had_new = !batch.is_empty();
-                        ws.log_lines.extend(batch);
-                        if ws.log_lines.len() > 4000 {
-                            let drain = ws.log_lines.len() - 4000;
-                            ws.log_lines.drain(0..drain);
-                        }
-                        if had_new && ws.log_follow {
-                            ws.log_scroll.scroll_to_bottom();
-                        }
-                        if closed {
-                            ws.log_streaming = false;
-                        }
-                        cx.notify();
-                    });
-                    if ok.is_err() || closed {
-                        break;
-                    }
-                }
-            }
-        }));
+        // Pods and workloads, every container, merged by time: see `crate::kc::logs`.
+        self.kc_start_logs(cx);
     }
 
     /// Tear down any live Kubernetes PTY exec session immediately when leaving the Exec tab.
@@ -2325,6 +2244,9 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if self.kc_escape(cx) {
+            return;
+        }
         if self.palette_open {
             self.palette_open = false;
         } else if self.popover != ActivePopover::None {
@@ -2425,6 +2347,7 @@ impl Focusable for Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_table_cache();
+        self.kc_prepare(window, cx);
         let anim_zoom = tween("app-zoom", self.zoom, Transition::MICRO, window);
         window.set_rem_size(gpui::px(16.0 * anim_zoom));
 
@@ -2491,6 +2414,7 @@ impl Render for Workspace {
             .key_context(if ssh_mode { "QubitWorkspace ssh_mode" } else { "QubitWorkspace" })
             .track_focus(&self.focus_handle)
             .capture_key_down(move |_, _, _| activity.set(std::time::Instant::now()))
+            .on_key_down(cx.listener(Self::kc_on_key_down))
             .capture_any_mouse_down(move |_, _, _| activity_m.set(std::time::Instant::now()))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
                 let Some(div) = this.dragging_divider else {
@@ -2761,8 +2685,11 @@ impl Render for Workspace {
                         )
                     }),
             )
+            // Plugin runs (terminals and captured output)
+            .when(!ssh_mode, |d| d.child(self.kc_render_dock(window, cx)))
             // Dropdown Popovers (Context & Namespace pickers)
             .child(self.render_popovers(window, cx))
+            .child(self.kc_render_overlays(window, cx))
             // SSH sheets, host-key trust, prompts, context menus
             .when(ssh_mode, |d| {
                 d.child(self.ssh.update(cx, |s, cx| s.render_overlays(window, cx)))

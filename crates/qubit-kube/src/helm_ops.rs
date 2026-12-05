@@ -907,7 +907,15 @@ mod tests {
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let out = rt.block_on(rollback(ctx, ns, name, to)).map_err(|e| e.to_string()).unwrap();
+        // Same flow as the app: native first, the helm binary when the release has hooks.
+        let out = rt
+            .block_on(async {
+                match rollback(ctx, ns, name, to).await {
+                    Err(HelmOpError::NeedsHelm(_)) => rollback_with_helm(ctx, ns, name, to).await.map_err(|e| e.to_string()),
+                    other => other.map_err(|e| e.to_string()),
+                }
+            })
+            .unwrap();
         eprintln!("{out:?}");
     }
 
@@ -920,7 +928,15 @@ mod tests {
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let out = rt.block_on(uninstall(parts[0], parts[1], parts[2])).map_err(|e| e.to_string()).unwrap();
+        let (ctx, ns, name) = (parts[0], parts[1], parts[2]);
+        let out = rt
+            .block_on(async {
+                match uninstall(ctx, ns, name).await {
+                    Err(HelmOpError::NeedsHelm(_)) => uninstall_with_helm(ctx, ns, name).await.map_err(|e| e.to_string()),
+                    other => other.map_err(|e| e.to_string()),
+                }
+            })
+            .unwrap();
         eprintln!("{out:?}");
     }
 }
