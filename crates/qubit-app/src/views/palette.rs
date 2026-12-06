@@ -258,6 +258,7 @@ impl PaletteItem {
             PaletteItem::ShowTour => 10u8.hash(&mut h),
             PaletteItem::OpenAgents => 11u8.hash(&mut h),
             PaletteItem::OpenTerminal => 12u8.hash(&mut h),
+            PaletteItem::OpenSettings => 13u8.hash(&mut h),
             PaletteItem::Ssh(item) => item.stable_key(&mut h),
             PaletteItem::Kb(item) => item.stable_key(&mut h),
         }
@@ -332,6 +333,12 @@ impl PaletteItem {
                 "download",
                 "Check for Updates".into(),
                 format!("Qubit {}", crate::updater::current_version()),
+                "ACTION",
+            ),
+            PaletteItem::OpenSettings => (
+                "settings",
+                "Settings".into(),
+                "Theme, shortcuts, terminal and more".into(),
                 "ACTION",
             ),
             PaletteItem::ShowTour => (

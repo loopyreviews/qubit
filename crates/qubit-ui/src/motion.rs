@@ -93,6 +93,17 @@ impl TweenState {
     }
 }
 
+static REDUCE_MOTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Reduce motion (a setting): tweens and springs jump straight to their targets.
+pub fn set_reduce_motion(on: bool) {
+    REDUCE_MOTION.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn reduce_motion() -> bool {
+    REDUCE_MOTION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Animate smoothly toward `target` whenever `target` changes. Starts settled at `target` on first frame.
 pub fn tween(id: impl Into<ElementId>, target: f32, tr: Transition, window: &mut Window) -> f32 {
     tween_from(id, target, target, tr, window)
@@ -106,6 +117,7 @@ pub fn tween_from(
     tr: Transition,
     window: &mut Window,
 ) -> f32 {
+    let tr = if reduce_motion() { Transition { duration: Duration::ZERO, ..tr } } else { tr };
     let now = Instant::now();
     let (value, moving) = window.with_global_id(id.into(), |global_id, window| {
         window.with_element_state::<TweenState, _>(global_id, |state, _| {
@@ -207,6 +219,11 @@ pub fn spring_from(id: impl Into<ElementId>, initial: f32, target: f32, s: Sprin
             if (st.target - target).abs() > 1e-4 {
                 st.span = (target - st.value).abs().max(st.span * 0.25);
                 st.target = target;
+            }
+            if reduce_motion() {
+                st.value = st.target;
+                st.velocity = 0.0;
+                return ((st.value, false), st);
             }
             let moving = st.advance(s, now);
             ((st.value, moving), st)

@@ -1,0 +1,702 @@
+//! The settings modal: a sidebar of pages (with search) beside the page's sections, each a card
+//! of rows: a name and one line of why on the left, the control on the right.
+
+use super::keymap::{self, GROUPS};
+use super::*;
+use crate::ssh::prefs::{AUTO_LOCKS, FONT_SIZES, KEEPALIVES, auto_lock_label, keepalive_label};
+use crate::ssh::widgets::{Tone, btn, dropdown_trigger, red, switch};
+use gpui::{
+    AnyElement, Context, Focusable, FontWeight, KeyDownEvent, MouseButton, SharedString, Window, anchored, deferred, div,
+    prelude::*, relative,
+};
+use qubit_ui::{FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, spx as px, tween_from};
+
+/// One setting: where it lives, what it's called, why it matters, and its control.
+struct Row {
+    page: Page,
+    section: &'static str,
+    label: SharedString,
+    why: Option<SharedString>,
+    warn: Option<SharedString>,
+    control: AnyElement,
+}
+
+fn row(page: Page, section: &'static str, label: impl Into<SharedString>, why: Option<&'static str>, control: impl IntoElement) -> Row {
+    Row { page, section, label: label.into(), why: why.map(SharedString::from), warn: None, control: control.into_any_element() }
+}
+
+impl Workspace {
+    /// A dropdown of choices; the menu floats over the modal.
+    fn s_select<T: Clone + PartialEq + 'static>(
+        &mut self,
+        id: &'static str,
+        current: T,
+        options: Vec<T>,
+        label: fn(&T) -> String,
+        set: fn(&mut Workspace, T, &mut Window, &mut Context<Workspace>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = QubitTheme::of(cx);
+        let open = self.settings.dropdown == Some(id);
+        let opts: Vec<AnyElement> = options
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let selected = v == current;
+                let title = label(&v);
+                option(SharedString::from(format!("set-{id}-{i}")), title, selected, &t)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.settings.dropdown = None;
+                        set(this, v.clone(), window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let p = tween_from(("set-dd-in", self.settings.dropdown_gen), 0.0, 1.0, Transition::OVERLAY, window);
+        div()
+            .relative()
+            .w(px(210.0))
+            .child(
+                dropdown_trigger(SharedString::from(format!("set-dd-{id}")), None, label(&current), open, false, window, &t)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let just_closed = this
+                            .settings
+                            .dropdown_closed
+                            .is_some_and(|(d, at)| d == id && at.elapsed().as_millis() < 250);
+                        this.settings.dropdown = if this.settings.dropdown == Some(id) || just_closed { None } else { Some(id) };
+                        this.settings.dropdown_gen += 1;
+                        cx.notify();
+                    })),
+            )
+            .when(open, |d| {
+                d.child(
+                    div().absolute().top(px(38.0)).left_0().child(
+                        deferred(
+                            anchored().snap_to_window_with_margin(gpui::px(8.0)).child(
+                                qubit_ui::qubit_menu(&t)
+                                    .id(SharedString::from(format!("set-menu-{id}")))
+                                    .occlude()
+                                    .w(px(210.0))
+                                    .max_h(px(320.0))
+                                    .overflow_y_scroll()
+                                    .opacity(p)
+                                    .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+                                        if this.settings.dropdown == Some(id) {
+                                            this.settings.dropdown = None;
+                                            this.settings.dropdown_closed = Some((id, Instant::now()));
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .children(opts),
+                            ),
+                        )
+                        .with_priority(3),
+                    ),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn s_switch(
+        &mut self,
+        id: &'static str,
+        on: bool,
+        set: fn(&mut Workspace, bool, &mut Window, &mut Context<Workspace>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = QubitTheme::of(cx);
+        switch(SharedString::from(format!("set-sw-{id}")), on, window, &t)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                set(this, !on, window, cx);
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn s_button(
+        &mut self,
+        id: &'static str,
+        label: &'static str,
+        icon: &'static str,
+        run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = QubitTheme::of(cx);
+        btn(SharedString::from(format!("set-btn-{id}")), label, Some(icon), Tone::Secondary, true, &t)
+            .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx)))
+            .into_any_element()
+    }
+
+    fn settings_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Row> {
+        let p = self.settings.prefs.clone();
+        let ssh = self.ssh.read(cx).prefs.clone();
+        let mut rows = Vec::new();
+
+        // General
+        let c = self.s_select(
+            "launch", p.launch_mode, vec![LaunchMode::Last, LaunchMode::Kubernetes, LaunchMode::Ssh],
+            |m| match m { LaunchMode::Last => "Last used", LaunchMode::Kubernetes => "Kubernetes", LaunchMode::Ssh => "SSH" }.into(),
+            |ws, v, _, cx| ws.settings_set(cx, |p| p.launch_mode = v),
+            window, cx,
+        );
+        rows.push(row(Page::General, "Startup", "Open in", Some("The mode Qubit starts in"), c));
+        let c = self.s_switch("updates", p.auto_update, |ws, on, _, cx| ws.set_auto_update(on, cx), window, cx);
+        rows.push(row(Page::General, "Updates", "Automatic updates", Some("Downloads new versions in the background and installs them on quit"), c));
+        let c = self.s_button("check", "Check now", "refresh", |ws, _, cx| ws.check_for_updates(true, cx), cx);
+        rows.push(row(Page::General, "Updates", format!("Version {}", crate::updater::current_version()), None, c));
+        let c = self.s_button("tour", "Show", "player-play", |ws, w, cx| {
+            ws.close_settings(w, cx);
+            ws.open_tour(w, cx);
+        }, cx);
+        rows.push(row(Page::General, "Help", "Welcome tour", Some("Qubit's features, then sign in"), c));
+
+        // Appearance
+        let c = self.s_select(
+            "theme", p.theme, vec![ThemePref::System, ThemePref::Light, ThemePref::Dark],
+            |m| match m { ThemePref::System => "System", ThemePref::Light => "Light", ThemePref::Dark => "Dark" }.into(),
+            |ws, v, w, cx| {
+                ws.settings_set(cx, |p| p.theme = v);
+                ws.apply_theme(w, cx);
+            },
+            window, cx,
+        );
+        rows.push(row(Page::Appearance, "Look", "Theme", Some("System follows macOS"), c));
+        let c = self.s_select(
+            "zoom", p.zoom, ZOOMS.to_vec(),
+            |z| format!("{}%", (z * 100.0).round() as i32),
+            |ws, v, _, cx| {
+                ws.zoom = v;
+                ws.settings_set(cx, |p| p.zoom = v);
+            },
+            window, cx,
+        );
+        rows.push(row(Page::Appearance, "Look", "Interface zoom", Some("Also ⌘+ and ⌘−"), c));
+        let c = self.s_switch("motion", p.reduce_motion, |ws, on, _, cx| {
+            qubit_ui::set_reduce_motion(on);
+            ws.settings_set(cx, |p| p.reduce_motion = on);
+        }, window, cx);
+        rows.push(row(Page::Appearance, "Motion", "Reduce motion", Some("Panels, tabs and menus switch without animating"), c));
+        let c = self.s_switch("sidebar", p.sidebar_at_launch, |ws, on, _, cx| ws.settings_set(cx, |p| p.sidebar_at_launch = on), window, cx);
+        rows.push(row(Page::Appearance, "Layout", "Sidebar at launch", Some("Hide it to start with more room; ⌘B toggles it"), c));
+
+        // Clusters
+        let c = self.s_select(
+            "start-view", p.start_view, StartView::ALL.to_vec(),
+            |v| v.label().into(),
+            |ws, v, _, cx| ws.settings_set(cx, |p| p.start_view = v),
+            window, cx,
+        );
+        rows.push(row(Page::Clusters, "Browsing", "Start view", Some("The view a cluster opens on"), c));
+        let c = self.s_select(
+            "page-size", p.page_size, crate::workspace::TABLE_PAGE_SIZES.to_vec(),
+            |n| format!("{n} rows"),
+            |ws, v, _, cx| {
+                ws.table_page_size = v;
+                ws.table_page = 0;
+                ws.settings_set(cx, |p| p.page_size = v);
+            },
+            window, cx,
+        );
+        rows.push(row(Page::Clusters, "Browsing", "Rows per page", None, c));
+        let c = self.s_select(
+            "refresh", p.refresh_secs, REFRESHES.to_vec(),
+            |s| refresh_label(*s),
+            |ws, v, _, cx| ws.settings_set(cx, |p| p.refresh_secs = v),
+            window, cx,
+        );
+        rows.push(row(Page::Clusters, "Browsing", "Live refresh", Some("How often the open cluster reloads; ⌘R reloads now"), c));
+        let c = self.s_switch("managed", p.hide_managed_fields, |ws, on, _, cx| {
+            ws.strip_managed_fields = on;
+            ws.settings_set(cx, |p| p.hide_managed_fields = on);
+        }, window, cx);
+        rows.push(row(Page::Clusters, "Browsing", "Hide managed fields", Some("In YAML, the server's bookkeeping is left out"), c));
+        let ro = self.ka.ro.default_on;
+        let c = self.s_switch("readonly", ro, |ws, on, _, cx| ws.set_read_only_default(on, cx), window, cx);
+        rows.push(row(Page::Clusters, "Safety", "Read-only by default", Some("Hides every change to a cluster; a context can still opt out from its menu"), c));
+
+        // Logs
+        let c = self.s_select(
+            "tail", p.log_tail, TAILS.to_vec(),
+            |n| tail_label(*n),
+            |ws, v, _, cx| {
+                ws.kc.logs.tail = tail_of(v);
+                ws.settings_set(cx, |p| p.log_tail = v);
+            },
+            window, cx,
+        );
+        rows.push(row(Page::Logs, "Loading", "Lines to load", Some("From the end of each container's log"), c));
+        let c = self.s_switch("timestamps", p.log_timestamps, |ws, on, _, cx| {
+            ws.log_timestamps = on;
+            ws.settings_set(cx, |p| p.log_timestamps = on);
+        }, window, cx);
+        rows.push(row(Page::Logs, "Display", "Timestamps", None, c));
+        let c = self.s_switch("wrap", p.log_wrap, |ws, on, _, cx| {
+            ws.kc.logs.wrap = on;
+            ws.settings_set(cx, |p| p.log_wrap = on);
+        }, window, cx);
+        rows.push(row(Page::Logs, "Display", "Wrap lines", None, c));
+
+        // Terminal
+        let c = self.s_select(
+            "font", ssh.terminal_font_px, FONT_SIZES.to_vec(),
+            |v| format!("{v:.0} pt"),
+            |ws, v, _, cx| ws.set_terminal_font(v, cx),
+            window, cx,
+        );
+        rows.push(row(Page::Terminal, "Text", "Font size", Some("Pod shells, the dock and SSH"), c));
+        let c = self.s_select(
+            "shell", p.shell.clone(), shells(),
+            shell_label,
+            |ws, v, _, cx| ws.settings_set(cx, |p| p.shell = v),
+            window, cx,
+        );
+        rows.push(row(Page::Terminal, "Dock", "Shell", Some("For new tabs in the dock"), c));
+
+        // SSH
+        let c = self.s_select(
+            "keepalive", ssh.default_keepalive_secs, KEEPALIVES.to_vec(),
+            |s| keepalive_label(*s),
+            |ws, v, _, cx| ws.ssh.update(cx, |s, cx| {
+                s.prefs.default_keepalive_secs = v;
+                s.save_prefs(cx);
+            }),
+            window, cx,
+        );
+        rows.push(row(Page::Ssh, "Hosts", "Keepalive", Some("Default for hosts without their own"), c));
+        let c = self.s_select(
+            "autolock", ssh.auto_lock_mins, AUTO_LOCKS.to_vec(),
+            |m| auto_lock_label(*m),
+            |ws, v, _, cx| ws.ssh.update(cx, |s, cx| {
+                s.prefs.auto_lock_mins = v;
+                s.save_prefs(cx);
+            }),
+            window, cx,
+        );
+        rows.push(row(Page::Ssh, "Vault", "Auto-lock", Some("Locks the vault when you step away"), c));
+        let c = self.s_select(
+            "layout", ssh.grid_layout, vec![false, true],
+            |g| if *g { "Grid".into() } else { "List".into() },
+            |ws, v, _, cx| ws.ssh.update(cx, |s, cx| {
+                s.prefs.grid_layout = v;
+                s.save_prefs(cx);
+                cx.notify();
+            }),
+            window, cx,
+        );
+        rows.push(row(Page::Ssh, "Hosts", "Host layout", None, c));
+        let c = self.s_button("vault", "Open", "arrow-up-right", |ws, w, cx| {
+            ws.close_settings(w, cx);
+            ws.set_ssh_mode(true, w, cx);
+            ws.ssh.update(cx, |s, cx| s.set_view(crate::ssh::SshView::Settings, w, cx));
+        }, cx);
+        rows.push(row(Page::Ssh, "Vault", "Account and sync", None, c));
+
+        // About
+        let c = self.s_button("about-check", "Check for updates", "refresh", |ws, _, cx| ws.check_for_updates(true, cx), cx);
+        rows.push(row(Page::About, "Qubit", format!("Version {}", crate::updater::current_version()), None, c));
+        let c = self.s_button("site", "Open", "arrow-up-right", |_, _, cx| cx.open_url("https://usequbit.app"), cx);
+        rows.push(row(Page::About, "Qubit", "Website", None, c));
+        let c = self.s_button("docs", "Open", "arrow-up-right", |_, _, cx| cx.open_url("https://docs.usequbit.app"), cx);
+        rows.push(row(Page::About, "Qubit", "Docs", None, c));
+        let c = self.s_button("data", "Show in Finder", "folder", |_, _, _| {
+            let _ = std::process::Command::new("open").arg(qubit_vault::QubitVault::default_data_dir()).spawn();
+        }, cx);
+        rows.push(row(Page::About, "Qubit", "Data folder", Some("Settings, vault and logs on this Mac"), c));
+
+        rows.extend(self.keybinding_rows(cx));
+        rows
+    }
+
+    fn keybinding_rows(&mut self, cx: &mut Context<Self>) -> Vec<Row> {
+        let t = QubitTheme::of(cx);
+        let all = keymap::commands();
+        let overrides = self.settings.prefs.keybindings.clone();
+        let mut rows = Vec::new();
+        for cmd in &all {
+            let id = cmd.id;
+            let recording = self.settings.recording == Some(id);
+            let keys = keymap::effective(cmd, &overrides);
+            let changed = overrides.contains_key(id);
+            let clashes = keymap::conflicts(cmd, &all, &overrides);
+            let caps = div()
+                .id(SharedString::from(format!("set-key-{id}")))
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(4.0))
+                .min_w(px(96.0))
+                .h(px(30.0))
+                .px(px(6.0))
+                .rounded(px(9.0))
+                .cursor_pointer()
+                .when(recording, |d| d.bg(alpha(t.accent, 0.14)).border_1().border_color(t.accent))
+                .when(!recording, |d| d.hover(|s| s.bg(t.pill_secondary)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.settings.recording == Some(id) {
+                        this.settings_stop_recording(cx);
+                    } else {
+                        this.settings_start_recording(id, cx);
+                    }
+                }))
+                .map(|d| {
+                    if recording {
+                        d.child(div().px(px(4.0)).text_size(px(12.5)).text_color(t.ink).child("Press a shortcut"))
+                    } else if keys.is_empty() {
+                        d.child(div().px(px(4.0)).text_size(px(12.5)).text_color(t.muted).child("None"))
+                    } else {
+                        d.children(keys.iter().take(2).map(|k| keycap(keymap::pretty(k), &t)))
+                    }
+                });
+            let reset = changed.then(|| {
+                div()
+                    .id(SharedString::from(format!("set-key-reset-{id}")))
+                    .size(px(26.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(8.0))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(t.pill_secondary))
+                    .on_click(cx.listener(move |this, _, _, cx| this.settings_set_key(id, None, cx)))
+                    .child(qubit_icon("arrow-back-up", 14.0, t.muted))
+            });
+            let control = div().flex().items_center().gap(px(4.0)).children(reset).child(caps);
+            let mut r = row(Page::Keybindings, cmd.group, cmd.label, None, control);
+            if recording {
+                r.why = Some("Esc cancels, Delete removes the shortcut".into());
+            } else if !clashes.is_empty() {
+                r.warn = Some(format!("Also {}", clashes.join(", ")).into());
+            }
+            rows.push(r);
+        }
+        rows
+    }
+
+    pub(crate) fn render_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = QubitTheme::of(cx);
+        let page = self.settings.page;
+        let query = self.settings.query.trim().to_lowercase();
+        let searching = !query.is_empty();
+        let shown = tween_from(("settings-open", self.settings.open_gen), 0.0, 1.0, Transition::ms(220, qubit_ui::Ease::SWIFT), window);
+        let enter = tween_from(("settings-page", self.settings.page_gen), 0.0, 1.0, Transition::ms(220, qubit_ui::Ease::SWIFT), window);
+
+        let rows: Vec<Row> = self
+            .settings_rows(window, cx)
+            .into_iter()
+            .filter(|r| {
+                if searching {
+                    let hay = format!(
+                        "{} {} {} {}",
+                        r.label,
+                        r.why.as_ref().map(|w| w.as_ref()).unwrap_or(""),
+                        r.section,
+                        r.page.title()
+                    )
+                    .to_lowercase();
+                    query.split_whitespace().all(|w| hay.contains(w))
+                } else {
+                    r.page == page
+                }
+            })
+            .collect();
+
+        // Sections in order of first appearance; while searching, titled by page and section.
+        let mut sections: Vec<(String, Vec<Row>)> = Vec::new();
+        let order: Vec<&str> = if !searching && page == Page::Keybindings { GROUPS.to_vec() } else { Vec::new() };
+        for r in rows {
+            let title = match (searching, r.page == Page::Keybindings) {
+                (true, true) => format!("Keybindings · {}", r.section),
+                (true, false) => r.page.title().to_string(),
+                _ => r.section.to_string(),
+            };
+            match sections.iter_mut().find(|(t, _)| *t == title) {
+                Some((_, v)) => v.push(r),
+                None => sections.push((title, vec![r])),
+            }
+        }
+        if !order.is_empty() {
+            sections.sort_by_key(|(title, _)| order.iter().position(|g| g == title).unwrap_or(usize::MAX));
+        }
+
+        // On the white light-mode modal, cards take the pane's grey so they read as cards.
+        let card_bg = if t.is_dark() { t.card } else { t.pane };
+        let body = if sections.is_empty() {
+            div()
+                .pt(px(80.0))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(8.0))
+                .child(qubit_icon("search", 22.0, t.muted))
+                .child(div().text_size(px(14.0)).text_color(t.muted).child(format!("No settings match “{}”", self.settings.query.trim())))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(28.0))
+                .children(sections.into_iter().map(|(title, rows)| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.0))
+                        .child(div().px(px(4.0)).text_size(px(15.0)).font_weight(FontWeight::MEDIUM).text_color(t.ink).child(title))
+                        .child(
+                            div().rounded(px(14.0)).bg(card_bg).py(px(4.0)).flex().flex_col().children(
+                                rows.into_iter().map(|r| setting_line(r, &t)),
+                            ),
+                        )
+                }))
+                .into_any_element()
+        };
+
+        let restore = (!searching && page != Page::About).then(|| {
+            div()
+                .id("settings-restore")
+                .flex()
+                .items_center()
+                .gap(px(7.0))
+                .h(px(30.0))
+                .px(px(10.0))
+                .rounded(px(999.0))
+                .cursor_pointer()
+                .text_size(px(13.0))
+                .text_color(t.ink_soft)
+                .hover(|s| s.bg(t.pill_secondary))
+                .on_click(cx.listener(|this, _, window, cx| this.settings_restore(window, cx)))
+                .child(qubit_icon("arrow-back-up", 14.0, t.ink_soft))
+                .child("Restore defaults")
+        });
+
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .h(px(54.0))
+            .flex_shrink_0()
+            .px(px(22.0))
+            .border_b_1()
+            .border_color(t.rule)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(9.0))
+                    .text_size(px(14.5))
+                    .child(div().text_color(t.muted).child("Settings"))
+                    .child(div().text_color(t.muted).child("/"))
+                    .child(div().text_color(t.ink).font_weight(FontWeight::MEDIUM).child(if searching { "Search" } else { page.title() })),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .children(restore)
+                    .child(
+                        div()
+                            .id("settings-close")
+                            .size(px(30.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(999.0))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(t.pill_secondary))
+                            .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx)))
+                            .child(qubit_icon("x", 15.0, t.ink_soft)),
+                    ),
+            );
+
+        let search_focused = self.settings.search.read(cx).focus_handle(cx).is_focused(window);
+        let search = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(34.0))
+            .px(px(11.0))
+            .rounded(px(10.0))
+            .bg(t.pill_secondary)
+            .child(qubit_icon("search", 14.0, t.muted))
+            .child(div().flex_1().min_w_0().text_size(px(13.5)).child(self.settings.search.clone()))
+            .when(!search_focused && !searching, |d| d.child(keycap("/".into(), &t)));
+
+        let nav = div().flex().flex_col().gap(px(2.0)).children(NAV.iter().enumerate().map(|(gi, (label, pages))| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .when(gi > 0, |d| d.pt(px(14.0)))
+                .when_some(*label, |d, l| {
+                    d.child(div().px(px(12.0)).pb(px(4.0)).text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(t.muted).child(l))
+                })
+                .children(pages.iter().map(|&pg| {
+                    let on = pg == page && !searching;
+                    div()
+                        .id(SharedString::from(format!("settings-nav-{}", pg.title())))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .h(px(34.0))
+                        .px(px(12.0))
+                        .rounded(px(10.0))
+                        .cursor_pointer()
+                        .text_size(px(13.5))
+                        .text_color(if on { t.ink } else { t.ink_soft })
+                        .when(on, |d| d.bg(qubit_ui::menu_selected(&t)).font_weight(FontWeight::MEDIUM))
+                        .when(!on, |d| d.hover(|s| s.bg(qubit_ui::menu_hover(&t))))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.settings_go(pg, cx);
+                            window.focus(&this.settings.focus);
+                        }))
+                        .child(qubit_icon(pg.icon(), 15.0, if on { t.ink } else { t.muted }))
+                        .child(pg.title())
+                }))
+        }));
+
+        let sidebar = div()
+            .w(px(232.0))
+            .flex_shrink_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .p(px(10.0))
+            .rounded(px(11.0))
+            .bg(t.pane)
+            .child(search)
+            .child(div().id("settings-nav").flex_1().min_h_0().overflow_y_scroll().child(nav));
+
+        let content = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(header)
+            .child(
+                div().id(SharedString::from(format!("settings-scroll-{}", page.title()))).flex_1().min_h_0().overflow_y_scroll().child(
+                    div()
+                        .max_w(px(760.0))
+                        .mx_auto()
+                        .px(px(28.0))
+                        .pt(px(26.0 + (1.0 - enter) * 6.0))
+                        .pb(px(36.0))
+                        .opacity(0.4 + 0.6 * enter)
+                        .child(body),
+                ),
+            );
+
+        let modal = div()
+            .id("settings-modal")
+            .w(px(1000.0))
+            .max_w(relative(0.94))
+            .h(px(680.0))
+            .max_h(relative(0.9))
+            .mt(px((1.0 - shown) * 12.0))
+            .p(px(6.0))
+            .flex()
+            .rounded(px(16.0))
+            .bg(t.popover)
+            .border_1()
+            .border_color(t.rule)
+            .text_color(t.ink)
+            .font_family(FONT_SANS)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(sidebar)
+            .child(content);
+
+        div()
+            .id("settings")
+            .key_context("QubitSettings")
+            .track_focus(&self.settings.focus)
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                let k = &ev.keystroke;
+                let bare = !k.modifiers.modified();
+                match k.key.as_str() {
+                    "escape" if bare => {
+                        if this.settings.dropdown.is_some() {
+                            this.settings.dropdown = None;
+                            cx.notify();
+                        } else {
+                            this.close_settings(window, cx);
+                        }
+                    }
+                    "/" if bare => window.focus(&this.settings.search.read(cx).focus_handle(cx)),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .absolute()
+            .inset_0()
+            .occlude()
+            .bg(alpha(t.obsidian, 0.4 * shown))
+            .flex()
+            .items_center()
+            .justify_center()
+            .opacity(shown)
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_settings(window, cx)))
+            .child(modal)
+    }
+}
+
+/// A choice in a settings dropdown: the words and a check, no icon.
+fn option(id: SharedString, title: String, selected: bool, t: &QubitTheme) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(10.0))
+        .h(px(32.0))
+        .px(px(10.0))
+        .rounded(px(qubit_ui::MENU_ROW_RADIUS))
+        .bg(if selected { qubit_ui::menu_selected(t) } else { gpui::transparent_black() })
+        .cursor_pointer()
+        .hover(|s| s.bg(qubit_ui::menu_hover(t)))
+        .child(div().text_size(px(13.0)).text_color(t.ink).child(title))
+        .when(selected, |d| d.child(qubit_icon("check", 13.0, t.ink)))
+}
+
+fn keycap(label: String, t: &QubitTheme) -> gpui::Div {
+    div()
+        .h(px(22.0))
+        .min_w(px(22.0))
+        .px(px(6.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.0))
+        .bg(t.pill_secondary_hover)
+        .text_size(px(12.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(t.ink)
+        .child(label)
+}
+
+fn setting_line(r: Row, t: &QubitTheme) -> gpui::Div {
+    // Shortcut rows are a long list of names and keys: tighter than the settings above them.
+    let compact = r.page == Page::Keybindings && r.why.is_none() && r.warn.is_none();
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(20.0))
+        .px(px(18.0))
+        .py(px(if compact { 6.0 } else { 12.0 }))
+        .min_h(px(if compact { 44.0 } else { 54.0 }))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(3.0))
+                .min_w_0()
+                .child(div().text_size(px(14.0)).font_weight(FontWeight::MEDIUM).text_color(t.ink).child(r.label))
+                .when_some(r.why, |d, w| d.child(div().text_size(px(12.5)).line_height(px(17.0)).text_color(t.muted).child(w)))
+                .when_some(r.warn, |d, w| d.child(div().text_size(px(12.5)).text_color(red()).child(w))),
+        )
+        .child(div().flex_shrink_0().flex().justify_end().child(r.control))
+}

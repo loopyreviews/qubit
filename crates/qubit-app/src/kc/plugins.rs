@@ -208,7 +208,15 @@ impl Workspace {
         let context = self.active_context_name();
         let kubeconfig = context_kubeconfig(&context, &std::env::temp_dir().join("qubit-plugins"))
             .unwrap_or_else(|_| std::env::var("KUBECONFIG").unwrap_or_default());
-        let shell = std::env::var("SHELL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "/bin/zsh".into());
+        // The Shell setting, else the login shell.
+        let shell = self
+            .settings
+            .prefs
+            .shell
+            .clone()
+            .filter(|s| std::path::Path::new(s).exists())
+            .or_else(|| std::env::var("SHELL").ok().filter(|s| !s.trim().is_empty()))
+            .unwrap_or_else(|| "/bin/zsh".into());
         let mut env = vec![("PATH".to_string(), plugin_path())];
         if !kubeconfig.is_empty() {
             env.push(("KUBECONFIG".to_string(), OsString::from(kubeconfig)));
@@ -388,6 +396,8 @@ impl Workspace {
 
         // Foreground: a local PTY in a terminal tab.
         let term = cx.new(GhosttyTerminal::new);
+        let font = self.ssh.read(cx).prefs.terminal_font_px;
+        term.update(cx, |t, cx| t.set_font_size(font, cx));
         let sub = cx.subscribe(&term, move |this, _, ev: &TerminalEvent, cx| {
             let Some(i) = this.kc.dock.index_of(id) else { return };
             let RunBody::Terminal { pty: Some(pty), .. } = &mut this.kc.dock.runs[i].body else { return };

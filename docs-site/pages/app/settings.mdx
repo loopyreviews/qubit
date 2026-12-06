@@ -1,22 +1,39 @@
 ---
 title: Settings
-description: Terminal, security, sync and account settings.
+description: Theme, shortcuts, clusters, logs, terminal, SSH, sync and account settings.
 icon: settings
 ---
+
+Open **Settings** with ⌘, the gear in the top bar, or ⌘K **Settings**. Pages are in the sidebar;
+type in **Search** (or press /) to find any setting or shortcut. Changes apply as you make them and
+stay on this Mac. **Restore defaults** resets the page you're on.
+
+| Page | Settings |
+| --- | --- |
+| **General** | **Open in** (last used, Kubernetes or SSH), **Automatic updates**, **Check now**, the **Welcome tour** |
+| **Appearance** | **Theme** (System, Light or Dark), **Interface zoom**, **Reduce motion**, **Sidebar at launch** |
+| **Keybindings** | Every shortcut. Click one and press the new keys; Esc cancels, Delete removes it, ↺ puts the default back. A shortcut that clashes with another says so. |
+| **Clusters** | **Start view**, **Rows per page**, **Live refresh** (off to 1 min, 8 s by default), **Hide managed fields**, **Read-only by default** |
+| **Logs** | **Lines to load**, **Timestamps**, **Wrap lines** |
+| **Terminal** | **Font size** for pod shells, the dock and SSH; the dock's **Shell** |
+| **Connections** | SSH **Keepalive**, **Host layout**, **Auto-lock**, and a way to the vault's own settings |
+| **About** | Version, website, docs and the data folder |
+
+## Vault settings
 
 In SSH mode, **Settings** is at the bottom of the sidebar. Changes apply as you make them.
 
 <img className="shot window light-only" src="/images/app/ssh-settings-light.webp" alt="Qubit's Settings: Terminal, Security, Sync and Account" />
 <img className="shot window dark-only" src="/images/app/ssh-settings-dark.webp" alt="Qubit's Settings: Terminal, Security, Sync and Account" />
 
-## Terminal
+### Terminal
 
 | Setting | Options | Default |
 | --- | --- | --- |
 | **Font size** | 11, 12, 13, 14, 15, 16, 18 | 12 |
 | **Keepalive** | Off, 15 s, 30 s, 1 min, 2 min. Used by hosts without their own. | 30 s |
 
-## Security
+### Security
 
 | Setting | |
 | --- | --- |
@@ -24,14 +41,14 @@ In SSH mode, **Settings** is at the bottom of the sidebar. Changes apply as you 
 | **Two-factor** | **Turn on** to ask for a code when signing in on a new device. Needs a sync server. See [Two-factor](/security/two-factor). |
 | **Lock now** | **Lock** locks the vault right away (⌘L). |
 
-## Sync
+### Sync
 
 | Setting | |
 | --- | --- |
 | **Server** | **Qubit Cloud**, your server's address, or **This Mac only**. |
 | **Status** | When the vault last synced, and **Sync now**. |
 
-## Account
+### Account
 
 Your name and email, your **Key fingerprint** (teammates compare it before
 [confirming you](/teams/confirming-members)), and **Sign out**, which erases this Mac's copy of the
@@ -39,6 +56,6 @@ vault.
 
 ## Appearance
 
-Qubit follows macOS's light or dark appearance. Switch with the sun or moon in the top bar, ⌘⇧L, or
-⌘K **Toggle Light / Dark Theme**. Zoom the whole window with ⌘+ and ⌘−, from 70% to 160%; ⌘0 resets
-it.
+Qubit follows macOS's light or dark appearance until you pick one in **Settings → Appearance**, with
+the sun or moon in the top bar, or ⌘⇧L. Zoom the whole window with ⌘+ and ⌘−; ⌘0 resets it. Zoom
+and theme are remembered.

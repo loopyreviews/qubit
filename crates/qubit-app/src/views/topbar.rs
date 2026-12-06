@@ -306,17 +306,18 @@ impl Workspace {
                             &t,
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            let next = match QubitTheme::of(cx).mode {
-                                Mode::Light => Mode::Dark,
-                                Mode::Dark => Mode::Light,
-                            };
-                            qubit_ui::set_mode(cx, next);
+                            this.toggle_theme(cx);
+                            let next = QubitTheme::of(cx).mode;
                             this.toast = Some(format!(
                                 "Switched to {} mode",
                                 if next == Mode::Dark { "Dark" } else { "Light" }
                             ));
                             cx.notify();
                         })),
+                    )
+                    .child(
+                        qubit_icon_button("settings-btn", "settings", &t)
+                            .on_click(cx.listener(|this, _, window, cx| this.open_settings(None, window, cx))),
                     )
                     .when(ssh_mode && ssh_unlocked, |d| {
                         d.child(

@@ -4,7 +4,7 @@
 
 use crate::snapshot;
 use gpui::{
-    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight, KeyBinding,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, FontWeight,
     MouseButton, MouseDownEvent, MouseMoveEvent, Render, ScrollStrategy,
     Subscription, Task, UniformListScrollHandle, Window, actions, div, prelude::*,
 };
@@ -28,6 +28,7 @@ actions!(
     qubit_workspace,
     [
         Quit,
+        OpenSettings,
         OpenPalette,
         ToggleSidebar,
         RefreshCluster,
@@ -81,82 +82,9 @@ actions!(
     ]
 );
 
+/// Every shortcut, from the keymap table (with this Mac's changes): see `crate::settings::keymap`.
 pub fn bind_keys(cx: &mut App) {
-    let ctx = Some("QubitWorkspace");
-    let non_term = Some("QubitWorkspace && !GhosttyTerminal && !CodeEditor");
-    cx.bind_keys([
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-=", ZoomIn, None),
-        KeyBinding::new("cmd-+", ZoomIn, None),
-        KeyBinding::new("cmd--", ZoomOut, None),
-        KeyBinding::new("cmd-0", ZoomReset, None),
-        KeyBinding::new("cmd-k", OpenPalette, ctx),
-        KeyBinding::new("cmd-b", ToggleSidebar, ctx),
-        KeyBinding::new("cmd-r", RefreshCluster, ctx),
-        KeyBinding::new("cmd-shift-l", ToggleTheme, ctx),
-        KeyBinding::new("cmd-f", FocusFilter, ctx),
-        KeyBinding::new("cmd-c", CopySelection, non_term),
-        KeyBinding::new("cmd-a", SelectAllText, non_term),
-        KeyBinding::new("escape", EscapeAll, non_term),
-        KeyBinding::new("up", NavUp, non_term),
-        KeyBinding::new("down", NavDown, non_term),
-        KeyBinding::new("enter", NavConfirm, non_term),
-        KeyBinding::new("cmd-1", JumpOverview, ctx),
-        KeyBinding::new("cmd-2", JumpPods, ctx),
-        KeyBinding::new("cmd-3", JumpDeployments, ctx),
-        KeyBinding::new("cmd-4", JumpNodes, ctx),
-        KeyBinding::new("cmd-5", JumpServices, ctx),
-        KeyBinding::new("cmd-6", JumpEvents, ctx),
-        KeyBinding::new("cmd-shift-m", ToggleMode, ctx),
-        KeyBinding::new("ctrl-`", ToggleDock, Some("QubitWorkspace && !ssh_mode")),
-    ]);
-    // The dock's tabs, like the SSH terminal's: ⌘T, ⌘W, ⌘⇧[ / ⌘⇧], ⌃Tab, and ⌘1–9 while the dock
-    // has focus (elsewhere ⌘1–6 still jump between views).
-    let k8s = Some("QubitWorkspace && !ssh_mode");
-    let dock = Some("QubitWorkspace && !ssh_mode && QubitDock");
-    cx.bind_keys([
-        KeyBinding::new("cmd-t", DockNewTab, k8s),
-        KeyBinding::new("cmd-w", DockCloseTab, k8s),
-        KeyBinding::new("cmd-shift-]", DockNextTab, k8s),
-        KeyBinding::new("cmd-}", DockNextTab, k8s),
-        KeyBinding::new("cmd-shift-[", DockPrevTab, k8s),
-        KeyBinding::new("cmd-{", DockPrevTab, k8s),
-        KeyBinding::new("ctrl-tab", DockNextTab, k8s),
-        KeyBinding::new("ctrl-shift-tab", DockPrevTab, k8s),
-        KeyBinding::new("cmd-1", DockTab1, dock),
-        KeyBinding::new("cmd-2", DockTab2, dock),
-        KeyBinding::new("cmd-3", DockTab3, dock),
-        KeyBinding::new("cmd-4", DockTab4, dock),
-        KeyBinding::new("cmd-5", DockTab5, dock),
-        KeyBinding::new("cmd-6", DockTab6, dock),
-        KeyBinding::new("cmd-7", DockTab7, dock),
-        KeyBinding::new("cmd-8", DockTab8, dock),
-        KeyBinding::new("cmd-9", DockTab9, dock),
-    ]);
-    // SSH mode: registered after the Kubernetes keys so they win at the same context depth.
-    let ssh = Some("QubitWorkspace && ssh_mode");
-    cx.bind_keys([
-        KeyBinding::new("cmd-t", SshNewConnection, ssh),
-        KeyBinding::new("cmd-w", SshCloseTab, ssh),
-        KeyBinding::new("cmd-shift-]", SshNextTab, ssh),
-        KeyBinding::new("cmd-}", SshNextTab, ssh),
-        KeyBinding::new("cmd-shift-[", SshPrevTab, ssh),
-        KeyBinding::new("cmd-{", SshPrevTab, ssh),
-        // Ctrl+Tab cycles sessions like a browser; bound here so the terminal never sees it.
-        KeyBinding::new("ctrl-tab", SshNextTab, ssh),
-        KeyBinding::new("ctrl-shift-tab", SshPrevTab, ssh),
-        KeyBinding::new("cmd-n", SshNewHost, ssh),
-        KeyBinding::new("cmd-l", SshLock, ssh),
-        KeyBinding::new("cmd-1", SshTab1, ssh),
-        KeyBinding::new("cmd-2", SshTab2, ssh),
-        KeyBinding::new("cmd-3", SshTab3, ssh),
-        KeyBinding::new("cmd-4", SshTab4, ssh),
-        KeyBinding::new("cmd-5", SshTab5, ssh),
-        KeyBinding::new("cmd-6", SshTab6, ssh),
-        KeyBinding::new("cmd-7", SshTab7, ssh),
-        KeyBinding::new("cmd-8", SshTab8, ssh),
-        KeyBinding::new("cmd-9", SshTab9, ssh),
-    ]);
+    crate::settings::keymap::bind_all(cx, &crate::settings::AppSettings::load().keybindings);
 }
 
 /// Shared multi-threaded Tokio runtime for all Kubernetes HTTP/2, log stream, and exec tasks.
@@ -452,6 +380,7 @@ pub enum PaletteItem {
     SwitchMode(bool),
     CheckForUpdates,
     ShowTour,
+    OpenSettings,
     OpenAgents,
     OpenTerminal,
     Ssh(SshPaletteItem),
@@ -573,6 +502,8 @@ pub struct Workspace {
     _subs: Vec<Subscription>,
     /// Logs, Helm, plugins and hotkeys (see `crate::kc`).
     pub kc: crate::kc::KcState,
+    /// The settings modal and this Mac's settings.
+    pub settings: crate::settings::SettingsUi,
 }
 
 impl Workspace {
@@ -688,9 +619,16 @@ impl Workspace {
         }));
         ssh.update(cx, |s, cx| s.start(window, cx));
         let agents = crate::agents::AgentsUi::new(ssh.read(cx).vault.clone(), ssh.read(cx).demo, cx);
+        let settings = crate::settings::SettingsUi::new(window, cx);
         let ssh_mode = std::env::var("QUBIT_SSH_DEMO").ok().as_deref() == Some("1")
             || std::env::var("QUBIT_SSH_VIEW").is_ok()
-            || std::env::var("QUBIT_APP_MODE").ok().as_deref() == Some("ssh");
+            || std::env::var("QUBIT_APP_MODE").ok().as_deref() == Some("ssh")
+            || (std::env::var_os("QUBIT_APP_MODE").is_none() && Self::launch_in_ssh(&settings.prefs));
+        subs.push(cx.observe_window_appearance(window, |this, window, cx| {
+            if this.settings.prefs.theme == crate::settings::ThemePref::System {
+                this.apply_theme(window, cx);
+            }
+        }));
 
         // Start with demo data already populated if demo is chosen so first frame is instantaneous!
         let initial_demo = contexts
@@ -811,7 +749,9 @@ impl Workspace {
             _snapshot_task: None,
             _subs: subs,
             kc: crate::kc::KcState::new(),
+            settings,
         };
+        ws.apply_launch_settings(window, cx);
 
         if initial_demo {
             ws.record_telemetry_sample(true);
@@ -956,11 +896,18 @@ impl Workspace {
         if !self.is_demo_active() {
             self.refresh_cluster(cx);
         }
+        // Every `refresh_secs` (a setting; 0 = off, checked again every few seconds).
         self._watch_task = Some(cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(Duration::from_secs(8)).await;
+            let secs = this.update(cx, |ws, _| ws.settings.prefs.refresh_secs).unwrap_or(8);
+            cx.background_executor().timer(Duration::from_secs(if secs == 0 { 3 } else { secs as u64 })).await;
             let should_refresh = this
                 .update(cx, |ws, _| {
-                    ws.live_watch && !ws.loading && !ws.fetching && !ws.is_demo_active()
+                    secs > 0
+                        && ws.settings.prefs.refresh_secs > 0
+                        && ws.live_watch
+                        && !ws.loading
+                        && !ws.fetching
+                        && !ws.is_demo_active()
                 })
                 .unwrap_or(false);
             if should_refresh {
@@ -2014,6 +1961,7 @@ impl Workspace {
         all.push(PaletteItem::ToggleLiveWatch);
         all.push(PaletteItem::CheckForUpdates);
         all.push(PaletteItem::ShowTour);
+        all.push(PaletteItem::OpenSettings);
         all.push(PaletteItem::OpenAgents);
         all.push(PaletteItem::OpenTerminal);
 
@@ -2086,6 +2034,7 @@ impl Workspace {
             return;
         }
         self.ssh_mode = on;
+        self.remember_mode(cx);
         self.mode_gen = self.mode_gen.wrapping_add(1);
         self.popover = ActivePopover::None;
         if on {
@@ -2167,6 +2116,10 @@ impl Workspace {
             }
             PaletteItem::CheckForUpdates => self.check_for_updates(true, cx),
             PaletteItem::ShowTour => self.open_tour(window, cx),
+            PaletteItem::OpenSettings => {
+                self.open_settings(Some(crate::settings::Page::General), window, cx);
+                return;
+            }
             PaletteItem::OpenAgents => self.agents_open(crate::agents::Tab::Access, cx),
             PaletteItem::OpenTerminal => self.kc_open_shell(window, cx),
             PaletteItem::Ssh(item) => {
@@ -2208,8 +2161,7 @@ impl Workspace {
     }
 
     fn on_toggle_theme(&mut self, _: &ToggleTheme, _: &mut Window, cx: &mut Context<Self>) {
-        let next = QubitTheme::of(cx).mode.toggled();
-        qubit_ui::set_mode(cx, next);
+        self.toggle_theme(cx);
     }
 
     fn on_focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<Self>) {
@@ -2248,6 +2200,7 @@ impl Workspace {
         self.zoom = ((self.zoom + 0.1) * 10.0).round() / 10.0;
         self.zoom = self.zoom.clamp(0.7, 1.6);
         self.toast = Some(format!("Zoom {}%", (self.zoom * 100.0).round() as i32));
+        self.remember_zoom(cx);
         cx.notify();
     }
 
@@ -2255,12 +2208,14 @@ impl Workspace {
         self.zoom = ((self.zoom - 0.1) * 10.0).round() / 10.0;
         self.zoom = self.zoom.clamp(0.7, 1.6);
         self.toast = Some(format!("Zoom {}%", (self.zoom * 100.0).round() as i32));
+        self.remember_zoom(cx);
         cx.notify();
     }
 
     fn on_zoom_reset(&mut self, _: &ZoomReset, _: &mut Window, cx: &mut Context<Self>) {
         self.zoom = 1.0;
         self.toast = Some("Zoom 100%".into());
+        self.remember_zoom(cx);
         cx.notify();
     }
 
@@ -2539,6 +2494,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &DockTab7, w, cx| this.kc_select_run(6, w, cx)))
             .on_action(cx.listener(|this, _: &DockTab8, w, cx| this.kc_select_run(7, w, cx)))
             .on_action(cx.listener(|this, _: &DockTab9, w, cx| this.kc_select_run(8, w, cx)))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(None, window, cx)))
             .on_action(cx.listener(Self::on_refresh))
             .on_action(cx.listener(Self::on_toggle_theme))
             .on_action(cx.listener(Self::on_focus_filter))
@@ -2775,6 +2731,7 @@ impl Render for Workspace {
             .child(self.render_palette(window, cx))
             // The welcome tour, a modal over everything else
             .when_some(self.tour, |d, tour| d.child(self.render_tour(tour, window, cx)))
+            .when(self.settings.open, |d| d.child(self.render_settings(window, cx)))
             .children(self.render_agents_layer(window, cx))
             // SFTP transfer cards, bottom right, above the toast while it shows
             .child(self.ssh.update(cx, |s, cx| s.render_transfers(toast_p * 46.0, window, cx)))

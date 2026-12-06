@@ -102,6 +102,29 @@ impl Workspace {
         if !self.updater.enabled {
             return;
         }
+        if self.settings.prefs.auto_update {
+            self.start_update_loop(cx);
+        }
+        self._update_on_quit = Some(cx.on_app_quit(|ws, _| {
+            if ws.updater.ready_version().is_some() {
+                // Quitting is the restart: swap in the new app without opening it.
+                let _ = ws.spawn_installer(false);
+            }
+            async {}
+        }));
+    }
+
+    /// The automatic updates setting: start or stop the periodic check.
+    pub fn set_auto_update(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.settings_set(cx, |p| p.auto_update = on);
+        if !on {
+            self._update_loop = None;
+        } else if self.updater.enabled && self._update_loop.is_none() {
+            self.start_update_loop(cx);
+        }
+    }
+
+    fn start_update_loop(&mut self, cx: &mut Context<Self>) {
         self._update_loop = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FIRST_CHECK).await;
             loop {
@@ -110,13 +133,6 @@ impl Workspace {
                 }
                 cx.background_executor().timer(INTERVAL).await;
             }
-        }));
-        self._update_on_quit = Some(cx.on_app_quit(|ws, _| {
-            if ws.updater.ready_version().is_some() {
-                // Quitting is the restart: swap in the new app without opening it.
-                let _ = ws.spawn_installer(false);
-            }
-            async {}
         }));
     }
 

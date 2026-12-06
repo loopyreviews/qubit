@@ -3,6 +3,7 @@
 mod kc;
 mod agents;
 mod onboarding;
+mod settings;
 mod snapshot;
 mod ssh;
 mod updater;
