@@ -29,8 +29,8 @@ impl SshWorkspace {
         for v in vaults {
             let id = v.id;
             let (icon, desc) = match v.owner {
-                VaultOwner::Personal => ("user", format!("Only you · {} items", v.item_count)),
-                VaultOwner::Org(_) => ("building", format!("{} · {} items", v.my_role.label(), v.item_count)),
+                VaultOwner::Personal => ("user", format!("{} items", v.item_count)),
+                VaultOwner::Org(_) => ("building", format!("{} items", v.item_count)),
             };
             opts.push(
                 menu_option(SharedString::from(format!("vault-{id}")), icon, None, self.vault_name(id), Some(desc.into()), current == Some(id), &t)
@@ -38,7 +38,7 @@ impl SshWorkspace {
                     .into_any_element(),
             );
         }
-        let menu = open.then(|| self.dropdown_menu(Dropdown::VaultPicker, 300.0, 34.0, opts, window, cx));
+        let menu = open.then(|| self.dropdown_menu(Dropdown::VaultPicker, 320.0, 34.0, opts, window, cx));
         div()
             .relative()
             .child(

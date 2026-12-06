@@ -5,7 +5,7 @@ use super::editor::short_fp;
 use super::modal::{Modal, Sheet};
 use super::widgets::{
     Tone, badge, btn, copy_btn, empty_state, field, form_field, icon_btn, list_page, list_row,
-    menu_option, mono_pill, page_header, row_settle, row_title, search_field, section_title,
+    choice_option, mono_pill, page_header, row_settle, row_title, search_field, section_title,
 };
 use super::{Dropdown, F, SshWorkspace, validate};
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*};
@@ -142,7 +142,7 @@ impl SshWorkspace {
             .iter()
             .map(|(alg, desc)| {
                 let alg = *alg;
-                menu_option(
+                choice_option(
                     SharedString::from(format!("alg-{alg:?}")),
                     "key",
                     None,
@@ -221,7 +221,7 @@ impl SshWorkspace {
             && !self.val(F::IUsername, cx).trim().is_empty()
             && validate::username(&self.val(F::IUsername, cx)).is_none();
         let mut opts: Vec<AnyElement> = vec![
-            menu_option("ik-none", "minus", None, "No key", Some("Password only".into()), key.is_none(), &t)
+            choice_option("ik-none", "minus", None, "No key", Some("Password only".into()), key.is_none(), &t)
                 .on_click(cx.listener(|this, _, _, cx| this.set_identity_key(None, cx)))
                 .into_any_element(),
         ];
@@ -234,7 +234,7 @@ impl SshWorkspace {
             .collect();
         for (kid, label, desc) in keys {
             opts.push(
-                menu_option(SharedString::from(format!("ik-{kid}")), "key", None, label, Some(desc.into()), key == Some(kid), &t)
+                choice_option(SharedString::from(format!("ik-{kid}")), "key", None, label, Some(desc.into()), key == Some(kid), &t)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_identity_key(Some(kid), cx)))
                     .into_any_element(),
             );

@@ -6,7 +6,7 @@ use super::resolve::{self, Defaults, ItemIndex};
 use super::terminal::{KeySource, PendingHostKey};
 use super::widgets::{
     Tone, badge, btn, bytes, empty_state, field, form_field, green, icon_btn, list_page, list_row,
-    menu_option, page_header, parse_color, red, row_settle, search_field, status_dot, switch,
+    choice_option, page_header, parse_color, red, row_settle, search_field, status_dot, switch,
 };
 use super::{Dropdown, F, SshWorkspace, validate};
 use gpui::{AnyElement, Context, FontWeight, SharedString, Task, Window, div, prelude::*};
@@ -311,7 +311,7 @@ impl SshWorkspace {
         let kind_opts: Vec<AnyElement> = [ForwardKind::Local, ForwardKind::Remote, ForwardKind::Dynamic]
             .into_iter()
             .map(|k| {
-                menu_option(SharedString::from(format!("fk-{k:?}")), "arrows-exchange", None, kind_label(k), Some(kind_desc(k).into()), k == kind, &t)
+                choice_option(SharedString::from(format!("fk-{k:?}")), "arrows-exchange", None, kind_label(k), Some(kind_desc(k).into()), k == kind, &t)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_forward_modal(cx, |kd, _, _| *kd = k)))
                     .into_any_element()
             })
@@ -326,7 +326,7 @@ impl SshWorkspace {
         let host_opts: Vec<AnyElement> = hosts
             .into_iter()
             .map(|(hid, name, target, os, color)| {
-                menu_option(SharedString::from(format!("fh-{hid}")), os, parse_color(color.as_deref()), name, Some(target.into()), host == Some(hid), &t)
+                choice_option(SharedString::from(format!("fh-{hid}")), os, parse_color(color.as_deref()), name, Some(target.into()), host == Some(hid), &t)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_forward_modal(cx, |_, h, _| *h = Some(hid))))
                     .into_any_element()
             })

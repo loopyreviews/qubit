@@ -361,18 +361,19 @@ impl Workspace {
                                 .flex()
                                 .items_center()
                                 .justify_between()
-                                .h(px(32.0))
-                                .px(px(10.0))
+                                .h(px(qubit_ui::MENU_ROW_H))
+                                .pl(px(10.0))
+                                .pr(px(4.0))
                                 .rounded(px(qubit_ui::MENU_ROW_RADIUS))
                                 .child(
                                     div()
                                         .flex()
                                         .items_center()
-                                        .gap(px(9.0))
-                                        .child(qubit_icon("layers", 14.0, t.muted))
+                                        .gap(px(9.5))
+                                        .child(qubit_icon("layers", qubit_ui::MENU_ICON, t.ink))
                                         .child(
                                             div()
-                                                .text_size(px(12.5))
+                                                .text_size(px(qubit_ui::MENU_TEXT))
                                                 .text_color(t.ink)
                                                 .child("Replicas"),
                                         ),
@@ -503,7 +504,7 @@ impl Workspace {
                     .when(can_delete && !ro, |d| {
                         let ns_del = row_ns.clone();
                         let name_del = row_name.clone();
-                        d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
+                        d.child(qubit_ui::menu_separator(&t))
                             .child(
                                 action_menu_row("delete-res-btn", "trash", "Delete", true, &t)
                                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -517,7 +518,7 @@ impl Workspace {
                             )
                     })
                     .when(ro, |d| {
-                        d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
+                        d.child(qubit_ui::menu_separator(&t))
                             .child(self.ka_read_only_row(&t))
                     }),
             )
@@ -1414,32 +1415,7 @@ fn action_menu_row(
     danger: bool,
     t: &QubitTheme,
 ) -> gpui::Stateful<gpui::Div> {
-    let fg = if danger { t.err } else { t.ink };
-    let icon_col = if danger { t.err } else { t.muted };
-    let hover_bg = if danger { alpha(t.err, 0.12) } else { qubit_ui::menu_hover(&t) };
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(9.0))
-        .h(px(32.0))
-        .px(px(10.0))
-        .rounded(px(qubit_ui::MENU_ROW_RADIUS))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
-        .child(qubit_icon(icon, 14.0, icon_col))
-        .child(
-            div()
-                .font_family(FONT_SANS)
-                .text_size(px(12.5))
-                .font_weight(if danger {
-                    FontWeight::MEDIUM
-                } else {
-                    FontWeight::NORMAL
-                })
-                .text_color(fg)
-                .child(label),
-        )
+    qubit_ui::menu_item(id, icon, label).danger(danger).render(t)
 }
 
 fn section_title(label: &str, t: &QubitTheme) -> impl IntoElement {

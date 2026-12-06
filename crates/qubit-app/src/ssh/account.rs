@@ -1,7 +1,7 @@
 //! Account screens driven by `VaultState`: onboarding (this Mac only, Qubit Cloud, self-hosted;
 //! create or sign in), the one-time recovery kit, unlock, and password recovery.
 
-use super::widgets::{Tone, btn, error_line, field, form_field, menu_option};
+use super::widgets::{Tone, btn, choice_option, error_line, field, form_field};
 use super::{F, QUBIT_CLOUD_URL, SshWorkspace, validate};
 use gpui::{Context, FontWeight, ObjectFit, SharedString, Window, div, img, prelude::*, relative};
 use qubit_model::VaultState;
@@ -397,7 +397,7 @@ impl SshWorkspace {
             .child(
                 div().flex().flex_col().gap(px(2.0)).children(places.into_iter().map(
                     |(w, icon, title, desc)| {
-                        menu_option(
+                        choice_option(
                             SharedString::from(format!("ob-place-{title}")),
                             icon,
                             None,

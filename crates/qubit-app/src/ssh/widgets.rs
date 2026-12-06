@@ -337,8 +337,22 @@ pub fn menu_panel(t: &QubitTheme) -> Div {
     qubit_ui::qubit_menu(t)
 }
 
-/// Menu option: icon, title, one-line description, check when selected.
+/// Menu option: icon, title, a muted value on the right, a check when selected.
 pub fn menu_option(
+    id: impl Into<ElementId>,
+    icon: &'static str,
+    icon_color: Option<Hsla>,
+    title: impl Into<SharedString>,
+    desc: Option<SharedString>,
+    selected: bool,
+    t: &QubitTheme,
+) -> Stateful<Div> {
+    qubit_ui::menu_item(id, icon, title).icon_color(icon_color).detail(desc).checked(selected).render(t)
+}
+
+/// A choice in a list inside a sheet (not a dropdown): icon, title, the line that explains it,
+/// a check when chosen.
+pub fn choice_option(
     id: impl Into<ElementId>,
     icon: &'static str,
     icon_color: Option<Hsla>,
@@ -358,34 +372,19 @@ pub fn menu_option(
         .bg(if selected { qubit_ui::menu_selected(t) } else { gpui::transparent_black() })
         .cursor_pointer()
         .hover(|s| s.bg(qubit_ui::menu_hover(t)))
-        .child(qubit_icon(icon, 14.0, icon_color.unwrap_or(t.ink_soft)))
+        .child(qubit_ui::qubit_glyph(icon, 15.0, icon_color.unwrap_or(t.ink)))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .child(
-                    div()
-                        .text_size(px(12.5))
-                        .line_height(px(15.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.ink)
-                        .truncate()
-                        .child(title.into()),
-                )
+                .child(div().text_size(px(13.0)).line_height(px(16.0)).text_color(t.ink).truncate().child(title.into()))
                 .when_some(desc, |d, s| {
-                    d.child(
-                        div()
-                            .text_size(px(11.5))
-                            .line_height(px(15.0))
-                            .text_color(t.muted)
-                            .truncate()
-                            .child(s),
-                    )
+                    d.child(div().text_size(px(11.5)).line_height(px(15.0)).text_color(t.muted).truncate().child(s))
                 }),
         )
-        .when(selected, |d| d.child(qubit_icon("check", 13.0, t.ink)))
+        .when(selected, |d| d.child(qubit_icon("check", 14.0, t.ink)))
 }
 
 /// Context menu row; destructive rows are solid red.
@@ -396,30 +395,7 @@ pub fn menu_row(
     danger: bool,
     t: &QubitTheme,
 ) -> Stateful<Div> {
-    let (bg, fg, ic, hover) = if danger {
-        (red(), gpui::white(), gpui::white(), alpha(red(), 0.86))
-    } else {
-        (gpui::transparent_black(), t.ink, t.muted, qubit_ui::menu_hover(t))
-    };
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(9.0))
-        .h(px(32.0))
-        .px(px(10.0))
-        .rounded(px(qubit_ui::MENU_ROW_RADIUS))
-        .bg(bg)
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .child(qubit_icon(icon, 13.5, ic))
-        .child(
-            div()
-                .text_size(px(12.5))
-                .font_weight(if danger { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                .text_color(fg)
-                .child(label.into()),
-        )
+    qubit_ui::menu_item(id, icon, label).danger(danger).render(t)
 }
 
 /// Text with a vertical motion-blur smear proportional to `blur` (0 = sharp).

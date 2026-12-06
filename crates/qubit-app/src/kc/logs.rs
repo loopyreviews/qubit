@@ -1141,7 +1141,7 @@ impl Workspace {
         let all = self.kc.logs.all_containers;
         let current = self.active_container.clone().or_else(|| row.containers.first().map(|c| c.name.clone()));
         let mut items: Vec<AnyElement> = vec![
-            menu_option("kc-ctr-all", "stack-2", None, "All containers", Some("Every container, each line tagged".into()), all, &t)
+            menu_option("kc-ctr-all", "stack-2", None, "All containers", None, all, &t)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.kc.menu = None;
                     this.kc.logs.all_containers = true;
@@ -1233,19 +1233,19 @@ impl Workspace {
                     this.kc_copy_logs(false, cx);
                 }))
                 .into_any_element(),
-            menu_option("kc-log-copy-vis", "eye", None, "Copy visible", Some("Lines on screen".into()), false, &t)
+            menu_option("kc-log-copy-vis", "eye", None, "Copy visible", None, false, &t)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.kc.menu = None;
                     this.kc_copy_logs(true, cx);
                 }))
                 .into_any_element(),
-            menu_option("kc-log-save", "download", None, "Save to file", Some("Shown lines, as plain text".into()), false, &t)
+            menu_option("kc-log-save", "download", None, "Save to file", None, false, &t)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.kc.menu = None;
                     this.kc_save_logs(cx);
                 }))
                 .into_any_element(),
-            menu_option("kc-log-clear", "eraser", None, "Clear", Some("Keeps streaming".into()), false, &t)
+            menu_option("kc-log-clear", "eraser", None, "Clear", None, false, &t)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.kc.menu = None;
                     this.kc.logs.clear();

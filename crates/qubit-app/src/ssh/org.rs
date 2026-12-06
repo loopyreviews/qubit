@@ -4,7 +4,7 @@
 use super::modal::{Modal, Sheet, display_member, note};
 use super::widgets::{
     Tone, ago, avatar, badge, btn, code_block, copy_btn, empty_state, field, form_field, green,
-    icon_btn, left, list_page, list_row, menu_option, menu_row, mono_pill, page_header, role_badge,
+    icon_btn, left, list_page, list_row, choice_option, menu_option, menu_row, mono_pill, page_header, role_badge,
     row_settle, row_title, search_field, section_title, you_badge,
 };
 use super::{Dropdown, F, QUBIT_CLOUD_URL, SshView, SshWorkspace, validate};
@@ -165,7 +165,7 @@ impl SshWorkspace {
             .iter()
             .map(|(r, desc)| {
                 let r = *r;
-                menu_option(SharedString::from(format!("inv-role-{r:?}")), role_icon(r), Some(super::widgets::role_color(r)), r.label(), Some((*desc).into()), r == role, &t)
+                choice_option(SharedString::from(format!("inv-role-{r:?}")), role_icon(r), Some(super::widgets::role_color(r)), r.label(), Some((*desc).into()), r == role, &t)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.dropdown = None;
                         if let Some(Modal::Invite { role }) = this.modal.as_mut() {

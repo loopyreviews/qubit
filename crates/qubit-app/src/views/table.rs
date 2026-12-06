@@ -1795,63 +1795,14 @@ impl Workspace {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(
-                        div()
-                            .px(px(10.0))
-                            .py(px(4.0))
-                            .font_family(FONT_SANS)
-                            .text_size(px(11.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(t.muted)
-                            .child("Group by"),
-                    )
+                    .child(qubit_ui::menu_heading("Group by", &t))
                     .children(options.into_iter().enumerate().map(|(i, opt)| {
-                        let selected = opt == active;
-                        div()
-                            .id(("grp-opt", i))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.0))
-                            .px(px(10.0))
-                            .py(px(6.5))
-                            .rounded(px(qubit_ui::MENU_ROW_RADIUS))
-                            .bg(if selected {
-                                qubit_ui::menu_selected(&t)
-                            } else {
-                                gpui::transparent_black()
-                            })
-                            .cursor_pointer()
-                            .hover(|s| s.bg(qubit_ui::menu_hover(&t)))
+                        qubit_ui::menu_item(("grp-opt", i), opt.icon(), opt.label())
+                            .checked(opt == active)
+                            .render(&t)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.set_group_by(opt, cx);
                             }))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.0))
-                                    .min_w_0()
-                                    .child(qubit_icon(
-                                        opt.icon(),
-                                        13.0,
-                                        if selected { t.ink } else { t.muted },
-                                    ))
-                                    .child(
-                                        div()
-                                            .font_family(FONT_SANS)
-                                            .text_size(px(12.5))
-                                            .font_weight(if selected {
-                                                FontWeight::MEDIUM
-                                            } else {
-                                                FontWeight::NORMAL
-                                            })
-                                            .text_color(t.ink)
-                                            .truncate()
-                                            .child(opt.label()),
-                                    ),
-                            )
-                            .when(selected, |d| d.child(qubit_icon("check", 13.0, t.ink)))
                     })),
             )
             .into_any_element()
@@ -1895,7 +1846,7 @@ impl Workspace {
         let menu_w = 232.0f32 * self.zoom;
         let ka_count = if is_bulk { 0 } else { self.ka_menu_actions(&row).len() };
         let kc_rows = if is_bulk { 0 } else { self.kc_menu_row_count(&row) };
-        let menu_h = (if is_bulk { 188.0 } else { 290.0 } + 32.0 * ka_count as f32 + kc_rows as f32 * 30.0) * self.zoom;
+        let menu_h = (if is_bulk { 188.0 } else { 290.0 } + 31.0 * ka_count as f32 + kc_rows as f32 * 31.0) * self.zoom;
         let x = raw_x.min((f32::from(vp.width) - menu_w - 10.0).max(8.0)).max(8.0);
         let y = raw_y.min((f32::from(vp.height) - menu_h - 10.0).max(8.0)).max(8.0);
 
@@ -1937,33 +1888,7 @@ impl Workspace {
             .join("\n");
 
         let menu_row = |id: &'static str, icon: &'static str, label: String, danger: bool| {
-            let fg = if danger { t.err } else { t.ink };
-            let icon_col = if danger { t.err } else { t.muted };
-            let hover_bg = if danger { alpha(t.err, 0.12) } else { qubit_ui::menu_hover(&t) };
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .gap(px(9.0))
-                .h(px(30.0))
-                .px(px(10.0))
-                .rounded(px(qubit_ui::MENU_ROW_RADIUS))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
-                .child(qubit_icon(icon, 13.5, icon_col))
-                .child(
-                    div()
-                        .font_family(FONT_SANS)
-                        .text_size(px(12.5))
-                        .font_weight(if danger {
-                            FontWeight::MEDIUM
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .text_color(fg)
-                        .truncate()
-                        .child(label),
-                )
+            qubit_ui::menu_item(id, icon, label).danger(danger).render(&t)
         };
         let ka_rows = if is_bulk {
             Vec::new()
@@ -2014,16 +1939,8 @@ impl Workspace {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .px(px(10.0))
-                                    .py(px(4.0))
-                                    .text_size(px(11.0))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(t.muted)
-                                    .child(format!("{bulk_count} {} selected", kind.label())),
-                            )
+                            .gap(px(1.0))
+                            .child(qubit_ui::menu_heading(format!("{bulk_count} {} selected", kind.label()), &t))
                             .when(can_restart, |d| {
                                 d.child(
                                     menu_row(
@@ -2069,7 +1986,7 @@ impl Workspace {
                                 })),
                             )
                             .when(can_del, |d| {
-                                d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
+                                d.child(qubit_ui::menu_separator(&t))
                                     .child(
                                         menu_row("ctx-bulk-kill", "trash", kill_lbl, true)
                                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -2097,7 +2014,7 @@ impl Workspace {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(2.0))
+                            .gap(px(1.0))
                             .child(
                                 menu_row("ctx-inspect", "eye", "Inspect".into(), false).on_click(
                                     cx.listener(move |this, _, window, cx| {
@@ -2167,7 +2084,7 @@ impl Workspace {
                             // Port forward, edit, set image, CronJob/node actions (views/ka)
                             .children(ka_rows)
                             .children(self.kb_row_actions(&row, cx))
-                            .child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
+                            .child(qubit_ui::menu_separator(&t))
                             .child(
                                 menu_row("ctx-copy-name", "copy", "Copy Name".into(), false)
                                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -2209,7 +2126,7 @@ impl Workspace {
                             // Plugins and Helm release actions
                             .children(self.kc_menu_rows(&row, crate::kc::MenuPlace::RowContextMenu, cx))
                             .when(can_del, |d| {
-                                d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
+                                d.child(qubit_ui::menu_separator(&t))
                                     .child(menu_row("ctx-kill", "trash", del_lbl, true).on_click(
                                         cx.listener(move |this, _, window, cx| {
                                             this.popover = ActivePopover::None;
@@ -2223,7 +2140,7 @@ impl Workspace {
                                     ))
                             })
                             .when(ro, |d| {
-                                d.child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
+                                d.child(qubit_ui::menu_separator(&t))
                                     .child(self.ka_read_only_row(&t))
                             })
                             .into_any_element()

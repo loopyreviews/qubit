@@ -408,11 +408,6 @@ impl Workspace {
                             .children(self.contexts.iter().enumerate().map(|(idx, ctx)| {
                                 let selected = idx == active_idx;
                                 let name = ctx.name.clone();
-                                let server = if ctx.server.is_empty() {
-                                    ctx.cluster.clone()
-                                } else {
-                                    ctx.server.clone()
-                                };
                                 let dot = if ctx.is_demo {
                                     t.accent
                                 } else if selected {
@@ -420,53 +415,15 @@ impl Workspace {
                                 } else {
                                     alpha(t.muted, 0.5)
                                 };
-                                div()
-                                    .id(("ctx-opt", idx))
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap(px(8.0))
-                                    .px(px(10.0))
-                                    .py(px(7.0))
-                                    .rounded(px(qubit_ui::MENU_ROW_RADIUS))
-                                    .bg(if selected { qubit_ui::menu_selected(&t) } else { gpui::transparent_black() })
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(qubit_ui::menu_hover(&t)))
+                                qubit_ui::menu_item(("ctx-opt", idx), None, name)
+                                    .lead(div().size(px(7.0)).rounded(px(999.0)).bg(dot))
+                                    .suffix(self.ka_context_row_lock(&ctx.name, &t))
+                                    .checked(selected)
+                                    .render(&t)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.popover = ActivePopover::None;
                                         this.switch_context(idx, cx);
                                     }))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(8.0))
-                                            .min_w_0()
-                                            .child(div().size(px(7.0)).rounded(px(999.0)).bg(dot).flex_shrink_0())
-                                            .child(
-                                                div()
-                                                    .flex()
-                                                    .flex_col()
-                                                    .min_w_0()
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(12.5))
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                            .text_color(t.ink)
-                                                            .truncate()
-                                                            .child(name),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(11.0))
-                                                            .text_color(t.muted)
-                                                            .truncate()
-                                                            .child(server),
-                                                    ),
-                                            ),
-                                    )
-                                    .children(self.ka_context_row_lock(&ctx.name, &t))
-                                    .when(selected, |d| d.child(qubit_icon("check", 13.0, t.ink)))
                             }))
                             // Read-only switches (views/ka)
                             .child(self.render_ka_read_only_toggles(window, cx)),
@@ -514,62 +471,27 @@ impl Workspace {
                             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(|_, _, cx| cx.stop_propagation())
                             .child(
-                                div()
-                                    .id("ns-opt-all")
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .px(px(10.0))
-                                    .py(px(6.5))
-                                    .rounded(px(qubit_ui::MENU_ROW_RADIUS))
-                                    .bg(if current_ns.is_none() {
-                                        qubit_ui::menu_selected(&t)
-                                    } else {
-                                        gpui::transparent_black()
-                                    })
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(qubit_ui::menu_hover(&t)))
+                                qubit_ui::menu_item("ns-opt-all", None, "All namespaces")
+                                    .checked(current_ns.is_none())
+                                    .render(&t)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.selected_namespace = None;
                                         this.popover = ActivePopover::None;
                                         cx.notify();
-                                    }))
-                                    .child(
-                                        div()
-                                            .text_size(px(12.5))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(t.ink)
-                                            .child("All Namespaces"),
-                                    )
-                                    .when(current_ns.is_none(), |d| d.child(qubit_icon("check", 13.0, t.ink))),
+                                    })),
                             )
+                            .child(qubit_ui::menu_separator(&t))
                             .children(namespaces.into_iter().enumerate().map(|(i, ns)| {
                                 let selected = current_ns.as_deref() == Some(ns.as_str());
                                 let ns_click = ns.clone();
-                                div()
-                                    .id(("ns-opt", i))
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .px(px(10.0))
-                                    .py(px(6.5))
-                                    .rounded(px(qubit_ui::MENU_ROW_RADIUS))
-                                    .bg(if selected { qubit_ui::menu_selected(&t) } else { gpui::transparent_black() })
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(qubit_ui::menu_hover(&t)))
+                                qubit_ui::menu_item(("ns-opt", i), None, ns)
+                                    .checked(selected)
+                                    .render(&t)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.selected_namespace = Some(ns_click.clone());
                                         this.popover = ActivePopover::None;
                                         cx.notify();
                                     }))
-                                    .child(
-                                        div()
-                                            .text_size(px(12.5))
-                                            .text_color(t.ink)
-                                            .truncate()
-                                            .child(ns),
-                                    )
-                                    .when(selected, |d| d.child(qubit_icon("check", 13.0, t.ink)))
                             })),
                     )
                     .into_any_element()

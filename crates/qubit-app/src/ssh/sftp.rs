@@ -906,7 +906,7 @@ impl SshWorkspace {
         let vp = window.viewport_size();
         let w = 200.0f32;
         let rows = 2 + usize::from(single.is_some()) * 2 + usize::from(single.as_ref().is_some_and(|e| e.is_dir));
-        let h = rows as f32 * 32.0 + 12.0;
+        let h = rows as f32 * (qubit_ui::MENU_ROW_H + 1.0) + qubit_ui::MENU_PAD * 2.0;
         let x = x.min(f32::from(vp.width) - w - 10.0).max(8.0);
         let y = y.min(f32::from(vp.height) - h - 10.0).max(8.0);
         let close = |this: &mut Self| {

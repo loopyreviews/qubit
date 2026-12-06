@@ -98,7 +98,7 @@ impl Workspace {
                 .items_center()
                 .justify_between()
                 .gap(px(10.0))
-                .h(px(34.0))
+                .h(px(qubit_ui::MENU_ROW_H + 2.0))
                 .px(px(10.0))
                 .rounded(px(qubit_ui::MENU_ROW_RADIUS))
                 .when(!forced, |d| d.cursor_pointer().hover(|s| s.bg(qubit_ui::menu_hover(&t))))
@@ -106,7 +106,7 @@ impl Workspace {
                     div()
                         .min_w_0()
                         .truncate()
-                        .text_size(px(12.5))
+                        .text_size(px(qubit_ui::MENU_TEXT))
                         .text_color(t.ink)
                         .child(label),
                 )
@@ -115,8 +115,8 @@ impl Workspace {
         div()
             .flex()
             .flex_col()
-            .gap(px(2.0))
-            .child(div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule))
+            .gap(px(1.0))
+            .child(qubit_ui::menu_separator(&t))
             .child(row("ka-ro-here", format!("Read-only for {ctx}"), here, window).when(!forced, |d| {
                 d.on_click(cx.listener(|this, _, _, cx| this.toggle_read_only_context(cx)))
             }))

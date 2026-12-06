@@ -21,7 +21,7 @@ use gpui::{
 use qubit_kube::plugins::{ExtensionConfig, HotkeyTarget, Plugin, PluginVars, resolve_hotkey_command};
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
-    FONT_MONO, FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_kbd, qubit_spinner,
+    FONT_MONO, QubitTheme, Transition, alpha, qubit_spinner,
     spx as px, tween_from,
 };
 use std::path::PathBuf;
@@ -264,39 +264,13 @@ impl Workspace {
 
     /// Extra rows for a row's context menu or the inspector's Actions menu: Helm release
     /// actions and every plugin scoped to the row's kind.
-    pub fn kc_menu_rows(&self, row: &ResourceRow, place: MenuPlace, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub fn kc_menu_rows(&self, row: &ResourceRow, _place: MenuPlace, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = QubitTheme::of(cx);
         let read_only = self.kc_read_only();
-        let h = if place == MenuPlace::RowContextMenu { 30.0 } else { 32.0 };
         let item = |id: SharedString, icon: &'static str, label: String, danger: bool, kbd: Option<String>| {
-            let fg = if danger { t.err } else { t.ink };
-            let icon_col = if danger { t.err } else { t.muted };
-            let hover_bg = if danger { alpha(t.err, 0.12) } else { qubit_ui::menu_hover(&t) };
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .gap(px(9.0))
-                .h(px(h))
-                .px(px(10.0))
-                .rounded(px(qubit_ui::MENU_ROW_RADIUS))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
-                .child(qubit_icon(icon, 13.5, icon_col))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .font_family(FONT_SANS)
-                        .text_size(px(12.5))
-                        .font_weight(if danger { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                        .text_color(fg)
-                        .truncate()
-                        .child(label),
-                )
-                .when_some(kbd, |d, k| d.child(qubit_kbd(k, &t)))
+            qubit_ui::menu_item(id, icon, label).danger(danger).shortcut(kbd).render(&t)
         };
-        let sep = || div().h(px(1.0)).mx(px(6.0)).my(px(3.0)).bg(t.rule).into_any_element();
+        let sep = || qubit_ui::menu_separator(&t).into_any_element();
         let mut out: Vec<AnyElement> = Vec::new();
 
         let plugins = self.kc.ext.plugins_for(row.kind, false, read_only);

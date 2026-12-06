@@ -645,20 +645,7 @@ impl Workspace {
 
 /// A choice in a settings dropdown: the words and a check, no icon.
 fn option(id: SharedString, title: String, selected: bool, t: &QubitTheme) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(10.0))
-        .h(px(32.0))
-        .px(px(10.0))
-        .rounded(px(qubit_ui::MENU_ROW_RADIUS))
-        .bg(if selected { qubit_ui::menu_selected(t) } else { gpui::transparent_black() })
-        .cursor_pointer()
-        .hover(|s| s.bg(qubit_ui::menu_hover(t)))
-        .child(div().text_size(px(13.0)).text_color(t.ink).child(title))
-        .when(selected, |d| d.child(qubit_icon("check", 13.0, t.ink)))
+    qubit_ui::menu_item(id, None, title).checked(selected).render(t)
 }
 
 fn keycap(label: String, t: &QubitTheme) -> gpui::Div {

@@ -121,39 +121,58 @@ pub fn qubit_obsidian_pane(t: &QubitTheme) -> Div {
         .overflow_hidden()
 }
 
-/// Corner radius of a menu, and of the rows inside it (concentric with its 6px inset).
-pub const MENU_RADIUS: f32 = 18.0;
-pub const MENU_ROW_RADIUS: f32 = 12.0;
+// Menus: one flat surface for every dropdown, context menu and picker. Measured from the
+// reference: a 16pt panel with 6pt padding and a hairline edge, 30pt rows whose 10pt-rounded fill
+// sits concentric inside it, a 15pt icon and 13.5pt label in the text colour, and anything on the
+// right (shortcut, value, chevron) muted. Separators are inset to the row content.
 
-/// Frosted menu surface for dropdowns and context menus: large round corners, a soft vertical
-/// sheen, a lit hairline edge and a deep soft shadow. GPUI can't blur what's behind an element,
-/// so the fill is opaque: text under an open menu never shows through it.
-pub fn qubit_menu_style<E: Styled>(e: E, t: &QubitTheme) -> E {
-    let (top, bottom, edge, shade) = if t.is_dark() {
-        (crate::hex(0x3a3a3e), crate::hex(0x2a2a2e), crate::hexa(0xffffff, 0.10), 0.55)
+/// Corner radius of a menu, and of the rows inside it (concentric with its 6pt padding).
+pub const MENU_RADIUS: f32 = 16.0;
+pub const MENU_ROW_RADIUS: f32 = 10.0;
+pub const MENU_PAD: f32 = 6.0;
+pub const MENU_ROW_H: f32 = 30.0;
+pub const MENU_TEXT: f32 = 13.5;
+pub const MENU_ICON: f32 = 15.0;
+/// Space between a row's icon and its label.
+const MENU_GAP: f32 = 9.5;
+/// Where a row's content starts and ends, inside its rounded fill.
+const MENU_ROW_PX: f32 = 10.0;
+
+/// The menu surface: flat fill, a half-point lit edge and a deep soft shadow. GPUI can't blur
+/// what's behind an element, so the fill is opaque: text under an open menu never shows through.
+pub fn qubit_menu_style<E: Styled>(mut e: E, t: &QubitTheme) -> E {
+    let (fill, edge, shade) = if t.is_dark() {
+        (crate::hex(0x2b2c2e), crate::hexa(0xffffff, 0.11), 0.5)
     } else {
-        (crate::hex(0xffffff), crate::hex(0xf1f1f3), crate::hexa(0x000000, 0.08), 0.18)
+        (crate::hex(0xffffff), crate::hexa(0x000000, 0.10), 0.14)
     };
-    e.bg(gpui::linear_gradient(180.0, gpui::linear_color_stop(top, 0.0), gpui::linear_color_stop(bottom, 1.0)))
-        .border_1()
+    let hair: gpui::AbsoluteLength = gpui::px(0.5).into();
+    e.style().border_widths = gpui::EdgesRefinement {
+        top: Some(hair),
+        right: Some(hair),
+        bottom: Some(hair),
+        left: Some(hair),
+    };
+    e.bg(fill)
         .border_color(edge)
         .rounded(px(MENU_RADIUS))
-        .p(px(6.0))
+        .p(px(MENU_PAD))
         .flex()
         .flex_col()
-        .gap(px(2.0))
+        .gap(px(1.0))
+        .font_family(FONT_SANS)
         .shadow(vec![
             gpui::BoxShadow {
-                color: crate::hexa(0x000000, shade * 0.4),
-                offset: gpui::point(gpui::px(0.0), gpui::px(2.0)),
-                blur_radius: gpui::px(6.0),
+                color: crate::hexa(0x000000, shade * 0.35),
+                offset: gpui::point(gpui::px(0.0), gpui::px(1.0)),
+                blur_radius: gpui::px(3.0),
                 spread_radius: gpui::px(0.0),
             },
             gpui::BoxShadow {
                 color: crate::hexa(0x000000, shade),
-                offset: gpui::point(gpui::px(0.0), gpui::px(18.0)),
-                blur_radius: gpui::px(44.0),
-                spread_radius: gpui::px(-10.0),
+                offset: gpui::point(gpui::px(0.0), gpui::px(14.0)),
+                blur_radius: gpui::px(36.0),
+                spread_radius: gpui::px(-6.0),
             },
         ])
 }
@@ -165,12 +184,213 @@ pub fn qubit_menu(t: &QubitTheme) -> Div {
 
 /// A menu row under the pointer.
 pub fn menu_hover(t: &QubitTheme) -> Hsla {
-    alpha(t.ink, if t.is_dark() { 0.09 } else { 0.06 })
+    alpha(t.ink, if t.is_dark() { 0.08 } else { 0.05 })
 }
 
-/// The chosen row in a picker.
+/// The chosen row in a list that keeps a highlight (a sidebar, a rail). Menus mark it with a check.
 pub fn menu_selected(t: &QubitTheme) -> Hsla {
-    alpha(t.ink, if t.is_dark() { 0.13 } else { 0.08 })
+    alpha(t.ink, if t.is_dark() { 0.11 } else { 0.07 })
+}
+
+/// What sits at a menu row's right edge.
+#[derive(Clone)]
+pub enum MenuTrail {
+    None,
+    /// A key combination, as plain muted text ("⌘,").
+    Shortcut(SharedString),
+    /// A value or count, muted, truncated before the label is.
+    Detail(SharedString),
+    /// Opens a submenu.
+    Submenu,
+    /// Leaves the app (a website, docs).
+    External,
+}
+
+/// One menu row. Build it with [`menu_item`], then `.render(t)` and add `on_click`.
+pub struct MenuItem {
+    id: ElementId,
+    icon: Option<&'static str>,
+    icon_color: Option<Hsla>,
+    label: SharedString,
+    trail: MenuTrail,
+    checked: bool,
+    danger: bool,
+    disabled: bool,
+    open: bool,
+    lead: Option<AnyElement>,
+    suffix: Option<AnyElement>,
+}
+
+/// A menu row: icon, label, and an optional shortcut, value, chevron or check on the right.
+pub fn menu_item(id: impl Into<ElementId>, icon: impl Into<Option<&'static str>>, label: impl Into<SharedString>) -> MenuItem {
+    MenuItem {
+        id: id.into(),
+        icon: icon.into(),
+        icon_color: None,
+        label: label.into(),
+        trail: MenuTrail::None,
+        checked: false,
+        danger: false,
+        disabled: false,
+        open: false,
+        lead: None,
+        suffix: None,
+    }
+}
+
+impl MenuItem {
+    /// Tints the icon (a host's colour, a role's colour). Logos (`logo:name`) keep their own.
+    pub fn icon_color(mut self, c: Option<Hsla>) -> Self {
+        self.icon_color = c;
+        self
+    }
+    pub fn shortcut(mut self, keys: Option<impl Into<SharedString>>) -> Self {
+        if let Some(k) = keys {
+            self.trail = MenuTrail::Shortcut(k.into());
+        }
+        self
+    }
+    pub fn detail(mut self, text: Option<impl Into<SharedString>>) -> Self {
+        if let Some(d) = text {
+            self.trail = MenuTrail::Detail(d.into());
+        }
+        self
+    }
+    pub fn submenu(mut self) -> Self {
+        self.trail = MenuTrail::Submenu;
+        self
+    }
+    pub fn external(mut self) -> Self {
+        self.trail = MenuTrail::External;
+        self
+    }
+    /// The current choice in a picker: a check at the right edge.
+    pub fn checked(mut self, on: bool) -> Self {
+        self.checked = on;
+        self
+    }
+    /// A destructive row: solid red.
+    pub fn danger(mut self, on: bool) -> Self {
+        self.danger = on;
+        self
+    }
+    pub fn disabled(mut self, on: bool) -> Self {
+        self.disabled = on;
+        self
+    }
+    /// Something drawn in the icon column instead of an icon (a status dot, an avatar).
+    pub fn lead(mut self, e: impl IntoElement) -> Self {
+        self.lead = Some(e.into_any_element());
+        self
+    }
+    /// Something drawn at the right edge, before the check (a lock).
+    pub fn suffix(mut self, e: Option<AnyElement>) -> Self {
+        self.suffix = e;
+        self
+    }
+    /// Keeps the hover fill while this row's submenu is open.
+    pub fn open(mut self, on: bool) -> Self {
+        self.open = on;
+        self
+    }
+
+    pub fn render(self, t: &QubitTheme) -> gpui::Stateful<Div> {
+        let red = crate::hex(0xe5484d);
+        let (fg, icon_fg, hover) = if self.danger {
+            (gpui::white(), gpui::white(), alpha(red, 0.88))
+        } else {
+            (t.ink, self.icon_color.unwrap_or(t.ink), menu_hover(t))
+        };
+        let muted = if self.danger { alpha(gpui::white(), 0.8) } else { t.muted };
+        let faint = if self.danger { alpha(gpui::white(), 0.7) } else { alpha(t.ink, 0.42) };
+        let row = div()
+            .id(self.id)
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(MENU_GAP))
+            .h(px(MENU_ROW_H))
+            .px(px(MENU_ROW_PX))
+            .rounded(px(MENU_ROW_RADIUS))
+            .font_family(FONT_SANS)
+            .text_size(px(MENU_TEXT))
+            .when(self.danger, |d| d.bg(red))
+            .when(self.open && !self.danger, |d| d.bg(hover))
+            .when(self.disabled, |d| d.opacity(0.4))
+            .when(!self.disabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
+            .when_some(self.lead, |d, l| {
+                d.child(div().flex().items_center().justify_center().size(px(MENU_ICON)).flex_shrink_0().child(l))
+            })
+            .when_some(self.icon, |d, i| d.child(qubit_glyph(i, MENU_ICON, icon_fg)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(fg)
+                    .font_weight(if self.danger { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                    .child(self.label),
+            );
+        let row = match self.trail {
+            MenuTrail::None => row,
+            MenuTrail::Shortcut(k) => row.child(div().flex_shrink_0().text_color(muted).child(k)),
+            MenuTrail::Detail(v) => row.child(
+                div().flex_shrink_0().max_w(px(150.0)).truncate().text_color(muted).child(v),
+            ),
+            MenuTrail::Submenu => row.child(qubit_icon("chevron-right", 13.0, faint)),
+            MenuTrail::External => row.child(qubit_icon("arrow-up-right", 14.0, muted)),
+        };
+        row.when_some(self.suffix, |d, e| d.child(e)).when(self.checked, |d| d.child(qubit_icon("check", 14.0, if self.danger { gpui::white() } else { t.ink })))
+    }
+}
+
+/// A hairline between groups of rows, inset to the rows' content.
+pub fn menu_separator(t: &QubitTheme) -> Div {
+    div()
+        .flex_shrink_0()
+        .h(px(1.0))
+        .mx(px(8.0))
+        .my(px(4.5))
+        .bg(alpha(t.ink, if t.is_dark() { 0.09 } else { 0.08 }))
+}
+
+/// A muted heading over a group of rows, aligned with the labels' left edge ("Group by").
+pub fn menu_heading(label: impl Into<SharedString>, t: &QubitTheme) -> Div {
+    div()
+        .flex_shrink_0()
+        .flex()
+        .items_end()
+        .h(px(24.0))
+        .pb(px(3.0))
+        .px(px(MENU_ROW_PX))
+        .font_family(FONT_SANS)
+        .text_size(px(12.0))
+        .text_color(t.muted)
+        .child(label.into())
+}
+
+/// The person or thing a menu is about, above its rows: a picture centred on the icon column,
+/// a title, and a muted line under it.
+pub fn menu_header(lead: impl IntoElement, title: impl Into<SharedString>, subtitle: Option<SharedString>, t: &QubitTheme) -> Div {
+    div()
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .px(px(MENU_ROW_PX - 3.5))
+        .py(px(6.0))
+        .font_family(FONT_SANS)
+        .child(div().flex().items_center().justify_center().size(px(22.0)).flex_shrink_0().child(lead))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .child(div().truncate().text_size(px(MENU_TEXT)).line_height(px(18.0)).text_color(t.ink).child(title.into()))
+                .when_some(subtitle, |d, s| {
+                    d.child(div().truncate().text_size(px(12.0)).line_height(px(16.0)).text_color(t.muted).child(s))
+                }),
+        )
 }
 
 /// Inner dark code block (`.code-block` from RexPage.css, `--pane-round: 8px`).

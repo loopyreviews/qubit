@@ -3,7 +3,7 @@
 
 use super::{KaState, PodDrain};
 use crate::ssh::modal::Sheet;
-use crate::ssh::widgets::{Tone, badge, btn, error_line, field, green, menu_option, red, switch, yellow};
+use crate::ssh::widgets::{Tone, badge, btn, error_line, field, green, choice_option, red, switch, yellow};
 use crate::workspace::{InspectorTab, Workspace};
 use gpui::{
     AnyElement, Context, Entity, Focusable, FontWeight, MouseButton, SharedString, Window, div, prelude::*,
@@ -499,7 +499,7 @@ impl Workspace {
                                     None => p.port.to_string(),
                                 };
                                 let desc: Option<SharedString> = p.container.clone().map(Into::into);
-                                menu_option(("ka-pf-port", i), "plug-connected", None, title, desc, i == sel, &t).on_click(
+                                choice_option(("ka-pf-port", i), "plug-connected", None, title, desc, i == sel, &t).on_click(
                                     cx.listener(move |this, _, _, cx| {
                                         this.ka_update_modal(cx, |m| {
                                             if let KaModal::PortForward { sel, .. } = m {
@@ -535,7 +535,7 @@ impl Workspace {
                 if containers.len() > 1 {
                     body = body.child(div().flex().flex_col().gap(px(2.0)).children(containers.iter().enumerate().map(|(i, (cname, image, init))| {
                         let image_now = image.clone();
-                        menu_option(
+                        choice_option(
                             ("ka-img-ctr", i),
                             if *init { "bolt" } else { "cube" },
                             None,
