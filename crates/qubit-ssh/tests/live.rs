@@ -947,3 +947,43 @@ async fn agent_forwarding_reaches_local_agent() {
     assert!(rc == '0' || rc == '1', "agent not reachable: {out}");
     live.until(10, |l| l.exit.is_some()).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn sftp_read_write_run() {
+    let t = target();
+    let mut config = base_config(&t);
+    config.known_hosts = trusted(&t, &t.host).await;
+    let live = Live::spawn(config, HostKeyPolicy::Reject);
+    let sftp = tokio::time::timeout(Duration::from_secs(30), live.handle.sftp())
+        .await
+        .expect("sftp timed out")
+        .expect("sftp");
+    let dir = format!("/tmp/{}", unique("qubit-ssh-test"));
+    sftp.mkdir(&dir).await.unwrap();
+    let path = format!("{dir}/nginx.conf");
+
+    // Write, read back whole, then only the first bytes.
+    let text = "server {\r\n\tlisten 80;\r\n}\r\n";
+    sftp.write_file(&path, text.as_bytes().to_vec()).await.unwrap();
+    let (got, total) = sftp.read_file(&path, 1 << 20).await.unwrap();
+    assert_eq!(got, text.as_bytes());
+    assert_eq!(total, text.len() as u64);
+    let (head, total) = sftp.read_file(&path, 6).await.unwrap();
+    assert_eq!(head, b"server");
+    assert_eq!(total, text.len() as u64);
+    // A shorter write truncates.
+    sftp.write_file(&path, b"x".to_vec()).await.unwrap();
+    assert_eq!(sftp.read_file(&path, 100).await.unwrap().0, b"x");
+
+    // Commands on the same connection: output, exit code, stderr.
+    let (code, out, _) = sftp.run(&format!("cd '{dir}' && tar -czf a.tar.gz nginx.conf && echo ok")).await.unwrap();
+    assert_eq!((code, out.trim()), (Some(0), "ok"));
+    let (code, out, _) = sftp.run(&format!("mkdir -p '{dir}/a' && tar -xf '{dir}/a.tar.gz' -C '{dir}/a' && cat '{dir}/a/nginx.conf'")).await.unwrap();
+    assert_eq!((code, out.as_str()), (Some(0), "x"));
+    let (code, _, err) = sftp.run("ls /definitely/not/here").await.unwrap();
+    assert_ne!(code, Some(0));
+    assert!(!err.is_empty());
+
+    sftp.remove(&dir, true).await.unwrap();
+}

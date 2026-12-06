@@ -1,0 +1,630 @@
+//! Files opened from the SFTP browser: a pane split off to the right with a tab per file. Text
+//! opens in the code editor (⌘S writes it back), images show as images, anything else offers a
+//! download. Archives extract into a folder beside them instead.
+
+use super::SshWorkspace;
+use super::modal::Modal;
+use super::sftp::{join, parent};
+use super::widgets::{Tone, btn, bytes, empty_state, icon_btn};
+use crate::views::ka::code_editor::{CodeEditor, CodeEditorEvent};
+use gpui::{
+    AnyElement, App, Context, Entity, FontWeight, ImageFormat, MouseButton, MouseDownEvent,
+    MouseMoveEvent, ObjectFit, SharedString, Subscription, Window, div, img, prelude::*,
+};
+use qubit_model::RemoteEntry;
+use qubit_ui::{FONT_MONO, QubitTheme, alpha, qubit_icon, qubit_spinner, spx as px};
+use std::sync::Arc;
+
+/// Text past this size isn't opened (offered as a download instead).
+const TEXT_LIMIT: u64 = 2 * 1024 * 1024;
+const IMAGE_LIMIT: u64 = 25 * 1024 * 1024;
+pub const SPLIT_MIN: f32 = 340.0;
+
+pub enum FileBody {
+    Loading,
+    Text {
+        editor: Entity<CodeEditor>,
+        /// Editor version last written to the server.
+        saved: u64,
+        saving: bool,
+        crlf: bool,
+    },
+    Image(Arc<gpui::Image>),
+    Binary,
+    TooLarge,
+    Failed(String),
+}
+
+pub struct OpenFile {
+    pub id: u64,
+    pub path: String,
+    pub name: String,
+    pub size: u64,
+    pub body: FileBody,
+    _sub: Option<Subscription>,
+}
+
+impl OpenFile {
+    pub fn dirty(&self, cx: &App) -> bool {
+        matches!(&self.body, FileBody::Text { editor, saved, .. } if editor.read(cx).version != *saved)
+    }
+}
+
+fn ext(name: &str) -> String {
+    name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+}
+
+fn image_format(name: &str) -> Option<ImageFormat> {
+    Some(match ext(name).as_str() {
+        "png" => ImageFormat::Png,
+        "jpg" | "jpeg" => ImageFormat::Jpeg,
+        "gif" => ImageFormat::Gif,
+        "webp" => ImageFormat::Webp,
+        "svg" => ImageFormat::Svg,
+        "bmp" => ImageFormat::Bmp,
+        _ => return None,
+    })
+}
+
+fn file_icon(name: &str) -> &'static str {
+    if image_format(name).is_some() {
+        return "eye";
+    }
+    if archive_of(name).is_some() {
+        return "package";
+    }
+    match ext(name).as_str() {
+        "rs" | "go" | "py" | "js" | "ts" | "tsx" | "jsx" | "rb" | "sh" | "bash" | "zsh" | "c" | "h" | "cpp" | "java"
+        | "kt" | "swift" | "php" | "lua" | "json" | "toml" | "yml" | "yaml" | "xml" | "html" | "css" | "sql" => {
+            "file-code"
+        }
+        _ => "file-text",
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Archive {
+    Zip,
+    Tar,
+    /// A single gzipped file.
+    Gz,
+}
+
+/// The kind of archive `name` is, and its name without the archive suffix.
+pub fn archive_of(name: &str) -> Option<(Archive, String)> {
+    use Archive::*;
+    let lower = name.to_ascii_lowercase();
+    const KINDS: &[(&str, Archive)] = &[
+        (".tar.gz", Tar),
+        (".tgz", Tar),
+        (".tar.bz2", Tar),
+        (".tbz2", Tar),
+        (".tbz", Tar),
+        (".tar.xz", Tar),
+        (".txz", Tar),
+        (".tar.zst", Tar),
+        (".tzst", Tar),
+        (".tar", Tar),
+        (".zip", Zip),
+        (".gz", Gz),
+    ];
+    KINDS
+        .iter()
+        .find(|(suffix, _)| lower.ends_with(suffix) && lower.len() > suffix.len())
+        .map(|(suffix, kind)| (*kind, name[..name.len() - suffix.len()].to_string()))
+}
+
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// One `sh -c` command that extracts `archive` into `dest` (a folder, or the output file for
+/// a lone `.gz`), leaving the archive in place. Wrapped in `sh` so it runs the same whatever the
+/// login shell is.
+pub fn extract_command(kind: Archive, archive: &str, dest: &str) -> String {
+    let (a, d) = (sh_quote(archive), sh_quote(dest));
+    let script = match kind {
+        Archive::Zip => format!(
+            "mkdir -p {d} && {{ unzip -q -o {a} -d {d} 2>/dev/null || python3 -m zipfile -e {a} {d} 2>/dev/null || bsdtar -xf {a} -C {d}; }} || {{ rmdir {d} 2>/dev/null; echo 'No unzip, python3 or bsdtar on the server' >&2; exit 1; }}"
+        ),
+        Archive::Tar => format!("mkdir -p {d} && tar -xf {a} -C {d} || {{ rmdir {d} 2>/dev/null; exit 1; }}"),
+        Archive::Gz => format!("gzip -dc {a} > {d} || {{ rm -f {d}; exit 1; }}"),
+    };
+    format!("sh -c {}", sh_quote(&script))
+}
+
+/// `name`, or `name 2`, `name 3`… whichever isn't taken in the folder.
+fn free_name(name: &str, taken: &[RemoteEntry]) -> String {
+    let used = |n: &str| taken.iter().any(|e| e.name == n);
+    if !used(name) {
+        return name.to_string();
+    }
+    (2..).map(|i| format!("{name} {i}")).find(|n| !used(n)).unwrap_or_else(|| name.to_string())
+}
+
+/// Contents shown for files in the demo listing.
+fn demo_text(name: &str) -> &'static str {
+    match name {
+        "docker-compose.yml" => {
+            "services:\n  api:\n    image: ghcr.io/acme/api:2026.12.03\n    restart: unless-stopped\n    env_file: .env\n    ports:\n      - \"127.0.0.1:8080:8080\"\n    depends_on:\n      - postgres\n      - redis\n    healthcheck:\n      test: [\"CMD\", \"curl\", \"-f\", \"http://localhost:8080/healthz\"]\n      interval: 10s\n      retries: 5\n\n  worker:\n    image: ghcr.io/acme/api:2026.12.03\n    command: [\"worker\", \"--queues\", \"default,mail\"]\n    env_file: .env\n    depends_on:\n      - redis\n\n  postgres:\n    image: postgres:17\n    volumes:\n      - pgdata:/var/lib/postgresql/data\n    environment:\n      POSTGRES_DB: acme\n      POSTGRES_USER: acme\n\n  redis:\n    image: redis:7-alpine\n\nvolumes:\n  pgdata:\n"
+        }
+        "nginx.conf" => {
+            "user www-data;\nworker_processes auto;\n\nevents {\n\tworker_connections 1024;\n}\n\nhttp {\n\tsendfile on;\n\tkeepalive_timeout 65;\n\tgzip on;\n\n\t# API behind the compose stack\n\tupstream api {\n\t\tserver 127.0.0.1:8080;\n\t}\n\n\tserver {\n\t\tlisten 443 ssl http2;\n\t\tserver_name api.example.com;\n\n\t\tssl_certificate     /etc/letsencrypt/live/api.example.com/fullchain.pem;\n\t\tssl_certificate_key /etc/letsencrypt/live/api.example.com/privkey.pem;\n\n\t\tlocation / {\n\t\t\tproxy_pass http://api;\n\t\t\tproxy_set_header Host $host;\n\t\t\tproxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n\t\t}\n\t}\n}\n"
+        }
+        "deploy.sh" => {
+            "#!/usr/bin/env bash\nset -euo pipefail\n\n# Pull the new image and restart the stack without downtime.\ncd /home/deploy\nTAG=\"${1:?usage: deploy.sh <tag>}\"\n\nsed -i \"s|acme/api:.*|acme/api:${TAG}|\" docker-compose.yml\ndocker compose pull api worker\ndocker compose up -d --no-deps api worker\ndocker image prune -f\n\necho \"deployed ${TAG}\"\n"
+        }
+        ".env" => "DATABASE_URL=postgres://acme@postgres/acme\nREDIS_URL=redis://redis:6379\nLOG_LEVEL=info\nMAIL_FROM=noreply@example.com\n",
+        _ => "",
+    }
+}
+
+impl SshWorkspace {
+    /// Open a file of the current folder in the split pane, or bring its tab forward.
+    pub(crate) fn sftp_open_file(&mut self, e: &RemoteEntry, cx: &mut Context<Self>) {
+        let Some(st) = self.sftp.as_mut() else { return };
+        let path = join(&st.cwd, &e.name);
+        if let Some(ix) = st.files.iter().position(|f| f.path == path) {
+            st.active = ix;
+            cx.notify();
+            return;
+        }
+        st.next_file += 1;
+        let id = st.next_file;
+        st.files.push(OpenFile { id, path: path.clone(), name: e.name.clone(), size: e.size, body: FileBody::Loading, _sub: None });
+        st.active = st.files.len() - 1;
+        cx.notify();
+        if st.fake {
+            let text = demo_text(&e.name).as_bytes().to_vec();
+            let n = text.len() as u64;
+            self.sftp_file_loaded(id, Ok((text, n)), cx);
+            return;
+        }
+        let Some(session) = st.session.clone() else {
+            self.sftp_file_loaded(id, Err(anyhow::anyhow!("SFTP isn't connected")), cx);
+            return;
+        };
+        let limit = if image_format(&e.name).is_some() { IMAGE_LIMIT } else { TEXT_LIMIT };
+        self.spawn_tokio(cx, async move { session.read_file(&path, limit).await }, move |s, res, cx| s.sftp_file_loaded(id, res, cx));
+    }
+
+    fn sftp_file_loaded(&mut self, id: u64, res: anyhow::Result<(Vec<u8>, u64)>, cx: &mut Context<Self>) {
+        let Some(name) = self.sftp.as_ref().and_then(|st| st.files.iter().find(|f| f.id == id)).map(|f| f.name.clone()) else {
+            return;
+        };
+        let mut size = None;
+        let mut sub = None;
+        let body = match res {
+            Err(e) => FileBody::Failed(format!("{e:#}")),
+            Ok((data, total)) => {
+                size = Some(total);
+                let partial = (data.len() as u64) < total;
+                if let Some(fmt) = image_format(&name) {
+                    if partial { FileBody::TooLarge } else { FileBody::Image(Arc::new(gpui::Image::from_bytes(fmt, data))) }
+                } else if partial {
+                    FileBody::TooLarge
+                } else if data.contains(&0) {
+                    FileBody::Binary
+                } else {
+                    match String::from_utf8(data) {
+                        Err(_) => FileBody::Binary,
+                        Ok(text) => {
+                            let crlf = text.contains("\r\n");
+                            let yaml = matches!(ext(&name).as_str(), "yml" | "yaml");
+                            let editor = cx.new(|cx| {
+                                let mut ed = CodeEditor::new(cx);
+                                ed.yaml = yaml;
+                                ed.set_text(&text, cx);
+                                ed
+                            });
+                            let saved = editor.read(cx).version;
+                            sub = Some(cx.subscribe(&editor, move |this, _, ev: &CodeEditorEvent, cx| match ev {
+                                CodeEditorEvent::Save => this.sftp_save_file(id, cx),
+                                CodeEditorEvent::Changed => cx.notify(),
+                                CodeEditorEvent::Escape => {}
+                            }));
+                            FileBody::Text { editor, saved, saving: false, crlf }
+                        }
+                    }
+                }
+            }
+        };
+        if let Some(f) = self.sftp.as_mut().and_then(|st| st.files.iter_mut().find(|f| f.id == id)) {
+            f.body = body;
+            f._sub = sub;
+            if let Some(n) = size {
+                f.size = n;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Write a text tab back to the server.
+    pub(crate) fn sftp_save_file(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(st) = self.sftp.as_mut() else { return };
+        let (fake, session, cwd) = (st.fake, st.session.clone(), st.cwd.clone());
+        let Some(f) = st.files.iter_mut().find(|f| f.id == id) else { return };
+        let path = f.path.clone();
+        let FileBody::Text { editor, saved, saving, crlf } = &mut f.body else { return };
+        if *saving {
+            return;
+        }
+        let (mut text, version) = {
+            let ed = editor.read(cx);
+            (ed.text(), ed.version)
+        };
+        if *crlf {
+            text = text.replace('\n', "\r\n");
+        }
+        if fake {
+            *saved = version;
+            cx.notify();
+            return;
+        }
+        let Some(session) = session else {
+            self.toast("Save failed: SFTP isn't connected".into(), cx);
+            return;
+        };
+        *saving = true;
+        cx.notify();
+        let p = path.clone();
+        self.spawn_tokio(cx, async move { session.write_file(&p, text.into_bytes()).await }, move |s, res, cx| {
+            if let Some(OpenFile { body: FileBody::Text { saved, saving, .. }, .. }) =
+                s.sftp.as_mut().and_then(|st| st.files.iter_mut().find(|f| f.id == id))
+            {
+                *saving = false;
+                if res.is_ok() {
+                    *saved = version;
+                }
+            }
+            match res {
+                Ok(()) if parent(&path) == cwd => s.sftp_refresh(cx),
+                Ok(()) => {}
+                Err(e) => s.toast(format!("Saving {} failed: {e:#}", path.rsplit('/').next().unwrap_or(&path)), cx),
+            }
+            cx.notify();
+        });
+    }
+
+    /// Close a tab, asking first when it has unsaved changes.
+    pub(crate) fn sftp_close_file(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(f) = self.sftp.as_ref().and_then(|st| st.files.iter().find(|f| f.id == id)) else { return };
+        if f.dirty(cx) {
+            let name = f.name.clone();
+            self.open_modal(Modal::SftpDiscard { id, name }, window, cx);
+        } else {
+            self.sftp_drop_file(id, cx);
+        }
+    }
+
+    pub(crate) fn sftp_drop_file(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(st) = self.sftp.as_mut() else { return };
+        let Some(ix) = st.files.iter().position(|f| f.id == id) else { return };
+        st.files.remove(ix);
+        if ix < st.active {
+            st.active -= 1;
+        }
+        st.active = st.active.min(st.files.len().saturating_sub(1));
+        cx.notify();
+    }
+
+    /// Extract an archive of the current folder into a folder named after it.
+    pub(crate) fn sftp_extract(&mut self, e: &RemoteEntry, cx: &mut Context<Self>) {
+        let Some((kind, stem)) = archive_of(&e.name) else { return };
+        let Some(st) = self.sftp.as_mut() else { return };
+        let out = free_name(&stem, &st.entries);
+        let (archive, dest) = (join(&st.cwd, &e.name), join(&st.cwd, &out));
+        if st.fake {
+            st.entries.insert(0, RemoteEntry { name: out.clone(), is_dir: kind != Archive::Gz, is_symlink: false, size: 0, modified: Some(chrono::Utc::now()), permissions: "drwxr-xr-x".into() });
+            st.selected = std::collections::HashSet::from([out.clone()]);
+            self.toast(format!("Extracted to {out}"), cx);
+            return;
+        }
+        let Some(session) = st.session.clone() else {
+            self.toast("Extract failed: SFTP isn't connected".into(), cx);
+            return;
+        };
+        self.toast(format!("Extracting {}…", e.name), cx);
+        let cmd = extract_command(kind, &archive, &dest);
+        self.spawn_tokio(cx, async move { session.run(&cmd).await }, move |s, res, cx| {
+            match res {
+                Ok((Some(0), _, _)) => {
+                    if let Some(st) = s.sftp.as_mut() {
+                        st.selected = std::collections::HashSet::from([out.clone()]);
+                    }
+                    s.toast(format!("Extracted to {out}"), cx);
+                }
+                Ok((_, _, err)) => {
+                    let why = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it exited with an error").trim().to_string();
+                    s.toast(format!("Extract failed: {why}"), cx);
+                }
+                Err(e) => s.toast(format!("Extract failed: {e:#}"), cx),
+            }
+            s.sftp_refresh(cx);
+        });
+    }
+
+    // -----------------------------------------------------------------------------------
+    // Rendering
+    // -----------------------------------------------------------------------------------
+
+    /// The listing card and the file pane side by side, with a handle between them to resize.
+    pub(crate) fn sftp_split(&mut self, list: AnyElement, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = QubitTheme::of(cx);
+        let Some(st) = self.sftp.as_ref() else { return list };
+        let max = (f32::from(window.viewport_size().width) - 560.0).max(SPLIT_MIN);
+        let w = st.split_w.clamp(SPLIT_MIN, max);
+        let dragging = st.split_drag.is_some();
+        let card = || div().rounded(px(11.0)).bg(t.card).flex().flex_col().overflow_hidden();
+        let grip = if dragging { alpha(t.ink, 0.35) } else { gpui::transparent_black() };
+        div()
+            .id("sftp-split")
+            .size_full()
+            .flex()
+            .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
+                let Some(st) = this.sftp.as_mut() else { return };
+                let Some((x0, w0)) = st.split_drag else { return };
+                if !ev.dragging() {
+                    st.split_drag = None;
+                    cx.notify();
+                    return;
+                }
+                st.split_w = (w0 - (f32::from(ev.position.x) - x0)).clamp(SPLIT_MIN, max);
+                cx.notify();
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                if let Some(st) = this.sftp.as_mut().filter(|st| st.split_drag.is_some()) {
+                    st.split_drag = None;
+                    cx.notify();
+                }
+            }))
+            .child(card().flex_1().min_w_0().child(list))
+            .child(
+                div()
+                    .id("sftp-split-handle")
+                    .group("sftp-split-handle")
+                    .w(px(10.0))
+                    .h_full()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_col_resize()
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        if let Some(st) = this.sftp.as_mut() {
+                            st.split_drag = Some((f32::from(ev.position.x), w));
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .w(px(3.0))
+                            .h(px(36.0))
+                            .rounded(px(999.0))
+                            .bg(grip)
+                            .group_hover("sftp-split-handle", |s| s.bg(alpha(t.ink, 0.25))),
+                    ),
+            )
+            .child(card().w(px(w)).flex_shrink_0().child(self.sftp_viewer(window, cx)))
+            .into_any_element()
+    }
+
+    fn sftp_viewer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = QubitTheme::of(cx);
+        let Some(st) = self.sftp.as_ref() else { return div().into_any_element() };
+        let active = st.active.min(st.files.len().saturating_sub(1));
+
+        let tabs: Vec<AnyElement> = st
+            .files
+            .iter()
+            .enumerate()
+            .map(|(ix, f)| {
+                let on = ix == active;
+                let dirty = f.dirty(cx);
+                let id = f.id;
+                let group = SharedString::from(format!("sftp-tab-g-{id}"));
+                let hover = t.hover;
+                div()
+                    .id(SharedString::from(format!("sftp-tab-{id}")))
+                    .group(group.clone())
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .h(px(28.0))
+                    .pl(px(9.0))
+                    .pr(px(4.0))
+                    .rounded(px(7.0))
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(alpha(t.ink, 0.075)))
+                    .when(!on, |d| d.hover(move |s| s.bg(hover)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(st) = this.sftp.as_mut() {
+                            st.active = ix;
+                        }
+                        cx.notify();
+                    }))
+                    .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.sftp_close_file(id, window, cx)))
+                    .child(qubit_icon(file_icon(&f.name), 13.0, if on { t.ink_soft } else { t.muted }))
+                    .child(
+                        div()
+                            .max_w(px(170.0))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(px(12.5))
+                            .font_weight(if on { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                            .text_color(if on { t.ink } else { t.ink_soft })
+                            .child(f.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("sftp-tab-x-{id}")))
+                            .relative()
+                            .size(px(18.0))
+                            .rounded(px(5.0))
+                            .flex_shrink_0()
+                            .hover(|s| s.bg(alpha(t.ink, 0.1)))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.sftp_close_file(id, window, cx);
+                            }))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .opacity(if on && !dirty { 1.0 } else { 0.0 })
+                                    .group_hover(group.clone(), |s| s.opacity(1.0))
+                                    .child(qubit_icon("x", 12.0, t.muted)),
+                            )
+                            .when(dirty, |d| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .group_hover(group, |s| s.opacity(0.0))
+                                        .child(div().size(px(7.0)).rounded(px(999.0)).bg(t.ink_soft)),
+                                )
+                            }),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+
+        let strip = div()
+            .id("sftp-tabs")
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .h(px(40.0))
+            .flex_shrink_0()
+            .px(px(6.0))
+            .border_b_1()
+            .border_color(t.rule)
+            .overflow_x_scroll()
+            .children(tabs);
+
+        let Some(f) = st.files.get(active) else { return strip.into_any_element() };
+        let id = f.id;
+        let dirty = f.dirty(cx);
+        let saving = matches!(f.body, FileBody::Text { saving: true, .. });
+        let entry = RemoteEntry { name: f.name.clone(), is_dir: false, is_symlink: false, size: f.size, modified: None, permissions: String::new() };
+        let download = {
+            let entry = entry.clone();
+            let path = f.path.clone();
+            move |this: &mut Self, cx: &mut Context<Self>| this.sftp_download_path(path.clone(), entry.clone(), cx)
+        };
+
+        let bar = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(36.0))
+            .flex_shrink_0()
+            .pl(px(12.0))
+            .pr(px(6.0))
+            .border_b_1()
+            .border_color(t.rule)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .font_family(FONT_MONO)
+                    .text_size(px(11.5))
+                    .text_color(t.muted)
+                    .child(f.path.clone()),
+            )
+            .child(div().flex_shrink_0().text_size(px(11.5)).text_color(t.muted).child(bytes(f.size)))
+            .child(icon_btn("sftp-file-dl", "download", &t).on_click(cx.listener({
+                let download = download.clone();
+                move |this, _, _, cx| download(this, cx)
+            })))
+            .when(dirty || saving, |d| {
+                d.child(
+                    btn("sftp-file-save", if saving { "Saving…" } else { "Save" }, None, Tone::Primary, !saving, &t)
+                        .h(px(26.0))
+                        .px(px(12.0))
+                        .on_click(cx.listener(move |this, _, _, cx| this.sftp_save_file(id, cx))),
+                )
+            });
+
+        let dl_button = |label: &'static str| {
+            btn("sftp-file-dl-big", label, Some("download"), Tone::Secondary, true, &t)
+                .on_click(cx.listener({
+                    let download = download.clone();
+                    move |this, _, _, cx| download(this, cx)
+                }))
+                .into_any_element()
+        };
+        let content: AnyElement = match &f.body {
+            FileBody::Loading => div().flex_1().flex().items_center().justify_center().child(qubit_spinner(18.0, t.muted, window, cx)).into_any_element(),
+            FileBody::Text { editor, .. } => div().flex_1().min_h_0().bg(t.obsidian).pt(px(2.0)).child(editor.clone()).into_any_element(),
+            FileBody::Image(image) => div()
+                .flex_1()
+                .min_h_0()
+                .p(px(18.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(img(image.clone()).size_full().object_fit(ObjectFit::ScaleDown))
+                .into_any_element(),
+            FileBody::Binary => empty_state("file", "No preview", Some(bytes(f.size).into()), Some(dl_button("Download")), &t).into_any_element(),
+            FileBody::TooLarge => {
+                empty_state("file", "Too large to preview", Some(bytes(f.size).into()), Some(dl_button("Download")), &t).into_any_element()
+            }
+            FileBody::Failed(e) => empty_state("alert-triangle", "Can't open", Some(e.clone().into()), None, &t).into_any_element(),
+        };
+
+        div().size_full().flex().flex_col().child(strip).child(bar).child(content).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn archives_are_recognised() {
+        assert_eq!(archive_of("release-2026.12.03.tar.gz"), Some((Archive::Tar, "release-2026.12.03".into())));
+        assert_eq!(archive_of("site.ZIP"), Some((Archive::Zip, "site".into())));
+        assert_eq!(archive_of("dump.sql.gz"), Some((Archive::Gz, "dump.sql".into())));
+        assert_eq!(archive_of("a.tgz"), Some((Archive::Tar, "a".into())));
+        assert_eq!(archive_of(".zip"), None);
+        assert_eq!(archive_of("notes.txt"), None);
+    }
+
+    #[test]
+    fn extract_command_runs_with_awkward_paths() {
+        let dir = std::env::temp_dir().join(format!("qubit-extract-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let src = dir.join("it's here");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("a.txt"), "hi").unwrap();
+        let archive = dir.join("it's here.tar.gz");
+        let ok = std::process::Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(&src).arg("a.txt").status().unwrap();
+        assert!(ok.success());
+        let dest = dir.join("out $HOME `x`");
+        let cmd = extract_command(Archive::Tar, archive.to_str().unwrap(), dest.to_str().unwrap());
+        let st = std::process::Command::new("sh").arg("-c").arg(&cmd).status().unwrap();
+        assert!(st.success(), "{cmd}");
+        assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "hi");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn free_names() {
+        let e = |n: &str| RemoteEntry { name: n.into(), is_dir: true, is_symlink: false, size: 0, modified: None, permissions: String::new() };
+        assert_eq!(free_name("app", &[e("logs")]), "app");
+        assert_eq!(free_name("app", &[e("app"), e("app 2")]), "app 3");
+    }
+}

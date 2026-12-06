@@ -20,6 +20,7 @@ pub mod prefs;
 pub mod resolve;
 pub mod settings;
 pub mod sftp;
+pub mod sftp_view;
 pub mod sidebar;
 pub mod snippets;
 pub mod terminal;

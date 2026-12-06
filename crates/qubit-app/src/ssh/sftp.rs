@@ -7,6 +7,7 @@ use super::widgets::{
     Tone, btn, bytes, empty_state, field, icon_btn, list_page, menu_option, menu_panel, menu_row,
     page_header, parse_color, red,
 };
+use super::sftp_view::{OpenFile, archive_of};
 use super::{F, SshView, SshWorkspace, validate};
 use chrono::Utc;
 use gpui::{
@@ -54,6 +55,13 @@ pub struct SftpState {
     pub scroll: UniformListScrollHandle,
     /// Demo listing (no server behind it).
     pub fake: bool,
+    /// Files open in the split pane, and the one showing.
+    pub files: Vec<OpenFile>,
+    pub active: usize,
+    pub next_file: u64,
+    /// Width of the file pane, and the pointer x and width a resize started from.
+    pub split_w: f32,
+    pub split_drag: Option<(f32, f32)>,
 }
 
 impl SftpState {
@@ -77,6 +85,11 @@ impl SftpState {
             list_gen: 0,
             scroll: UniformListScrollHandle::new(),
             fake: false,
+            files: Vec::new(),
+            active: 0,
+            next_file: 0,
+            split_w: 560.0,
+            split_drag: None,
         }
     }
 
@@ -277,7 +290,7 @@ impl SshWorkspace {
         });
     }
 
-    fn sftp_refresh(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn sftp_refresh(&mut self, cx: &mut Context<Self>) {
         if let Some(cwd) = self.sftp.as_ref().map(|s| s.cwd.clone()) {
             self.sftp_list(cwd, cx);
         }
@@ -474,6 +487,18 @@ impl SshWorkspace {
         self.run_transfer(tr, cx, move |tx| async move { session.download_many(items, tx).await });
     }
 
+    /// Download one file by its full path (an open tab's file, wherever the listing is).
+    pub(crate) fn sftp_download_path(&mut self, path: String, e: RemoteEntry, cx: &mut Context<Self>) {
+        let Some(session) = self.sftp.as_ref().and_then(|s| s.session.clone()) else {
+            self.toast("Download failed: SFTP isn't connected".into(), cx);
+            return;
+        };
+        let items = vec![(path, unique_download_path(&e.name), false)];
+        let mut tr = Transfer::new(self.next_transfer_id(), e.name.clone(), false);
+        tr.saved = items.iter().map(|i| i.1.clone()).collect();
+        self.run_transfer(tr, cx, move |tx| async move { session.download_many(items, tx).await });
+    }
+
     /// Upload local files and folders into the current folder.
     pub fn sftp_upload_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         if paths.is_empty() {
@@ -506,8 +531,10 @@ impl SshWorkspace {
         let base = st.pending.clone().unwrap_or_else(|| st.cwd.clone());
         if e.is_dir {
             self.sftp_list(join(&base, &e.name), cx);
+        } else if archive_of(&e.name).is_some() {
+            self.sftp_extract(e, cx);
         } else {
-            self.sftp_download(vec![e.clone()], cx);
+            self.sftp_open_file(e, cx);
         }
     }
 
@@ -703,6 +730,18 @@ impl SshWorkspace {
             })
             .when(multi > 1, |d| d.child(self.sftp_bulk_bar(multi, window, cx)));
 
+        if self.sftp.as_ref().is_some_and(|s| !s.files.is_empty()) {
+            let split = self.sftp_split(body.into_any_element(), window, cx);
+            return qubit_ui::qubit_pane(&t)
+                .size_full()
+                .flex()
+                .flex_col()
+                .p(px(14.0))
+                .gap(px(10.0))
+                .child(header)
+                .child(div().flex_1().min_h_0().child(split))
+                .into_any_element();
+        }
         list_page(header, body, &t).into_any_element()
     }
 
@@ -905,7 +944,7 @@ impl SshWorkspace {
         let p = tween_from(("sftp-ctx", (x as usize) ^ (y as usize)), 0.0, 1.0, Transition::OVERLAY, window);
         let vp = window.viewport_size();
         let w = 200.0f32;
-        let rows = 2 + usize::from(single.is_some()) * 2 + usize::from(single.as_ref().is_some_and(|e| e.is_dir));
+        let rows = 2 + usize::from(single.is_some()) * 3;
         let h = rows as f32 * (qubit_ui::MENU_ROW_H + 1.0) + qubit_ui::MENU_PAD * 2.0;
         let x = x.min(f32::from(vp.width) - w - 10.0).max(8.0);
         let y = y.min(f32::from(vp.height) - h - 10.0).max(8.0);
@@ -921,8 +960,13 @@ impl SshWorkspace {
             .w(px(w))
             .opacity(p)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        if let Some(e) = single.clone().filter(|e| e.is_dir) {
-            panel = panel.child(menu_row("sftp-ctx-open", "folder", "Open", false, &t).on_click(cx.listener(move |this, _, _, cx| {
+        if let Some(e) = single.clone() {
+            let (icon, label) = match () {
+                _ if e.is_dir => ("folder", "Open"),
+                _ if archive_of(&e.name).is_some() => ("package", "Extract here"),
+                _ => ("file-text", "Open"),
+            };
+            panel = panel.child(menu_row("sftp-ctx-open", icon, label, false, &t).on_click(cx.listener(move |this, _, _, cx| {
                 close(this);
                 this.sftp_open_entry(&e, cx);
             })));

@@ -31,6 +31,7 @@ pub enum Modal {
     ImportKnownHosts { entries: Vec<KnownHost>, selected: HashSet<usize>, error: Option<String> },
     SftpName { mkdir: bool, from: Option<String> },
     SftpDelete { items: Vec<(String, bool)> },
+    SftpDiscard { id: u64, name: String },
     NewVault,
     NewOrg,
     JoinOrg,
@@ -203,6 +204,10 @@ impl SshWorkspace {
                 self.sftp_remove(items, cx);
                 self.close_modal(window, cx);
             }
+            Modal::SftpDiscard { id, .. } => {
+                self.sftp_drop_file(id, cx);
+                self.close_modal(window, cx);
+            }
             Modal::NewVault => self.submit_new_vault(window, cx),
             Modal::NewOrg => self.submit_new_org(window, cx),
             Modal::JoinOrg => self.submit_join_org(window, cx),
@@ -247,6 +252,10 @@ impl SshWorkspace {
             }
             Modal::SftpName { mkdir, .. } => self.sheet_sftp_name(mkdir, window, cx),
             Modal::SftpDelete { items } => self.sheet_sftp_delete(&items),
+            Modal::SftpDiscard { name, .. } => Sheet::new(format!("Close {name}?"))
+                .line("Your unsaved changes are lost.")
+                .primary("Discard", Tone::Danger, true)
+                .width(400.0),
             Modal::NewVault => self.sheet_name("New vault", "Create", window, cx),
             Modal::NewOrg => self.sheet_name("New organization", "Create", window, cx),
             Modal::JoinOrg => self.sheet_join_org(window, cx),

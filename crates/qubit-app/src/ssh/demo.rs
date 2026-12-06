@@ -307,6 +307,29 @@ impl SshWorkspace {
                 if let Some(st) = self.sftp.as_mut() {
                     st.selected = ["deploy.sh", "nginx.conf", "release-2026.12.03.tar.gz"].into_iter().map(String::from).collect();
                 }
+                // QUBIT_SFTP_OPEN=a,b opens those files in the split pane (the last one showing).
+                if let Ok(names) = std::env::var("QUBIT_SFTP_OPEN") {
+                    let entries: Vec<_> = self.sftp.as_ref().map(|st| st.entries.clone()).unwrap_or_default();
+                    for name in names.split(',') {
+                        if let Some(e) = entries.iter().find(|e| e.name == name) {
+                            self.sftp_open_file(e, cx);
+                        }
+                    }
+                    if let Some(st) = self.sftp.as_mut() {
+                        st.selected = st.files.last().map(|f| f.name.clone()).into_iter().collect();
+                    }
+                    // QUBIT_SFTP_EDIT=1 leaves an unsaved edit in the showing file.
+                    let edit = std::env::var("QUBIT_SFTP_EDIT").is_ok();
+                    if let Some(super::sftp_view::FileBody::Text { editor, .. }) = self.sftp.as_ref().and_then(|st| st.files.last()).map(|f| &f.body).filter(|_| edit) {
+                        {
+                            editor.update(cx, |ed, _| {
+                                ed.buf.move_to(crate::views::ka::code_editor::Pos { line: 2, col: 38 }, false);
+                                ed.buf.insert("-rc1");
+                                ed.version += 1;
+                            });
+                        }
+                    }
+                }
                 let mut tr = super::sftp::Transfer::new(1, "release-2026.12.03.tar.gz".into(), false);
                 (tr.done, tr.total) = (31_400_000, 48_302_112);
                 tr.started = std::time::Instant::now() - std::time::Duration::from_secs(9);

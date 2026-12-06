@@ -28,6 +28,59 @@ fn char_len(s: &str) -> usize {
     s.chars().count()
 }
 
+const TAB: usize = 4;
+
+/// Screen column of character `col` (tabs advance to the next multiple of four).
+fn vcol(s: &str, col: usize) -> usize {
+    if !s.contains('\t') {
+        return col;
+    }
+    let mut v = 0;
+    for (i, c) in s.chars().enumerate() {
+        if i >= col {
+            return v;
+        }
+        v = if c == '\t' { (v / TAB + 1) * TAB } else { v + 1 };
+    }
+    v + (col - char_len(s))
+}
+
+/// Character nearest screen column `v`.
+fn col_at(s: &str, v: f32) -> usize {
+    if !s.contains('\t') {
+        return v.round().max(0.0) as usize;
+    }
+    let mut at = 0usize;
+    for (i, c) in s.chars().enumerate() {
+        let next = if c == '\t' { (at / TAB + 1) * TAB } else { at + 1 };
+        if v < (at + next) as f32 / 2.0 {
+            return i;
+        }
+        at = next;
+    }
+    char_len(s) + (v - at as f32).round().max(0.0) as usize
+}
+
+/// The line as drawn: tabs expanded to spaces.
+fn shown(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.contains('\t') {
+        return s.into();
+    }
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut v = 0;
+    for c in s.chars() {
+        if c == '\t' {
+            let n = TAB - v % TAB;
+            out.extend(std::iter::repeat_n(' ', n));
+            v += n;
+        } else {
+            out.push(c);
+            v += 1;
+        }
+    }
+    out.into()
+}
+
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '-'
 }
@@ -43,6 +96,8 @@ pub struct TextBuffer {
     redo: Vec<(Vec<String>, Pos)>,
     /// Coalesce consecutive typed characters into one undo step.
     typing: bool,
+    /// Keep tab characters (shown four columns wide) instead of turning them into spaces.
+    pub keep_tabs: bool,
 }
 
 impl Default for TextBuffer {
@@ -52,13 +107,21 @@ impl Default for TextBuffer {
 }
 
 impl TextBuffer {
+    /// A buffer that keeps tab characters as they are (files edited over SFTP).
+    pub fn with_tabs(text: &str) -> Self {
+        let mut b = Self::new("");
+        b.lines = text.replace("\r\n", "\n").split('\n').map(str::to_string).collect();
+        b.keep_tabs = true;
+        b
+    }
+
     pub fn new(text: &str) -> Self {
         let text = text.replace("\r\n", "\n").replace('\t', "  ");
         let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
         if lines.is_empty() {
             lines.push(String::new());
         }
-        Self { lines, cursor: Pos::default(), anchor: None, preferred_col: None, undo: vec![], redo: vec![], typing: false }
+        Self { lines, cursor: Pos::default(), anchor: None, preferred_col: None, undo: vec![], redo: vec![], typing: false, keep_tabs: false }
     }
 
     pub fn text(&self) -> String {
@@ -155,7 +218,8 @@ impl TextBuffer {
         let typing = text.chars().count() == 1 && text != "\n" && self.selection().is_none();
         self.checkpoint(typing);
         self.delete_selection();
-        let text = text.replace("\r\n", "\n").replace('\t', "  ");
+        let text = text.replace("\r\n", "\n");
+        let text = if self.keep_tabs { text } else { text.replace('\t', "  ") };
         let line = &self.lines[self.cursor.line];
         let b = byte_at(line, self.cursor.col);
         let (head, tail) = (line[..b].to_string(), line[b..].to_string());
@@ -410,6 +474,8 @@ pub struct CodeEditor {
     /// A line to tint red (the API's validation error points at it).
     pub error_line: Option<usize>,
     reveal_pending: bool,
+    /// YAML colours, or plain text with only comment lines dimmed.
+    pub yaml: bool,
 }
 
 impl EventEmitter<CodeEditorEvent> for CodeEditor {}
@@ -432,11 +498,12 @@ impl CodeEditor {
             version: 0,
             error_line: None,
             reveal_pending: false,
+            yaml: true,
         }
     }
 
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        self.buf = TextBuffer::new(text);
+        self.buf = if self.yaml { TextBuffer::new(text) } else { TextBuffer::with_tabs(text) };
         self.scroll_y = 0.0;
         self.scroll_x = 0.0;
         self.error_line = None;
@@ -484,7 +551,7 @@ impl CodeEditor {
             self.scroll_y = y + l.line_h - l.view_h;
         }
         let text_w = (l.view_w - l.text_x).max(40.0);
-        let x = self.buf.cursor.col as f32 * l.cell_w;
+        let x = vcol(&self.buf.lines[self.buf.cursor.line], self.buf.cursor.col) as f32 * l.cell_w;
         if x < self.scroll_x {
             self.scroll_x = (x - l.cell_w * 4.0).max(0.0);
         } else if x + l.cell_w * 2.0 > self.scroll_x + text_w {
@@ -496,7 +563,7 @@ impl CodeEditor {
         let l = *self.layout.borrow();
         let content_h = self.buf.lines.len() as f32 * l.line_h + 24.0;
         self.scroll_y = self.scroll_y.clamp(0.0, (content_h - l.view_h).max(0.0));
-        let longest = self.buf.lines.iter().map(|s| char_len(s)).max().unwrap_or(0) as f32;
+        let longest = self.buf.lines.iter().map(|s| vcol(s, char_len(s))).max().unwrap_or(0) as f32;
         let content_w = longest * l.cell_w + l.cell_w * 4.0;
         self.scroll_x = self.scroll_x.clamp(0.0, (content_w - (l.view_w - l.text_x)).max(0.0));
     }
@@ -506,7 +573,7 @@ impl CodeEditor {
         let y = f32::from(p.y) - f32::from(l.origin.y) + self.scroll_y;
         let x = f32::from(p.x) - f32::from(l.origin.x) - l.text_x + self.scroll_x;
         let line = (y / l.line_h.max(1.0)).floor().max(0.0) as usize;
-        let col = (x / l.cell_w.max(1.0)).round().max(0.0) as usize;
+        let col = self.buf.lines.get(line).map_or(0, |s| col_at(s, x / l.cell_w.max(1.0)));
         self.buf.clamp(Pos { line, col })
     }
 
@@ -709,9 +776,17 @@ impl CodeEditor {
     }
 }
 
-fn runs_for(line: &str, t: &QubitTheme) -> Vec<TextRun> {
+fn runs_for(line: &str, yaml: bool, t: &QubitTheme) -> Vec<TextRun> {
     let mut hl = Vec::new();
-    yaml_line_highlights_at(line, 0, t, &mut hl);
+    if yaml {
+        yaml_line_highlights_at(line, 0, t, &mut hl);
+    } else {
+        let trimmed = line.trim_start();
+        if ["#", "//", ";", "--"].iter().any(|c| trimmed.starts_with(c)) {
+            let at = line.len() - trimmed.len();
+            hl.push((at..line.len(), gpui::HighlightStyle { color: Some(t.obsidian_muted), ..Default::default() }));
+        }
+    }
     let base = TextRun {
         len: 0,
         font: font(FONT_MONO),
@@ -754,6 +829,7 @@ impl Render for CodeEditor {
         let selection = self.buf.selection();
         let (scroll_x, scroll_y) = (self.scroll_x, self.scroll_y);
         let error_line = self.error_line;
+        let yaml = self.yaml;
         let entity = cx.entity().clone();
 
         div()
@@ -854,8 +930,8 @@ impl Render for CodeEditor {
                                 let (from, to) = (s.line.max(first), e.line.min(last.saturating_sub(1)));
                                 for (i, line) in lines.iter().enumerate().take(to + 1).skip(from) {
                                     let len = char_len(line);
-                                    let c0 = if i == s.line { s.col } else { 0 };
-                                    let c1 = if i == e.line { e.col } else { len + 1 };
+                                    let c0 = vcol(line, if i == s.line { s.col } else { 0 });
+                                    let c1 = if i == e.line { vcol(line, e.col) } else { vcol(line, len) + 1 };
                                     if c1 > c0 {
                                         window.paint_quad(fill(
                                             Bounds::new(point(px(x_of(c0)), px(y_of(i))), size(px((c1 - c0) as f32 * l.cell_w), px(l.line_h))),
@@ -869,14 +945,15 @@ impl Render for CodeEditor {
                                 if line.is_empty() {
                                     continue;
                                 }
-                                let runs = runs_for(line, &t);
-                                let shaped = window.text_system().shape_line(SharedString::from(line.clone()), font_size, &runs, None);
+                                let line = shown(line);
+                                let runs = runs_for(&line, yaml, &t);
+                                let shaped = window.text_system().shape_line(SharedString::from(line.into_owned()), font_size, &runs, None);
                                 let _ = shaped.paint(point(px(text_left - scroll_x), px(y_of(i))), px(l.line_h), window, cx);
                             }
                             // Cursor.
                             if focused && cursor.line >= first && cursor.line < last {
                                 window.paint_quad(fill(
-                                    Bounds::new(point(px(x_of(cursor.col) - 0.5), px(y_of(cursor.line) + 2.0)), size(px(2.0), px(l.line_h - 4.0))),
+                                    Bounds::new(point(px(x_of(vcol(&lines[cursor.line], cursor.col)) - 0.5), px(y_of(cursor.line) + 2.0)), size(px(2.0), px(l.line_h - 4.0))),
                                     t.accent,
                                 ));
                             }
@@ -891,6 +968,17 @@ impl Render for CodeEditor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tabs_kept_and_measured() {
+        let b = TextBuffer::with_tabs("server {\r\n\tlisten 80;\r\n}");
+        assert_eq!(b.text(), "server {\n\tlisten 80;\n}");
+        assert_eq!(vcol("\tlisten", 1), 4);
+        assert_eq!(vcol("ab\tc", 3), 4);
+        assert_eq!(col_at("\tlisten", 4.0), 1);
+        assert_eq!(col_at("\tlisten", 1.0), 0);
+        assert_eq!(shown("a\tb"), "a   b");
+    }
 
     #[test]
     fn typing_inserting_and_undo() {

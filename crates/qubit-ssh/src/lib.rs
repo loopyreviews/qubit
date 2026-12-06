@@ -244,7 +244,7 @@ pub async fn connect_sftp(config: SshConfig) -> Result<SftpSession> {
 /// pipelined, so several operations can run concurrently from an `Arc<SftpSession>`.
 pub struct SftpSession {
     inner: Arc<russh_sftp::client::SftpSession>,
-    _conn: Arc<Connection>,
+    conn: Arc<Connection>,
 }
 
 impl SftpSession {
@@ -304,6 +304,18 @@ impl SftpSession {
     }
     pub async fn rename(&self, from: &str, to: &str) -> Result<()> {
         self.rename_impl(from, to).await
+    }
+    /// The first `limit` bytes of a file, and its full size.
+    pub async fn read_file(&self, path: &str, limit: u64) -> Result<(Vec<u8>, u64)> {
+        self.read_file_impl(path, limit).await
+    }
+    /// Replace a file's contents (keeps its permissions).
+    pub async fn write_file(&self, path: &str, bytes: Vec<u8>) -> Result<()> {
+        self.write_file_impl(path, bytes).await
+    }
+    /// Run a shell command on the same connection: `(exit code, stdout, stderr)`.
+    pub async fn run(&self, command: &str) -> Result<(Option<u32>, String, String)> {
+        self.run_impl(command).await
     }
 }
 

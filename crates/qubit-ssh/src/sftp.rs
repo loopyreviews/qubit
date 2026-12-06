@@ -35,7 +35,7 @@ pub(crate) async fn open(conn: Arc<Connection>) -> Result<crate::SftpSession> {
         .map_err(|e| anyhow!("SFTP is not available on this server: {e}"))?;
     Ok(crate::SftpSession {
         inner: Arc::new(inner),
-        _conn: conn,
+        conn,
     })
 }
 
@@ -429,6 +429,67 @@ impl crate::SftpSession {
             .rename(from, to)
             .await
             .map_err(|e| anyhow!("Cannot rename {from} to {to}: {e}"))
+    }
+
+    pub(crate) async fn read_file_impl(&self, path: &str, limit: u64) -> Result<(Vec<u8>, u64)> {
+        let total = self.inner.metadata(path).await.ok().and_then(|m| m.size).unwrap_or(0);
+        let file = self
+            .inner
+            .open(path)
+            .await
+            .map_err(|e| anyhow!("Cannot open {path}: {e}"))?;
+        let mut out = Vec::with_capacity(total.min(limit) as usize);
+        let mut take = file.take(limit);
+        take.read_to_end(&mut out)
+            .await
+            .map_err(|e| anyhow!("Reading {path} failed: {e}"))?;
+        let _ = take.into_inner().shutdown().await;
+        Ok((out, total))
+    }
+
+    pub(crate) async fn write_file_impl(&self, path: &str, bytes: Vec<u8>) -> Result<()> {
+        let mut file = self
+            .inner
+            .open_with_flags(path, OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE)
+            .await
+            .map_err(|e| anyhow!("Cannot write {path}: {e}"))?;
+        file.write_all(&bytes)
+            .await
+            .map_err(|e| anyhow!("Writing {path} failed: {e}"))?;
+        file.shutdown()
+            .await
+            .map_err(|e| anyhow!("Finishing {path} failed: {e}"))?;
+        Ok(())
+    }
+
+    pub(crate) async fn run_impl(&self, command: &str) -> Result<(Option<u32>, String, String)> {
+        use russh::ChannelMsg;
+        let mut channel = self
+            .conn
+            .handle
+            .channel_open_session()
+            .await
+            .map_err(|e| anyhow!("Could not open a session channel: {e}"))?;
+        channel
+            .exec(true, command.as_bytes().to_vec())
+            .await
+            .map_err(|e| anyhow!("Could not run the command: {e}"))?;
+        let _ = channel.eof().await;
+        let (mut out, mut err, mut code) = (Vec::new(), Vec::new(), None);
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                ChannelMsg::Data { data } => out.extend_from_slice(&data),
+                ChannelMsg::ExtendedData { data, ext: 1 } => err.extend_from_slice(&data),
+                ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+                ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+        Ok((
+            code,
+            String::from_utf8_lossy(&out).into_owned(),
+            String::from_utf8_lossy(&err).into_owned(),
+        ))
     }
 }
 
