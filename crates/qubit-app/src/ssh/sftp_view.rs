@@ -5,20 +5,23 @@
 use super::SshWorkspace;
 use super::modal::Modal;
 use super::sftp::{join, parent};
-use super::widgets::{Tone, btn, bytes, empty_state, icon_btn};
+use super::terminal::{TAB_GAP, TAB_H, obsidian_icon, obsidian_pill, raised, tab_icon, tab_well, tab_width};
+use super::widgets::{bytes, empty_state};
 use crate::views::ka::code_editor::{CodeEditor, CodeEditorEvent};
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, ImageFormat, MouseButton, MouseDownEvent,
     MouseMoveEvent, ObjectFit, SharedString, Subscription, Window, div, img, prelude::*,
 };
 use qubit_model::RemoteEntry;
-use qubit_ui::{FONT_MONO, QubitTheme, alpha, qubit_icon, qubit_spinner, spx as px};
+use qubit_ui::{FONT_MONO, FONT_SANS, QubitTheme, Spring, alpha, qubit_icon, qubit_spinner, spring, spring_from, spx as px};
 use std::sync::Arc;
 
 /// Text past this size isn't opened (offered as a download instead).
 const TEXT_LIMIT: u64 = 2 * 1024 * 1024;
 const IMAGE_LIMIT: u64 = 25 * 1024 * 1024;
 pub const SPLIT_MIN: f32 = 340.0;
+/// Narrowest a file tab gets before the strip scrolls.
+const TAB_MIN: f32 = 108.0;
 
 pub enum FileBody {
     Loading,
@@ -406,160 +409,166 @@ impl SshWorkspace {
                             .group_hover("sftp-split-handle", |s| s.bg(alpha(t.ink, 0.25))),
                     ),
             )
-            .child(card().w(px(w)).flex_shrink_0().child(self.sftp_viewer(window, cx)))
+            .child(qubit_ui::qubit_obsidian_pane(&t).rounded(px(11.0)).w(px(w)).flex_shrink_0().child(self.sftp_viewer(w, window, cx)))
             .into_any_element()
     }
 
-    fn sftp_viewer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// The file pane, dressed like the terminal: tabs in an inset strip with one raised pill
+    /// springing to the active tab, the file's actions as pills on the right.
+    fn sftp_viewer(&mut self, pane_w: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = QubitTheme::of(cx);
+        // The pane is always dark, so empty states take the obsidian inks.
+        let ot = QubitTheme { ink: t.obsidian_ink, ink_soft: t.obsidian_ink, muted: t.obsidian_muted, ..t };
+        let zoom = window.rem_size() / gpui::px(16.0);
         let Some(st) = self.sftp.as_ref() else { return div().into_any_element() };
         let active = st.active.min(st.files.len().saturating_sub(1));
+        let dirty_now = st.files.get(active).is_some_and(|f| f.dirty(cx) || matches!(f.body, FileBody::Text { saving: true, .. }));
+        // Tabs share the strip like the terminal's, narrowing to fit the pane before it scrolls.
+        let room = pane_w - 26.0 - 30.0 - if dirty_now { 70.0 } else { 0.0 };
+        let n = st.files.len().max(1) as f32;
+        let fit = ((room - TAB_GAP * (n - 1.0)) / n).max(TAB_MIN);
 
-        let tabs: Vec<AnyElement> = st
-            .files
-            .iter()
-            .enumerate()
-            .map(|(ix, f)| {
-                let on = ix == active;
-                let dirty = f.dirty(cx);
-                let id = f.id;
-                let group = SharedString::from(format!("sftp-tab-g-{id}"));
-                let hover = t.hover;
+        let mut slot_x = 0.0;
+        let mut active_slot = None;
+        let mut tabs: Vec<AnyElement> = Vec::with_capacity(st.files.len());
+        for (ix, f) in st.files.iter().enumerate() {
+            let on = ix == active;
+            let id = f.id;
+            let w = tab_width(&f.name).min(fit);
+            let x = spring_from(("sftp-tab-x", id as usize), slot_x, slot_x, Spring::BOUNCY, window);
+            slot_x += w + TAB_GAP;
+            if on {
+                active_slot = Some((x, w));
+            }
+            let open = spring_from(("sftp-tab-open", id as usize), 0.0, 1.0, Spring::BOUNCY, window).max(0.0);
+            let dirty = f.dirty(cx).then_some(t.accent);
+            tabs.push(
                 div()
                     .id(SharedString::from(format!("sftp-tab-{id}")))
-                    .group(group.clone())
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .h(px(28.0))
-                    .pl(px(9.0))
-                    .pr(px(4.0))
-                    .rounded(px(7.0))
-                    .flex_shrink_0()
+                    .absolute()
+                    .top_0()
+                    .left(px(x))
+                    .w(px(w * open))
+                    .h(px(TAB_H))
+                    .overflow_hidden()
+                    .opacity(open.min(1.0))
+                    .rounded(px(999.0))
+                    .when(!on, |d| d.hover(|s| s.bg(alpha(t.obsidian_ink, 0.06))))
                     .cursor_pointer()
-                    .when(on, |d| d.bg(alpha(t.ink, 0.075)))
-                    .when(!on, |d| d.hover(move |s| s.bg(hover)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         if let Some(st) = this.sftp.as_mut() {
                             st.active = ix;
                         }
                         cx.notify();
                     }))
-                    .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.sftp_close_file(id, window, cx)))
-                    .child(qubit_icon(file_icon(&f.name), 13.0, if on { t.ink_soft } else { t.muted }))
+                    .on_mouse_up(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.sftp_close_file(id, window, cx)))
                     .child(
                         div()
-                            .max_w(px(170.0))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(px(12.5))
-                            .font_weight(if on { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                            .text_color(if on { t.ink } else { t.ink_soft })
-                            .child(f.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("sftp-tab-x-{id}")))
-                            .relative()
-                            .size(px(18.0))
-                            .rounded(px(5.0))
-                            .flex_shrink_0()
-                            .hover(|s| s.bg(alpha(t.ink, 0.1)))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                cx.stop_propagation();
-                                this.sftp_close_file(id, window, cx);
-                            }))
+                            .w(px(w))
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.0))
+                            .px(px(5.0))
+                            .child(tab_icon(file_icon(&f.name), None, dirty, &t))
                             .child(
                                 div()
-                                    .absolute()
-                                    .inset_0()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_family(FONT_SANS)
+                                    .text_size(px(12.0))
+                                    .font_weight(if on { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                                    .text_color(if on { t.obsidian_ink } else { t.obsidian_muted })
+                                    .child(f.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("sftp-tab-x-{id}")))
+                                    .size(px(20.0))
+                                    .rounded(px(999.0))
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .opacity(if on && !dirty { 1.0 } else { 0.0 })
-                                    .group_hover(group.clone(), |s| s.opacity(1.0))
-                                    .child(qubit_icon("x", 12.0, t.muted)),
-                            )
-                            .when(dirty, |d| {
-                                d.child(
-                                    div()
-                                        .absolute()
-                                        .inset_0()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .group_hover(group, |s| s.opacity(0.0))
-                                        .child(div().size(px(7.0)).rounded(px(999.0)).bg(t.ink_soft)),
-                                )
-                            }),
+                                    .flex_shrink_0()
+                                    .hover(|s| s.bg(alpha(t.obsidian_ink, 0.14)))
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        this.sftp_close_file(id, window, cx);
+                                    }))
+                                    .child(qubit_icon("x", 11.0, t.obsidian_muted)),
+                            ),
                     )
-                    .into_any_element()
-            })
-            .collect();
+                    .into_any_element(),
+            );
+        }
+        let strip_w = spring("sftp-tab-strip-w", (slot_x - TAB_GAP).max(0.0), Spring::BOUNCY, window);
+        let indicator = active_slot.map(|(x, w)| {
+            let ix = spring("sftp-tab-ind-x", x, Spring::BOUNCY, window);
+            let iw = spring("sftp-tab-ind-w", w, Spring::BOUNCY, window);
+            div().absolute().top_0().left(px(ix)).w(px(iw.max(0.0))).h(px(TAB_H)).rounded(px(999.0)).map(|d| raised(d, 1.0, zoom, &t))
+        });
 
-        let strip = div()
-            .id("sftp-tabs")
-            .flex()
-            .items_center()
-            .gap(px(2.0))
-            .h(px(40.0))
-            .flex_shrink_0()
-            .px(px(6.0))
-            .border_b_1()
-            .border_color(t.rule)
-            .overflow_x_scroll()
-            .children(tabs);
-
-        let Some(f) = st.files.get(active) else { return strip.into_any_element() };
+        let Some(f) = st.files.get(active) else { return div().into_any_element() };
         let id = f.id;
         let dirty = f.dirty(cx);
         let saving = matches!(f.body, FileBody::Text { saving: true, .. });
         let entry = RemoteEntry { name: f.name.clone(), is_dir: false, is_symlink: false, size: f.size, modified: None, permissions: String::new() };
         let download = {
-            let entry = entry.clone();
             let path = f.path.clone();
             move |this: &mut Self, cx: &mut Context<Self>| this.sftp_download_path(path.clone(), entry.clone(), cx)
         };
 
-        let bar = div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .h(px(36.0))
-            .flex_shrink_0()
-            .pl(px(12.0))
-            .pr(px(6.0))
-            .border_b_1()
-            .border_color(t.rule)
+        let well = tab_well(&t)
             .child(
                 div()
+                    .id("sftp-tab-strip")
                     .flex_1()
                     .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .font_family(FONT_MONO)
-                    .text_size(px(11.5))
-                    .text_color(t.muted)
-                    .child(f.path.clone()),
+                    .h(px(TAB_H))
+                    .overflow_x_scroll()
+                    .child(div().relative().h(px(TAB_H)).w(px(strip_w)).children(indicator).children(tabs)),
             )
-            .child(div().flex_shrink_0().text_size(px(11.5)).text_color(t.muted).child(bytes(f.size)))
-            .child(icon_btn("sftp-file-dl", "download", &t).on_click(cx.listener({
+            .child(obsidian_icon("sftp-file-dl", "download", &t).on_click(cx.listener({
                 let download = download.clone();
                 move |this, _, _, cx| download(this, cx)
             })))
             .when(dirty || saving, |d| {
                 d.child(
-                    btn("sftp-file-save", if saving { "Saving…" } else { "Save" }, None, Tone::Primary, !saving, &t)
+                    div()
+                        .id("sftp-file-save")
+                        .flex_shrink_0()
                         .h(px(26.0))
                         .px(px(12.0))
+                        .rounded(px(999.0))
+                        .flex()
+                        .items_center()
+                        .bg(t.obsidian_ink)
+                        .when(!saving, |d| d.cursor_pointer().hover(|s| s.bg(alpha(t.obsidian_ink, 0.86))))
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.obsidian)
+                        .child(if saving { "Saving…" } else { "Save" })
                         .on_click(cx.listener(move |this, _, _, cx| this.sftp_save_file(id, cx))),
                 )
             });
 
-        let dl_button = |label: &'static str| {
-            btn("sftp-file-dl-big", label, Some("download"), Tone::Secondary, true, &t)
+        let path_line = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(30.0))
+            .flex_shrink_0()
+            .px(px(16.0))
+            .font_family(FONT_MONO)
+            .text_size(px(11.0))
+            .text_color(t.obsidian_muted)
+            .child(div().flex_1().min_w_0().truncate().child(f.path.clone()))
+            .child(div().flex_shrink_0().font_family(FONT_SANS).child(bytes(f.size)));
+
+        let dl_pill = || {
+            obsidian_pill("sftp-file-dl-big", "download", "Download", &t)
                 .on_click(cx.listener({
                     let download = download.clone();
                     move |this, _, _, cx| download(this, cx)
@@ -567,8 +576,10 @@ impl SshWorkspace {
                 .into_any_element()
         };
         let content: AnyElement = match &f.body {
-            FileBody::Loading => div().flex_1().flex().items_center().justify_center().child(qubit_spinner(18.0, t.muted, window, cx)).into_any_element(),
-            FileBody::Text { editor, .. } => div().flex_1().min_h_0().bg(t.obsidian).pt(px(2.0)).child(editor.clone()).into_any_element(),
+            FileBody::Loading => {
+                div().flex_1().flex().items_center().justify_center().child(qubit_spinner(18.0, t.obsidian_muted, window, cx)).into_any_element()
+            }
+            FileBody::Text { editor, .. } => div().flex_1().min_h_0().child(editor.clone()).into_any_element(),
             FileBody::Image(image) => div()
                 .flex_1()
                 .min_h_0()
@@ -578,14 +589,12 @@ impl SshWorkspace {
                 .justify_center()
                 .child(img(image.clone()).size_full().object_fit(ObjectFit::ScaleDown))
                 .into_any_element(),
-            FileBody::Binary => empty_state("file", "No preview", Some(bytes(f.size).into()), Some(dl_button("Download")), &t).into_any_element(),
-            FileBody::TooLarge => {
-                empty_state("file", "Too large to preview", Some(bytes(f.size).into()), Some(dl_button("Download")), &t).into_any_element()
-            }
-            FileBody::Failed(e) => empty_state("alert-triangle", "Can't open", Some(e.clone().into()), None, &t).into_any_element(),
+            FileBody::Binary => empty_state("file", "No preview", Some(bytes(f.size).into()), Some(dl_pill()), &ot).into_any_element(),
+            FileBody::TooLarge => empty_state("file", "Too large to preview", Some(bytes(f.size).into()), Some(dl_pill()), &ot).into_any_element(),
+            FileBody::Failed(e) => empty_state("alert-triangle", "Can't open", Some(e.clone().into()), None, &ot).into_any_element(),
         };
 
-        div().size_full().flex().flex_col().child(strip).child(bar).child(content).into_any_element()
+        div().size_full().flex().flex_col().child(well).child(path_line).child(content).into_any_element()
     }
 }
 

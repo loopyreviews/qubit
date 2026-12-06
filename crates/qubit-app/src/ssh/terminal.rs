@@ -81,9 +81,9 @@ pub struct PendingHostKey {
 
 const TAB_W: f32 = 196.0;
 /// Space between tabs in the strip.
-const TAB_GAP: f32 = 2.0;
+pub(crate) const TAB_GAP: f32 = 2.0;
 /// Strip height.
-const TAB_H: f32 = 30.0;
+pub(crate) const TAB_H: f32 = 30.0;
 
 impl SshWorkspace {
     fn tab(&self, id: u64) -> Option<&SshTab> {
@@ -1116,22 +1116,7 @@ impl SshWorkspace {
                 d.capture_any_mouse_up(cx.listener(|this, _, _, cx| this.end_tab_drag(cx)))
             })
             .child(
-                div()
-                    .mx(px(10.0))
-                    .mt(px(10.0))
-                    .p(px(3.0))
-                    .rounded(px(999.0))
-                    // Pressed into the pane: darkest under the top lip, a faint lit edge along the bottom.
-                    .bg(gpui::linear_gradient(
-                        180.0,
-                        gpui::linear_color_stop(hex(0x060607), 0.0),
-                        gpui::linear_color_stop(t.obsidian_code, 0.55),
-                    ))
-                    .border_b_1()
-                    .border_color(alpha(t.obsidian_ink, 0.07))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
+                tab_well(&t)
                     .child(
                         div()
                             .id("ssh-tab-strip")
@@ -1267,9 +1252,29 @@ fn tab_chip(title: SharedString, color: Option<Hsla>, glyph: SharedString, fg: H
         .child(div().truncate().text_size(px(12.0)).text_color(fg).child(title))
 }
 
+/// The inset strip tabs sit in, along the top of an obsidian pane.
+pub(crate) fn tab_well(t: &QubitTheme) -> gpui::Div {
+    div()
+        .mx(px(10.0))
+        .mt(px(10.0))
+        .p(px(3.0))
+        .rounded(px(999.0))
+        // Pressed into the pane: darkest under the top lip, a faint lit edge along the bottom.
+        .bg(gpui::linear_gradient(
+            180.0,
+            gpui::linear_color_stop(hex(0x060607), 0.0),
+            gpui::linear_color_stop(t.obsidian_code, 0.55),
+        ))
+        .border_b_1()
+        .border_color(alpha(t.obsidian_ink, 0.07))
+        .flex()
+        .items_center()
+        .gap(px(4.0))
+}
+
 /// A pill that pops up out of the inset strip: lit from above, with a soft shadow.
 /// `lift` scales the shadow (the held tab floats higher than the active one).
-fn raised<E: Styled>(d: E, lift: f32, zoom: f32, t: &QubitTheme) -> E {
+pub(crate) fn raised<E: Styled>(d: E, lift: f32, zoom: f32, t: &QubitTheme) -> E {
     let z = |v: f32| gpui::px(v * zoom);
     // Solid, pre-mixed onto the strip: a tab held over another must hide it, not show it through.
     d.bg(gpui::linear_gradient(
@@ -1294,7 +1299,7 @@ fn raised<E: Styled>(d: E, lift: f32, zoom: f32, t: &QubitTheme) -> E {
 }
 
 /// The host's squircle in a tab, the session's status dot tucked on its corner.
-fn tab_icon(glyph: &str, color: Option<Hsla>, status: Option<Hsla>, t: &QubitTheme) -> gpui::Div {
+pub(crate) fn tab_icon(glyph: &str, color: Option<Hsla>, status: Option<Hsla>, t: &QubitTheme) -> gpui::Div {
     div()
         .relative()
         .flex_shrink_0()
@@ -1333,7 +1338,7 @@ pub fn obsidian_pill(id: &'static str, icon: &'static str, label: &'static str, 
         .child(label)
 }
 
-fn obsidian_icon(id: &'static str, icon: &'static str, t: &QubitTheme) -> gpui::Stateful<gpui::Div> {
+pub(crate) fn obsidian_icon(id: &'static str, icon: &'static str, t: &QubitTheme) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .size(px(26.0))
