@@ -76,6 +76,8 @@ impl StartView {
 #[serde(default)]
 pub struct AppSettings {
     pub theme: ThemePref,
+    /// Colour theme (`qubit_ui::Tint::key`): graphite, blue, purple…
+    pub tint: String,
     pub zoom: f32,
     pub reduce_motion: bool,
     pub sidebar_at_launch: bool,
@@ -102,6 +104,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             theme: ThemePref::System,
+            tint: "graphite".into(),
             zoom: 1.0,
             reduce_motion: false,
             sidebar_at_launch: true,
@@ -379,6 +382,10 @@ impl Workspace {
 
     /// Light or dark from the theme setting (System follows macOS). QUBIT_MODE wins for snapshots.
     pub(crate) fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tint = qubit_ui::Tint::from_key(&std::env::var("QUBIT_TINT").unwrap_or_else(|_| self.settings.prefs.tint.clone()));
+        if QubitTheme::of(cx).tint != tint {
+            qubit_ui::set_tint(cx, tint);
+        }
         if std::env::var_os("QUBIT_MODE").is_some() {
             return;
         }
@@ -503,6 +510,7 @@ impl Workspace {
             Page::Appearance => {
                 self.settings_set(cx, |p| {
                     p.theme = d.theme;
+                    p.tint = d.tint.clone();
                     p.zoom = d.zoom;
                     p.reduce_motion = d.reduce_motion;
                     p.sidebar_at_launch = d.sidebar_at_launch;

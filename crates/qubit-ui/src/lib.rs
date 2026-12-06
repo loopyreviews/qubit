@@ -28,7 +28,7 @@ pub use syntax::{
     log_document_highlights, yaml_document_highlights,
 };
 pub use terminal::{GhosttyTerminal, TerminalEvent};
-pub use theme::{FONT_BRAND, FONT_MONO, FONT_SANS, Mode, QubitTheme, alpha, hex, hexa, mix};
+pub use theme::{FONT_BRAND, FONT_MONO, FONT_SANS, Mode, QubitTheme, Tint, alpha, hex, hexa, mix};
 
 use gpui::{App, Rems, rems};
 
@@ -49,8 +49,16 @@ pub fn init(cx: &mut App, mode: Mode) {
     cx.set_global(QubitTheme::new(mode));
 }
 
-/// Switch Light/Dark mode and repaint all windows immediately.
+/// Switch Light/Dark mode (keeping the colour theme) and repaint all windows immediately.
 pub fn set_mode(cx: &mut App, mode: Mode) {
-    cx.set_global(QubitTheme::new(mode));
+    let tint = cx.try_global::<QubitTheme>().map(|t| t.tint).unwrap_or_default();
+    cx.set_global(QubitTheme::tinted(mode, tint));
+    cx.refresh_windows();
+}
+
+/// Switch the colour theme (keeping light or dark) and repaint all windows.
+pub fn set_tint(cx: &mut App, tint: Tint) {
+    let mode = cx.try_global::<QubitTheme>().map(|t| t.mode).unwrap_or(Mode::Dark);
+    cx.set_global(QubitTheme::tinted(mode, tint));
     cx.refresh_windows();
 }

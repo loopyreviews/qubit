@@ -19,10 +19,121 @@ struct Row {
     why: Option<SharedString>,
     warn: Option<SharedString>,
     control: AnyElement,
+    /// The control spans the card under its name (the theme pickers).
+    wide: bool,
 }
 
 fn row(page: Page, section: &'static str, label: impl Into<SharedString>, why: Option<&'static str>, control: impl IntoElement) -> Row {
-    Row { page, section, label: label.into(), why: why.map(SharedString::from), warn: None, control: control.into_any_element() }
+    Row { page, section, label: label.into(), why: why.map(SharedString::from), warn: None, control: control.into_any_element(), wide: false }
+}
+
+fn wide_row(page: Page, section: &'static str, label: impl Into<SharedString>, control: impl IntoElement) -> Row {
+    Row { wide: true, ..row(page, section, label, None, control) }
+}
+
+/// A small drawing of Qubit in `t`'s colours: title bar, sidebar with the chosen item in the
+/// accent, and three panes, one holding an accent pill.
+fn app_preview(t: &QubitTheme, w: f32, h: f32) -> gpui::Div {
+    let s = w / 120.0;
+    let bar = |frac: f32, c: gpui::Hsla| div().h(px(2.6 * s)).w(relative(frac)).rounded(px(2.0 * s)).bg(c);
+    let faint = alpha(t.ink, if t.is_dark() { 0.16 } else { 0.13 });
+    let pane = |d: gpui::Div| d.bg(t.pane).rounded(px(3.5 * s)).p(px(3.5 * s)).flex().flex_col().gap(px(2.6 * s));
+    div()
+        .w(px(w))
+        .h(px(h))
+        .flex_shrink_0()
+        .rounded(px(6.0 * s))
+        .overflow_hidden()
+        .bg(t.page)
+        .border_1()
+        .border_color(alpha(t.ink, if t.is_dark() { 0.14 } else { 0.10 }))
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .h(px(10.0 * s))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap(px(2.4 * s))
+                .pl(px(5.0 * s))
+                .children([0xff5f57u32, 0xfebc2e, 0x28c840].map(|c| div().size(px(3.6 * s)).rounded(px(9.0 * s)).bg(qubit_ui::hex(c)))),
+        )
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .gap(px(3.0 * s))
+                .px(px(3.0 * s))
+                .pb(px(3.0 * s))
+                .child(
+                    pane(div().w(relative(0.28)))
+                        .child(bar(0.9, t.accent))
+                        .child(bar(0.7, faint))
+                        .child(bar(0.8, faint))
+                        .child(bar(0.6, faint)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0 * s))
+                        .child(
+                            pane(div().h(relative(0.45)))
+                                .child(div().h(px(4.4 * s)).w(relative(0.36)).rounded(px(9.0 * s)).bg(t.accent))
+                                .child(bar(0.75, faint)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .flex()
+                                .gap(px(3.0 * s))
+                                .child(pane(div().flex_1()).child(bar(0.7, faint)).child(bar(0.5, faint)))
+                                .child(pane(div().flex_1()).child(bar(0.6, faint)).child(bar(0.8, faint))),
+                        ),
+                ),
+        )
+}
+
+/// A picker tile: the drawing on a backdrop, a ring in the accent when chosen, the name under it.
+fn preview_tile(id: SharedString, art: gpui::Div, backdrop: gpui::Hsla, w: f32, h: f32, label: &'static str, on: bool, t: &QubitTheme) -> gpui::Stateful<gpui::Div> {
+    let r = 12.0 * (w / 140.0).clamp(0.7, 1.0);
+    div()
+        .id(id)
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(7.0))
+        .cursor_pointer()
+        .group("tile")
+        .child(
+            div()
+                .p(px(2.5))
+                .rounded(px(r + 4.5))
+                .border_2()
+                .border_color(if on { t.accent } else { gpui::transparent_black() })
+                .child(
+                    div()
+                        .w(px(w))
+                        .h(px(h))
+                        .rounded(px(r))
+                        .overflow_hidden()
+                        .bg(backdrop)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .group_hover("tile", |s| s.opacity(0.92))
+                        .child(art),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(13.0))
+                .font_weight(if on { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+                .text_color(if on { t.ink } else { t.muted })
+                .child(label),
+        )
 }
 
 impl Workspace {
@@ -130,6 +241,67 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// Auto, Light and Dark, then the colour themes, each drawn as a small Qubit window.
+    fn appearance_pickers(&mut self, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
+        let t = QubitTheme::of(cx);
+        let tint = t.tint;
+        let theme = self.settings.prefs.theme;
+        let (mw, mh) = (136.0, 88.0);
+        let (aw, ah) = (108.0, 68.0);
+        let modes = div().flex().gap(px(14.0)).children(
+            [(ThemePref::System, "Auto"), (ThemePref::Light, "Light"), (ThemePref::Dark, "Dark")].map(|(pref, label)| {
+                let light = QubitTheme::tinted(Mode::Light, tint);
+                let dark = QubitTheme::tinted(Mode::Dark, tint);
+                let art = match pref {
+                    ThemePref::Light => app_preview(&light, aw, ah),
+                    ThemePref::Dark => app_preview(&dark, aw, ah),
+                    // Half and half: the light window, with its right half drawn dark.
+                    ThemePref::System => div()
+                        .relative()
+                        .w(px(aw))
+                        .h(px(ah))
+                        .child(app_preview(&light, aw, ah))
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(aw / 2.0))
+                                .w(px(aw / 2.0))
+                                .h(px(ah))
+                                .overflow_hidden()
+                                .child(div().absolute().top_0().left(px(-aw / 2.0)).child(app_preview(&dark, aw, ah))),
+                        ),
+                };
+                preview_tile(SharedString::from(format!("set-mode-{label}")), art, tint.backdrop(t.is_dark()), mw, mh, label, theme == pref, &t)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.settings_set(cx, |p| p.theme = pref);
+                        this.apply_theme(window, cx);
+                        cx.notify();
+                    }))
+            }),
+        );
+        let (tw, th) = (62.0, 46.0);
+        let themes = div().flex().flex_wrap().gap(px(10.0)).children(qubit_ui::Tint::ALL.map(|c| {
+            let look = QubitTheme::tinted(t.mode, c);
+            preview_tile(
+                SharedString::from(format!("set-tint-{}", c.key())),
+                app_preview(&look, 50.0, 34.0),
+                c.backdrop(t.is_dark()),
+                tw,
+                th,
+                c.label(),
+                c == tint,
+                &t,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.settings_set(cx, |p| p.tint = c.key().to_string());
+                this.apply_theme(window, cx);
+                cx.notify();
+            }))
+        }));
+        (modes.into_any_element(), themes.into_any_element())
+    }
+
     fn settings_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Row> {
         let p = self.settings.prefs.clone();
         let ssh = self.ssh.read(cx).prefs.clone();
@@ -154,16 +326,9 @@ impl Workspace {
         rows.push(row(Page::General, "Help", "Welcome tour", Some("Qubit's features, then sign in"), c));
 
         // Appearance
-        let c = self.s_select(
-            "theme", p.theme, vec![ThemePref::System, ThemePref::Light, ThemePref::Dark],
-            |m| match m { ThemePref::System => "System", ThemePref::Light => "Light", ThemePref::Dark => "Dark" }.into(),
-            |ws, v, w, cx| {
-                ws.settings_set(cx, |p| p.theme = v);
-                ws.apply_theme(w, cx);
-            },
-            window, cx,
-        );
-        rows.push(row(Page::Appearance, "Look", "Theme", Some("System follows macOS"), c));
+        let (modes, themes) = self.appearance_pickers(cx);
+        rows.push(wide_row(Page::Appearance, "Look", "Mode", modes));
+        rows.push(wide_row(Page::Appearance, "Look", "Theme", themes));
         let c = self.s_select(
             "zoom", p.zoom, ZOOMS.to_vec(),
             |z| format!("{}%", (z * 100.0).round() as i32),
@@ -665,6 +830,17 @@ fn keycap(label: String, t: &QubitTheme) -> gpui::Div {
 }
 
 fn setting_line(r: Row, t: &QubitTheme) -> gpui::Div {
+    if r.wide {
+        return div()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .px(px(18.0))
+            .pt(px(14.0))
+            .pb(px(16.0))
+            .child(div().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(t.muted).child(r.label))
+            .child(r.control);
+    }
     // Shortcut rows are a long list of names and keys: tighter than the settings above them.
     let compact = r.page == Page::Keybindings && r.why.is_none() && r.warn.is_none();
     div()

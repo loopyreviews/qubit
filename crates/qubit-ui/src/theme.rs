@@ -52,10 +52,84 @@ impl Mode {
     }
 }
 
+/// A colour theme: tints the window, panes and cards, and sets the accent. Graphite is the
+/// neutral default.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Tint {
+    #[default]
+    Graphite,
+    Blue,
+    Purple,
+    Pink,
+    Red,
+    Orange,
+    Green,
+    Teal,
+}
+
+impl Tint {
+    pub const ALL: [Tint; 8] =
+        [Tint::Graphite, Tint::Blue, Tint::Purple, Tint::Pink, Tint::Red, Tint::Orange, Tint::Green, Tint::Teal];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Tint::Graphite => "Graphite",
+            Tint::Blue => "Blue",
+            Tint::Purple => "Purple",
+            Tint::Pink => "Pink",
+            Tint::Red => "Red",
+            Tint::Orange => "Orange",
+            Tint::Green => "Green",
+            Tint::Teal => "Teal",
+        }
+    }
+
+    /// The name saved in settings.
+    pub fn key(self) -> &'static str {
+        match self {
+            Tint::Graphite => "graphite",
+            Tint::Blue => "blue",
+            Tint::Purple => "purple",
+            Tint::Pink => "pink",
+            Tint::Red => "red",
+            Tint::Orange => "orange",
+            Tint::Green => "green",
+            Tint::Teal => "teal",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        Self::ALL.into_iter().find(|t| t.key() == key).unwrap_or_default()
+    }
+
+    /// The theme's own colour (a swatch, a wallpaper); None for Graphite.
+    pub fn color(self) -> Option<Hsla> {
+        Some(hex(match self {
+            Tint::Graphite => return None,
+            Tint::Blue => 0x3b82f6,
+            Tint::Purple => 0x8b5cf6,
+            Tint::Pink => 0xec4899,
+            Tint::Red => 0xef4444,
+            Tint::Orange => 0xf97316,
+            Tint::Green => 0x22c55e,
+            Tint::Teal => 0x14b8a6,
+        }))
+    }
+
+    /// A deep version of the colour, for a tile's backdrop. Graphite is a cool grey.
+    pub fn backdrop(self, dark: bool) -> Hsla {
+        match self.color() {
+            Some(c) => mix(c, hex(0x000000), if dark { 0.45 } else { 0.18 }),
+            None => if dark { hex(0x45464e) } else { hex(0x9a9ca4) },
+        }
+    }
+}
+
 /// Complete 1:1 color & geometry palette from Qubit design system.
 #[derive(Copy, Clone, Debug)]
 pub struct QubitTheme {
     pub mode: Mode,
+    pub tint: Tint,
     /// Outer window canvas (`#ffffff` in light, `#10120f` in dark).
     pub page: Hsla,
     /// Bento pane card surface (`#f2f2f0` in light, `#191b17` in dark).
@@ -177,6 +251,7 @@ impl QubitTheme {
                 let pane = mix(paper, ink, 0.015); // exact #f2f2f0 from RexPage.css!
                 Self {
                     mode,
+                    tint: Tint::Graphite,
                     page: hex(0xffffff),
                     pane,
                     paper,
@@ -219,6 +294,7 @@ impl QubitTheme {
                 let pane = hex(0x151517);
                 Self {
                     mode,
+                    tint: Tint::Graphite,
                     page: paper,
                     pane,
                     paper,
@@ -256,6 +332,34 @@ impl QubitTheme {
                 }
             }
         }
+    }
+
+    /// The palette for `mode` in a colour theme: the window, panes and cards take on a little of
+    /// the colour, and the accent becomes it. Text and status colours stay as they are.
+    pub fn tinted(mode: Mode, tint: Tint) -> Self {
+        let mut t = Self::new(mode);
+        t.tint = tint;
+        let Some(c) = tint.color() else { return t };
+        match mode {
+            Mode::Dark => {
+                t.page = mix(t.page, c, 0.06);
+                t.paper = t.page;
+                t.pane = mix(t.pane, c, 0.085);
+                t.card = mix(t.card, c, 0.10);
+                t.popover = mix(t.popover, c, 0.09);
+                t.selection = mix(t.selection, c, 0.16);
+                t.muted = mix(t.muted, c, 0.14);
+                t.accent = mix(c, hex(0xffffff), 0.22);
+            }
+            Mode::Light => {
+                t.page = mix(t.page, c, 0.025);
+                t.paper = mix(t.paper, c, 0.05);
+                t.pane = mix(t.pane, c, 0.065);
+                t.muted = mix(t.muted, c, 0.12);
+                t.accent = mix(c, hex(0x000000), 0.1);
+            }
+        }
+        t
     }
 
     pub fn of(cx: &App) -> Self {

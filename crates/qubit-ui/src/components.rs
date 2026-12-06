@@ -141,11 +141,14 @@ const MENU_ROW_PX: f32 = 10.0;
 /// The menu surface: flat fill, a half-point lit edge and a deep soft shadow. GPUI can't blur
 /// what's behind an element, so the fill is opaque: text under an open menu never shows through.
 pub fn qubit_menu_style<E: Styled>(mut e: E, t: &QubitTheme) -> E {
-    let (fill, edge, shade) = if t.is_dark() {
+    let (mut fill, edge, shade) = if t.is_dark() {
         (crate::hex(0x2b2c2e), crate::hexa(0xffffff, 0.11), 0.5)
     } else {
         (crate::hex(0xffffff), crate::hexa(0x000000, 0.10), 0.14)
     };
+    if let (true, Some(c)) = (t.is_dark(), t.tint.color()) {
+        fill = crate::mix(fill, c, 0.08);
+    }
     let hair: gpui::AbsoluteLength = gpui::px(0.5).into();
     e.style().border_widths = gpui::EdgesRefinement {
         top: Some(hair),
