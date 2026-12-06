@@ -1,5 +1,14 @@
 [
   {
+    "slug": "qubit-vs-headlamp",
+    "title": "Qubit vs Headlamp",
+    "headline": "Qubit vs Headlamp: Kubernetes UIs compared",
+    "description": "Headlamp is the Kubernetes project's own open source UI, in the cluster or on the desktop. Qubit is a native Mac app for Kubernetes and SSH. How they compare.",
+    "date": "2026-12-06",
+    "gradient": "lilac",
+    "cover": "k8s-exec"
+  },
+  {
     "slug": "qubit-vs-termius",
     "title": "Qubit vs Termius",
     "headline": "Qubit vs Termius: SSH clients for Mac teams compared",
