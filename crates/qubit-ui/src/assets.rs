@@ -180,6 +180,11 @@ const ONBOARDING: &[(&str, &[u8])] = &[
     ("onboarding/step4-dark.jpg", include_bytes!("../assets/onboarding/step4-dark.jpg")),
     ("onboarding/step5-light.jpg", include_bytes!("../assets/onboarding/step5-light.jpg")),
     ("onboarding/step5-dark.jpg", include_bytes!("../assets/onboarding/step5-dark.jpg")),
+    ("onboarding/step6-light.jpg", include_bytes!("../assets/onboarding/step6-light.jpg")),
+    ("onboarding/step6-dark.jpg", include_bytes!("../assets/onboarding/step6-dark.jpg")),
+    // The sign-in screen's art (scripts/login-art.py).
+    ("login/art-light.jpg", include_bytes!("../assets/login/art-light.jpg")),
+    ("login/art-dark.jpg", include_bytes!("../assets/login/art-dark.jpg")),
 ];
 
 pub struct Assets;

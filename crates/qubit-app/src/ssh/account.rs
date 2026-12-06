@@ -3,7 +3,7 @@
 
 use super::widgets::{Tone, btn, error_line, field, form_field, menu_option};
 use super::{F, QUBIT_CLOUD_URL, SshWorkspace, validate};
-use gpui::{Context, FontWeight, SharedString, Window, div, prelude::*};
+use gpui::{Context, FontWeight, ObjectFit, SharedString, Window, div, img, prelude::*, relative};
 use qubit_model::VaultState;
 use qubit_ui::{
     FONT_MONO, QubitTheme, Transition, qubit_card, qubit_icon, qubit_lockup, qubit_pane, spx as px,
@@ -212,16 +212,49 @@ impl SshWorkspace {
             }
         };
         let p = tween_from(gpui::SharedString::from(format!("ssh-account-in-{key}")), 0.0, 1.0, Transition::ms(260, qubit_ui::Ease::SWIFT), window);
+        // Side by side like the welcome tour: the form on the left, the vault art on the right
+        // (dropped when the window is too narrow for both).
+        let zoom = window.rem_size() / gpui::px(16.0);
+        let wide = window.viewport_size().width / gpui::px(1.0) / zoom >= 980.0;
+        let mode = if t.is_dark() { "dark" } else { "light" };
+        let art = wide.then(|| {
+            div()
+                .relative()
+                .flex_shrink_0()
+                .w(relative(0.5))
+                .h_full()
+                .rounded(px(10.0))
+                .overflow_hidden()
+                .bg(t.card)
+                .child(
+                    img(SharedString::from(format!("login/art-{mode}.jpg")))
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .object_fit(ObjectFit::Cover)
+                        // A parent's radius doesn't clip images, so the image carries its own.
+                        .rounded(px(10.0))
+                        .opacity(p),
+                )
+        });
         qubit_pane(&t)
-            .id("ssh-account")
             .size_full()
-            .overflow_y_scroll()
+            .p(px(6.0))
             .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .py(px(32.0))
             .child(
+                div()
+                    .id("ssh-account")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .py(px(32.0))
+                    .child(
                 div()
                     .w(px(420.0))
                     .flex()
@@ -242,7 +275,9 @@ impl SshWorkspace {
                             .on_click(cx.listener(|_, _, _, cx| cx.open_url(super::QUBIT_HOMEPAGE_URL)))
                             .child(super::QUBIT_HOMEPAGE_URL.trim_start_matches("https://")),
                     ),
+            ),
             )
+            .children(art)
     }
 
     fn render_onboarding(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
