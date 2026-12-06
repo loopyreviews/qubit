@@ -487,6 +487,10 @@ impl SshWorkspace {
     }
 
     pub fn cycle_tab(&mut self, delta: i32, window: &mut Window, cx: &mut Context<Self>) {
+        // In SFTP with files open, the tabs to cycle are the file tabs.
+        if self.view == SshView::Sftp && self.sftp_cycle_file(delta, cx) {
+            return;
+        }
         if self.tabs.is_empty() {
             return;
         }

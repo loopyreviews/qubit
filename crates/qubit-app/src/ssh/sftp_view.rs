@@ -196,6 +196,18 @@ impl SshWorkspace {
         self.sftp_open_path(join(&cwd, &e.name), e, cx);
     }
 
+    /// Bring the next (`delta` 1) or previous (-1) file tab forward. False when no files are open.
+    pub(crate) fn sftp_cycle_file(&mut self, delta: i32, cx: &mut Context<Self>) -> bool {
+        let Some(st) = self.sftp.as_mut() else { return false };
+        if st.files.is_empty() || st.collapsing {
+            return false;
+        }
+        let n = st.files.len() as i32;
+        st.active = (st.active as i32 + delta).rem_euclid(n) as usize;
+        cx.notify();
+        true
+    }
+
     /// Open the file at `path` (described by `e`) in the split pane, or bring its tab forward.
     pub(crate) fn sftp_open_path(&mut self, path: String, e: &RemoteEntry, cx: &mut Context<Self>) {
         let Some(st) = self.sftp.as_mut() else { return };
