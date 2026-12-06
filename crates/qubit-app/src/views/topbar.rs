@@ -89,6 +89,7 @@ impl Workspace {
         };
 
         div()
+            .relative()
             .flex()
             .items_center()
             .justify_between()
@@ -98,9 +99,24 @@ impl Workspace {
             .pr(px(12.0))
             .bg(t.page)
             .gap(px(10.0))
+            // The bar's empty space acts as the title bar: a double click zooms or minimizes the
+            // window, whichever macOS is set to. The groups below occlude it, so double clicking a
+            // control never does.
+            .child(
+                div()
+                    .id("topbar-titlebar")
+                    .absolute()
+                    .inset_0()
+                    .on_mouse_down(MouseButton::Left, |e, window, _| {
+                        if e.click_count == 2 {
+                            window.titlebar_double_click();
+                        }
+                    }),
+            )
             // Left group: Sidebar toggle + 3D Qubit Orb & Wordmark + Context & Namespace pills
             .child(
                 div()
+                    .occlude()
                     .flex()
                     .items_center()
                     .gap(px(8.0))
@@ -232,6 +248,7 @@ impl Workspace {
             .child(
                 div()
                     .id("cmd-palette-trigger")
+                    .occlude()
                     .flex()
                     .items_center()
                     .justify_between()
@@ -263,6 +280,7 @@ impl Workspace {
             // Right group: Restart to update (when one is staged) + Light/Dark icon + Refresh / Sync
             .child(
                 div()
+                    .occlude()
                     .flex()
                     .items_center()
                     .gap(px(4.0))
