@@ -347,6 +347,84 @@ impl MenuItem {
     }
 }
 
+thread_local! {
+    /// Scroll positions of `menu_scroll` areas, by id, so they survive re-renders.
+    static MENU_SCROLLS: std::cell::RefCell<std::collections::HashMap<ElementId, gpui::ScrollHandle>> =
+        Default::default();
+    /// A thumb being dragged: its area, where the pointer went down, and the offset then.
+    static MENU_THUMB_DRAG: std::cell::RefCell<Option<(ElementId, f32, f32)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The rows of a menu that can grow past `max_h`: they scroll, with a slim pill scrollbar at the
+/// menu's right edge (GPUI draws none). The thumb sits in the menu's padding, held off its round
+/// corners, in a faint text colour; it shows only when there is more to scroll to.
+pub fn menu_scroll(id: impl Into<ElementId>, max_h: f32, rows: impl IntoIterator<Item = AnyElement>, t: &QubitTheme) -> Div {
+    let id: ElementId = id.into();
+    let handle = MENU_SCROLLS.with(|m| m.borrow_mut().entry(id.clone()).or_default().clone());
+    let view = handle.bounds().size.height;
+    let max = handle.max_offset().height;
+    let geometry = (max > gpui::px(0.5) && view > gpui::px(0.0)).then(|| {
+        let (view, max) = (f32::from(view), f32::from(max));
+        let margin = 4.0;
+        let track = view - margin * 2.0;
+        let h = (track * view / (view + max)).max(24.0).min(track);
+        (max, margin, track, h)
+    });
+    // Dragging the thumb: the pointer's travel along the track, scaled to the content.
+    let drag_move = {
+        let (id, handle) = (id.clone(), handle.clone());
+        move |e: &gpui::MouseMoveEvent, window: &mut Window, _: &mut App| {
+            let Some((max, _, track, h)) = geometry else { return };
+            let Some((_, y0, off0)) = MENU_THUMB_DRAG.with(|d| d.borrow().clone()).filter(|d| d.0 == id) else { return };
+            if !e.dragging() {
+                MENU_THUMB_DRAG.with(|d| *d.borrow_mut() = None);
+                return;
+            }
+            let off = (off0 + (f32::from(e.position.y) - y0) * max / (track - h).max(1.0)).clamp(0.0, max);
+            handle.set_offset(gpui::point(gpui::px(0.0), gpui::px(-off)));
+            window.refresh();
+        }
+    };
+    let thumb = geometry.map(|(max, margin, track, h)| {
+        let y = margin + (-f32::from(handle.offset().y) / max).clamp(0.0, 1.0) * (track - h);
+        let (drag_id, drag_handle) = (id.clone(), handle.clone());
+        let dragging = MENU_THUMB_DRAG.with(|d| d.borrow().as_ref().is_some_and(|d| d.0 == id));
+        div()
+            .absolute()
+            .top(gpui::px(y))
+            .right(gpui::px(-MENU_PAD + 1.5))
+            .w(gpui::px(4.0))
+            .h(gpui::px(h))
+            .rounded(gpui::px(2.0))
+            .bg(alpha(t.ink, if dragging { 0.45 } else if t.is_dark() { 0.28 } else { 0.22 }))
+            .on_mouse_down(gpui::MouseButton::Left, move |e, _, cx| {
+                let start = (drag_id.clone(), f32::from(e.position.y), -f32::from(drag_handle.offset().y));
+                MENU_THUMB_DRAG.with(|d| *d.borrow_mut() = Some(start));
+                cx.stop_propagation();
+            })
+            .on_mouse_move(drag_move.clone())
+    });
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .min_h_0()
+        .on_mouse_move(drag_move)
+        .on_mouse_up(gpui::MouseButton::Left, |_, _, _| MENU_THUMB_DRAG.with(|d| *d.borrow_mut() = None))
+        .child(
+            div()
+                .id(id)
+                .track_scroll(&handle)
+                .overflow_y_scroll()
+                .max_h(px(max_h))
+                .flex()
+                .flex_col()
+                .gap(px(1.0))
+                .children(rows),
+        )
+        .children(thumb)
+}
+
 /// A hairline between groups of rows, inset to the rows' content.
 pub fn menu_separator(t: &QubitTheme) -> Div {
     div()

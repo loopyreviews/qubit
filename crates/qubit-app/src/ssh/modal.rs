@@ -462,8 +462,6 @@ impl SshWorkspace {
                             .id(SharedString::from(format!("ssh-dd-{dd:?}")))
                             .occlude()
                             .w(px(width))
-                            .max_h(px(340.0))
-                            .overflow_y_scroll()
                             .opacity(p)
                             .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
                                 if this.dropdown == Some(dd) {
@@ -472,7 +470,7 @@ impl SshWorkspace {
                                     cx.notify();
                                 }
                             }))
-                            .children(children),
+                            .child(qubit_ui::menu_scroll(SharedString::from(format!("ssh-dd-scroll-{dd:?}")), 328.0, children, &t)),
                     ),
                 )
                 .with_priority(2),

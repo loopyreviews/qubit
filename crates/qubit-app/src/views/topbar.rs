@@ -418,13 +418,11 @@ impl Workspace {
                             .left(px(164.0))
                             .opacity(p)
                             .w(px(340.0))
-                            .max_h(px(440.0))
                             .map(|d| qubit_ui::qubit_menu_style(d, &t))
-                            .overflow_y_scroll()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(|_, _, cx| cx.stop_propagation())
-                            .children(self.contexts.iter().enumerate().map(|(idx, ctx)| {
+                            .child(qubit_ui::menu_scroll("ctx-scroll", 372.0, self.contexts.iter().enumerate().map(|(idx, ctx)| {
                                 let selected = idx == active_idx;
                                 let name = ctx.name.clone();
                                 let dot = if ctx.is_demo {
@@ -443,7 +441,8 @@ impl Workspace {
                                         this.popover = ActivePopover::None;
                                         this.switch_context(idx, cx);
                                     }))
-                            }))
+                                    .into_any_element()
+                            }), &t))
                             // Read-only switches (views/ka)
                             .child(self.render_ka_read_only_toggles(window, cx)),
                     )
@@ -483,9 +482,7 @@ impl Workspace {
                             .left(px(330.0))
                             .opacity(p)
                             .w(px(240.0))
-                            .max_h(px(400.0))
                             .map(|d| qubit_ui::qubit_menu_style(d, &t))
-                            .overflow_y_scroll()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(|_, _, cx| cx.stop_propagation())
@@ -500,7 +497,7 @@ impl Workspace {
                                     })),
                             )
                             .child(qubit_ui::menu_separator(&t))
-                            .children(namespaces.into_iter().enumerate().map(|(i, ns)| {
+                            .child(qubit_ui::menu_scroll("ns-scroll", 340.0, namespaces.into_iter().enumerate().map(|(i, ns)| {
                                 let selected = current_ns.as_deref() == Some(ns.as_str());
                                 let ns_click = ns.clone();
                                 qubit_ui::menu_item(("ns-opt", i), None, ns)
@@ -511,7 +508,8 @@ impl Workspace {
                                         this.popover = ActivePopover::None;
                                         cx.notify();
                                     }))
-                            })),
+                                    .into_any_element()
+                            }), &t)),
                     )
                     .into_any_element()
             }

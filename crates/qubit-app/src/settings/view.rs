@@ -190,8 +190,6 @@ impl Workspace {
                                     .id(SharedString::from(format!("set-menu-{id}")))
                                     .occlude()
                                     .w(px(210.0))
-                                    .max_h(px(320.0))
-                                    .overflow_y_scroll()
                                     .opacity(p)
                                     .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
                                         if this.settings.dropdown == Some(id) {
@@ -200,7 +198,7 @@ impl Workspace {
                                             cx.notify();
                                         }
                                     }))
-                                    .children(opts),
+                                    .child(qubit_ui::menu_scroll(SharedString::from(format!("set-scroll-{id}")), 308.0, opts, &t)),
                             ),
                         )
                         .with_priority(3),

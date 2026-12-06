@@ -1789,21 +1789,20 @@ impl Workspace {
                     .right(px(right_offset))
                     .opacity(p)
                     .w(px(216.0))
-                    .max_h(px(360.0))
                     .map(|d| qubit_ui::qubit_menu_style(d, &t))
-                    .overflow_y_scroll()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(qubit_ui::menu_heading("Group by", &t))
-                    .children(options.into_iter().enumerate().map(|(i, opt)| {
+                    .child(qubit_ui::menu_scroll("grp-scroll", 320.0, options.into_iter().enumerate().map(|(i, opt)| {
                         qubit_ui::menu_item(("grp-opt", i), opt.icon(), opt.label())
                             .checked(opt == active)
                             .render(&t)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.set_group_by(opt, cx);
                             }))
-                    })),
+                            .into_any_element()
+                    }), &t)),
             )
             .into_any_element()
     }
