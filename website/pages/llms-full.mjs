@@ -1,6 +1,7 @@
 // llms-full.txt: the landing pages and the blog's posts in full, as plain Markdown, so an AI
-// assistant can read everything the site says in one request. Built from the same HTML sources.
-import { readFile, writeFile } from "node:fs/promises";
+// assistant can read everything the site says in one request. Each page is also written beside its
+// HTML as <page>.md, which src/worker.js serves to a request that asks for text/markdown.
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ORIGIN } from "../blog/render.mjs";
 
@@ -59,11 +60,16 @@ export async function writeLlmsFull({ root, out, pages, posts }) {
   const sections = [];
   for (const page of pages) {
     const body = await readFile(join(root, "pages", `${page.slug}.html`), "utf8");
-    sections.push(section({ title: page.headline, path: page.path, description: page.description, body, faq: page.faq }));
+    const markdown = section({ title: page.headline, path: page.path, description: page.description, body, faq: page.faq });
+    sections.push(markdown);
+    await writeFile(join(out, `${page.slug}.md`), `${markdown}\n`);
   }
+  await mkdir(join(out, "blog"), { recursive: true });
   for (const post of posts) {
     const body = await readFile(join(root, "blog", "posts", `${post.slug}.html`), "utf8");
-    sections.push(section({ title: post.headline ?? post.title, path: `/blog/${post.slug}`, description: post.description, body }));
+    const markdown = section({ title: post.headline ?? post.title, path: `/blog/${post.slug}`, description: post.description, body });
+    sections.push(markdown);
+    await writeFile(join(out, "blog", `${post.slug}.md`), `${markdown}\n`);
   }
   const intro = `# Qubit, in full
 

@@ -70,6 +70,12 @@ export default {
     }
 
     const isApp = APP_ROUTES.test(url.pathname);
+    if (!isApp && wantsMarkdown(request)) {
+      const markdown = await markdownOf(url, request, env);
+      if (markdown) {
+        return markdown;
+      }
+    }
     const assetRequest = isApp ? new Request(new URL(APP_HTML, url), request) : request;
     const asset = await env.ASSETS.fetch(assetRequest);
     const isAppAsset = url.pathname.startsWith("/app-assets/");
@@ -82,12 +88,32 @@ export default {
     } else if (type.startsWith("text/html")) {
       response.headers.set("Content-Type", "text/html; charset=utf-8");
       response.headers.set("Cache-Control", HTML);
+      response.headers.set("Vary", "Accept");
     } else if (response.status === 200) {
       response.headers.set("Cache-Control", OTHER);
     }
     return response;
   },
 };
+
+// An agent that asks for text/markdown (Accept) gets the page's Markdown copy (build.mjs writes
+// <page>.md beside each landing page and post, and index.md for /); a page without one stays HTML.
+function wantsMarkdown(request) {
+  return (request.headers.get("Accept") ?? "").includes("text/markdown");
+}
+
+async function markdownOf(url, request, env) {
+  const isPage = !url.pathname.includes(".") && !url.pathname.startsWith("/app-assets/");
+  if (!isPage) return null;
+  const path = url.pathname === "/" ? "/index.md" : `${url.pathname.replace(/\/$/, "")}.md`;
+  const asset = await env.ASSETS.fetch(new Request(new URL(path, url), { method: request.method }));
+  if (asset.status !== 200) return null;
+  const response = withSecurity(new Response(asset.body, asset), null);
+  response.headers.set("Content-Type", "text/markdown; charset=utf-8");
+  response.headers.set("Cache-Control", HTML);
+  response.headers.set("Vary", "Accept");
+  return response;
+}
 
 function withSecurity(response, csp) {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
