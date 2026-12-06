@@ -149,6 +149,10 @@ pub fn bind_all(cx: &mut App, overrides: &BTreeMap<String, String>) {
             }
         }
     }
+    // Sheets' Enter and Escape: fixed, like a text field's.
+    use crate::ssh::modal::{SHEET_CONTEXT, SheetCancel, SheetConfirm};
+    bindings.push(KeyBinding::new("enter", SheetConfirm, Some(SHEET_CONTEXT)));
+    bindings.push(KeyBinding::new("escape", SheetCancel, Some(SHEET_CONTEXT)));
     cx.bind_keys(bindings);
 }
 

@@ -533,6 +533,7 @@ impl SshWorkspace {
 
     pub fn answer_host_key(&mut self, trust: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = self.host_keys.pop_front() else { return };
+        self.sheet_return = None;
         if !trust {
             p.reply.reject();
             self.focus_active_terminal(window, cx);
@@ -591,9 +592,18 @@ impl SshWorkspace {
         cx.notify();
     }
 
+    /// Whether the active tab is waiting on keyboard-interactive answers.
+    pub fn active_prompt(&self) -> bool {
+        self.active_tab.and_then(|id| self.tab(id)).is_some_and(|t| t.prompt.is_some())
+    }
+
     /// The session sheet to show now, if any: host-key trust first, then a prompt.
     pub fn session_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Sheet> {
         let t = QubitTheme::of(cx);
+        if !self.host_keys.is_empty() {
+            // Keys go to the sheet, not the terminal behind it.
+            self.focus_sheet(window, cx);
+        }
         if let Some(p) = self.host_keys.front() {
             let changed = p.info.previous_fingerprint.clone();
             let info = p.info.clone();

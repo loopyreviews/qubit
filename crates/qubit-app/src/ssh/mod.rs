@@ -429,6 +429,10 @@ pub struct SshWorkspace {
     /// The tab being dragged in the strip, if any.
     pub tab_drag: Option<terminal::TabDrag>,
     pub host_keys: VecDeque<PendingHostKey>,
+    /// Focus for an open sheet with no text field, so Enter and Escape reach it.
+    pub sheet_focus: gpui::FocusHandle,
+    /// Where focus was before `sheet_focus` took it, given back when the sheet goes.
+    pub sheet_return: Option<gpui::FocusHandle>,
     pub picker_idx: usize,
     pub picker_query: String,
 
@@ -565,6 +569,8 @@ impl SshWorkspace {
             closing_tabs: Vec::new(),
             tab_drag: None,
             host_keys: VecDeque::new(),
+            sheet_focus: cx.focus_handle(),
+            sheet_return: None,
             picker_idx: 0,
             picker_query: String::new(),
             forwards: HashMap::new(),
@@ -996,6 +1002,7 @@ impl SshWorkspace {
             F::RecoverKey | F::RecoverPassword => self.submit_recover(cx),
             f if f.is_host_editor() => self.flush_autosave(cx),
             F::SftpPath => self.sftp_submit_path(window, cx),
+            F::Prompt0 | F::Prompt1 | F::Prompt2 | F::Prompt3 => self.answer_prompt(true, window, cx),
             _ => self.modal_submit(window, cx),
         }
     }
@@ -1003,6 +1010,8 @@ impl SshWorkspace {
     fn on_input_escaped(&mut self, f: F, window: &mut Window, cx: &mut Context<Self>) {
         if f == F::SftpPath {
             self.sftp_end_path_edit(window, cx);
+        } else if matches!(f, F::Prompt0 | F::Prompt1 | F::Prompt2 | F::Prompt3) {
+            self.answer_prompt(false, window, cx);
         } else if f == F::Filter {
             if self.filter.is_empty() {
                 window.blur();

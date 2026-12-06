@@ -14,6 +14,13 @@ use qubit_ui::{QubitTheme, Transition, alpha, qubit_icon, spx as px, tween, twee
 use std::collections::HashSet;
 use std::time::Instant;
 
+// Enter and Escape on a sheet whose focus isn't in one of its text fields (a field handles its
+// own Enter and Escape).
+gpui::actions!(ssh_sheet, [SheetConfirm, SheetCancel]);
+
+/// The key context sheets carry, for the bindings above.
+pub const SHEET_CONTEXT: &str = "SshSheet";
+
 #[derive(Clone, Debug)]
 pub enum Modal {
     HostPicker,
@@ -154,21 +161,66 @@ impl SshWorkspace {
         };
         self.modal = Some(m);
         self.modal_gen = self.modal_gen.wrapping_add(1);
-        if let Some(f) = focus {
-            self.focus(f, window, cx);
+        match focus {
+            Some(f) => self.focus(f, window, cx),
+            // No field to type in: the sheet itself takes the keys, so Enter and Escape reach it.
+            None => self.focus_sheet(window, cx),
         }
         cx.notify();
+    }
+
+    /// Give the open sheet the keyboard, remembering where focus was.
+    pub fn focus_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.sheet_focus.is_focused(window) {
+            self.sheet_return = window.focused(cx);
+            window.focus(&self.sheet_focus);
+        }
+    }
+
+    /// Hand focus back from a closed sheet to where it was.
+    pub fn unfocus_sheet(&mut self, window: &mut Window) {
+        if let Some(back) = self.sheet_return.take()
+            && self.sheet_focus.is_focused(window)
+        {
+            window.focus(&back);
+        }
     }
 
     pub fn close_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(m) = self.modal.take() {
             self.last_modal = Some(m);
         }
+        self.unfocus_sheet(window);
         self.dropdown = None;
         if self.view == super::SshView::Terminal {
             self.focus_active_terminal(window, cx);
         }
         cx.notify();
+    }
+
+    /// Enter on a sheet: trust a first-seen host key, send prompt answers, or submit the modal.
+    /// A changed host key takes a click, never a stray Enter.
+    pub fn sheet_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(p) = self.host_keys.front() {
+            if p.info.previous_fingerprint.is_none() {
+                self.answer_host_key(true, window, cx);
+            }
+        } else if self.active_prompt() {
+            self.answer_prompt(true, window, cx);
+        } else {
+            self.modal_submit(window, cx);
+        }
+    }
+
+    /// Escape on a sheet: disconnect from a host-key or prompt sheet, or close the modal.
+    pub fn sheet_cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.host_keys.is_empty() {
+            self.answer_host_key(false, window, cx);
+        } else if self.active_prompt() {
+            self.answer_prompt(false, window, cx);
+        } else {
+            self.close_modal(window, cx);
+        }
     }
 
     pub fn modal_submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -371,6 +423,12 @@ impl SshWorkspace {
                     .gap(px(14.0))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.stop_propagation())
+                    .when(interactive, |d| {
+                        d.track_focus(&self.sheet_focus)
+                            .key_context(SHEET_CONTEXT)
+                            .on_action(cx.listener(|this, _: &SheetConfirm, window, cx| this.sheet_confirm(window, cx)))
+                            .on_action(cx.listener(|this, _: &SheetCancel, window, cx| this.sheet_cancel(window, cx)))
+                    })
                     .when(!sheet.title.is_empty(), |d| d.child(
                         div()
                             .flex()
