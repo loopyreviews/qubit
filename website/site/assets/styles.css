@@ -1056,7 +1056,10 @@ main section[id] { scroll-margin-top: 84px; }
 
 /* ---------------------------------------------------------------- Download */
 
+/* The picker's menu may hang below the tile, over the next one. */
 .dl-hero {
+  z-index: 2;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1073,6 +1076,7 @@ main section[id] { scroll-margin-top: 84px; }
 .dl-line a { color: var(--focus); }
 .dl-line a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .dl-line[hidden], .dl-list[hidden], .dl-steps[hidden] { display: none; }
+.dl-intro { display: flex; flex-direction: column; align-items: center; }
 
 /* The platform picker: our own listbox, opened from a filled pill. */
 .dl-pick { position: relative; margin-top: 36px; }
@@ -1095,6 +1099,7 @@ main section[id] { scroll-margin-top: 84px; }
 .dl-chev { width: 14px; height: 14px; color: var(--muted); transform: rotate(90deg); transition: transform 0.15s ease; }
 .dl-picker[aria-expanded="true"] .dl-chev { transform: rotate(-90deg); }
 .dl-list {
+  --pop-x: -50%;
   position: absolute;
   top: calc(100% + 8px);
   left: 50%;
@@ -1106,7 +1111,7 @@ main section[id] { scroll-margin-top: 84px; }
   background: var(--card);
   box-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.28);
   text-align: left;
-  transform: translateX(-50%);
+  transform: translateX(var(--pop-x));
 }
 .dl-list:focus { outline: none; }
 .dl-opt {
@@ -1367,17 +1372,42 @@ main section[id] { scroll-margin-top: 84px; }
   .dl-list:not([hidden]) { animation: dl-pop 0.14s ease-out both; }
 }
 @keyframes dl-in { from { opacity: 0; transform: translateY(4px); } }
-@keyframes dl-pop { from { opacity: 0; transform: translate(-50%, -4px); } }
+@keyframes dl-pop { from { opacity: 0; transform: translate(var(--pop-x), -4px); } }
 @media (prefers-reduced-motion: reduce) {
   .dl-chev, .dl-picker { transition: none; }
+}
+
+/* Wide: the picker and button on the left, the three steps beside them. */
+@media (min-width: 1000px) {
+  .dl-hero {
+    display: grid;
+    grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(32px, 4vw, 56px);
+    padding: 40px clamp(32px, 4vw, 56px);
+    text-align: left;
+  }
+  .dl-intro { align-items: flex-start; }
+  .dl-hero h1 { font-size: clamp(40px, 3.6vw, 52px); }
+  .dl-line { font-size: 15.5px; }
+  .dl-pick { margin-top: 24px; }
+  .dl-list { --pop-x: 0; left: 0; }
+  .dl-steps { margin-top: 0; max-width: none; gap: 10px; }
+  .dl-card { aspect-ratio: 3 / 2; }
+  .dl-card .ill { zoom: 0.8; }
+  .dl-step p { margin-top: 10px; font-size: 14px; }
 }
 
 @media (max-width: 1080px) {
   .dl-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
-  .dl-hero { padding: 40px 16px 24px; }
-  .dl-steps { grid-template-columns: 1fr; gap: 20px; max-width: 440px; }
+  .dl-hero { padding: 28px 16px 20px; }
+  .dl-pick { margin-top: 20px; }
+  .dl-steps { grid-template-columns: 1fr; gap: 16px; max-width: 440px; margin-top: 28px; }
+  .dl-card { aspect-ratio: 16 / 10; }
+  .dl-card .ill { zoom: 0.85; }
+  .dl-step p { margin-top: 10px; }
   .dl-all { padding: 16px; }
   .dl-rows { grid-template-columns: 1fr; }
   .dl-while { padding: 40px 16px; }

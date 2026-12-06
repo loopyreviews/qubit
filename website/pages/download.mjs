@@ -169,6 +169,7 @@ function body() {
   const mac = DOWNLOADS[0];
   return `<main class="dl">
   <section class="tile dl-hero" aria-labelledby="dl-title">
+    <div class="dl-intro">
     <h1 id="dl-title" data-auto="You’re almost there.">Download Qubit</h1>
     <p class="dl-line" id="dl-line" hidden>Your download will begin automatically. If it didn’t, <a id="dl-manual" href="${url(mac)}">download Qubit manually</a>.</p>
 
@@ -184,6 +185,7 @@ function body() {
 
     <a class="btn btn-mac dl-go" id="dl-go" href="${url(mac)}">Download${icon("i-down", "ico ico-line ico-down")}</a>
     <p class="dl-req" id="dl-req">${esc(mac.req)}</p>
+    </div>
 
     ${Object.keys(STEPS).map((k) => steps(k, k === "mac")).join("\n    ")}
   </section>
