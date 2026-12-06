@@ -340,6 +340,14 @@ impl SshWorkspace {
         });
     }
 
+    /// ⌘W: close the file tab in front (asking first when it has unsaved changes).
+    pub(crate) fn sftp_close_active_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.sftp.as_ref().filter(|st| !st.collapsing).and_then(|st| st.files.get(st.active)).map(|f| f.id) else {
+            return;
+        };
+        self.sftp_close_file(id, window, cx);
+    }
+
     /// Close a tab, asking first when it has unsaved changes.
     pub(crate) fn sftp_close_file(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(f) = self.sftp.as_ref().and_then(|st| st.files.iter().find(|f| f.id == id)) else { return };

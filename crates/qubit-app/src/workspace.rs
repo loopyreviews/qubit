@@ -2541,8 +2541,10 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &SshCloseTab, window, cx| {
                 this.ssh_do(window, cx, |s, window, cx| {
-                    if s.view == crate::ssh::SshView::Terminal {
-                        s.close_active_tab(window, cx);
+                    match s.view {
+                        crate::ssh::SshView::Terminal => s.close_active_tab(window, cx),
+                        crate::ssh::SshView::Sftp => s.sftp_close_active_file(window, cx),
+                        _ => {}
                     }
                 });
             }))
