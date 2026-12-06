@@ -1852,14 +1852,9 @@ impl Workspace {
         let can_del = Self::is_deletable(kind) && !ro;
         let can_restart = kind.supports_restart() && !ro;
 
-        // Clamp menu inside viewport so right-clicking near bottom/right edges never clips
-        let vp = window.viewport_size();
-        let menu_w = 232.0f32 * self.zoom;
-        let ka_count = if is_bulk { 0 } else { self.ka_menu_actions(&row).len() };
-        let kc_rows = if is_bulk { 0 } else { self.kc_menu_row_count(&row) };
-        let menu_h = (if is_bulk { 188.0 } else { 290.0 } + 31.0 * ka_count as f32 + kc_rows as f32 * 31.0) * self.zoom;
-        let x = raw_x.min((f32::from(vp.width) - menu_w - 10.0).max(8.0)).max(8.0);
-        let y = raw_y.min((f32::from(vp.height) - menu_h - 10.0).max(8.0)).max(8.0);
+        // Opens at the pointer; `anchored` measures the menu and keeps it inside the window, and a
+        // menu taller than the window scrolls.
+        let max_h = f32::from(window.viewport_size().height) - 16.0;
 
         let row_uid_insp = row.uid.clone();
         let row_uid_logs = row.uid.clone();
@@ -1930,14 +1925,17 @@ impl Workspace {
             )
             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
+                gpui::anchored()
+                    .position(gpui::point(gpui::px(raw_x), gpui::px(raw_y)))
+                    .snap_to_window_with_margin(gpui::px(8.0))
+                    .child(
                 div()
                     .id("row-ctx-menu")
-                    .absolute()
-                    .left(gpui::px(x))
-                    .top(gpui::px(y))
                     .opacity(p)
                     .w(px(232.0))
                     .map(|d| qubit_ui::qubit_menu_style(d, &t))
+                    .max_h(gpui::px(max_h))
+                    .overflow_y_scroll()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
@@ -2156,6 +2154,7 @@ impl Workspace {
                             })
                             .into_any_element()
                     }),
+                    ),
             )
             .into_any_element()
     }

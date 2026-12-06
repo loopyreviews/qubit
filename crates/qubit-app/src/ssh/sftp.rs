@@ -1117,21 +1117,13 @@ impl SshWorkspace {
         let single = (sel.len() == 1).then(|| sel[0].clone());
         let cwd = st.cwd.clone();
         let p = tween_from(("sftp-ctx", (x as usize) ^ (y as usize)), 0.0, 1.0, Transition::OVERLAY, window);
-        let vp = window.viewport_size();
         let w = 200.0f32;
-        let rows = 2 + usize::from(single.is_some()) * 3;
-        let h = rows as f32 * (qubit_ui::MENU_ROW_H + 1.0) + qubit_ui::MENU_PAD * 2.0;
-        let x = x.min(f32::from(vp.width) - w - 10.0).max(8.0);
-        let y = y.min(f32::from(vp.height) - h - 10.0).max(8.0);
         let close = |this: &mut Self| {
             if let Some(st) = this.sftp.as_mut() {
                 st.menu = None;
             }
         };
         let mut panel = menu_panel(&t)
-            .absolute()
-            .left(gpui::px(x))
-            .top(gpui::px(y))
             .w(px(w))
             .opacity(p)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
@@ -1181,7 +1173,7 @@ impl SshWorkspace {
                 cx.notify();
                 cx.stop_propagation();
             }))
-            .child(panel)
+            .child(gpui::anchored().position(gpui::point(gpui::px(x), gpui::px(y))).snap_to_window_with_margin(gpui::px(8.0)).child(panel))
             .into_any_element()
     }
 

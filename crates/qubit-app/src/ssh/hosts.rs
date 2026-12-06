@@ -942,10 +942,7 @@ impl SshWorkspace {
     ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let p = tween_from(("ssh-host-ctx", id.as_u128() as usize), 0.0, 1.0, Transition::OVERLAY, window);
-        let vp = window.viewport_size();
-        let (w, h) = (220.0f32, 222.0f32);
-        let x = raw_x.min(f32::from(vp.width) - w - 10.0).max(8.0);
-        let y = raw_y.min(f32::from(vp.height) - h - 10.0).max(8.0);
+        let w = 220.0f32;
         let label = self.label_of(id).unwrap_or_default();
         let close = |this: &mut Self, cx: &mut Context<Self>| {
             this.context_menu = None;
@@ -964,11 +961,8 @@ impl SshWorkspace {
                 close(this, cx);
                 cx.stop_propagation();
             }))
-            .child(
+            .child(gpui::anchored().position(gpui::point(gpui::px(raw_x), gpui::px(raw_y))).snap_to_window_with_margin(gpui::px(8.0)).child(
                 super::widgets::menu_panel(&t)
-                    .absolute()
-                    .left(gpui::px(x))
-                    .top(gpui::px(y))
                     .w(px(w))
                     .opacity(p)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1010,7 +1004,7 @@ impl SshWorkspace {
                             this.context_menu = None;
                             this.open_modal(Modal::ConfirmDelete { id, title: label.clone() }, window, cx);
                         },
-                    ))),
+                    )))),
             )
     }
 }

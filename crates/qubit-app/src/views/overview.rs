@@ -29,7 +29,7 @@ impl Workspace {
         let nodes = self.snapshot.rows(ResourceKind::Nodes);
         let pods = self.snapshot.rows(ResourceKind::Pods);
         let events = self.snapshot.rows(ResourceKind::Events);
-        let recent_events: Vec<_> = events.iter().take(6).cloned().collect();
+        let recent_events: Vec<_> = events.iter().take(16).cloned().collect();
         let unhealthy_pods: Vec<_> = pods
             .iter()
             .filter(|p| {
@@ -909,7 +909,7 @@ impl Workspace {
                                 div()
                                     .flex()
                                     .flex_col()
-                                    .gap(px(4.0))
+                                    .gap(px(1.0))
                                     .flex_1()
                                     .overflow_hidden()
                                     .when(skel, |d| {
@@ -919,7 +919,7 @@ impl Workspace {
                                                 .items_center()
                                                 .gap(px(8.0))
                                                 .px(px(8.0))
-                                                .h(px(30.0))
+                                                .h(px(24.0))
                                                 .opacity(qubit_ui::row_fade(i, 6))
                                                 .child(div().w(px(34.0)).flex_shrink_0().child(qubit_ui::bone(22.0, 7.0, obc)))
                                                 .child(div().w(px(58.0)).flex_shrink_0().child(qubit_ui::bone(44.0, 7.0, obc)))
@@ -935,11 +935,12 @@ impl Workspace {
                                             div()
                                                 .id(("obs-evt", i))
                                                 .flex()
-                                                .items_baseline()
+                                                .items_center()
                                                 .gap(px(8.0))
                                                 .px(px(8.0))
-                                                .py(px(4.0))
-                                                .rounded(px(7.0))
+                                                .h(px(24.0))
+                                                .line_height(px(16.0))
+                                                .rounded(px(6.0))
                                                 .cursor_pointer()
                                                 .hover(|s| s.bg(alpha(t.obsidian_ink, 0.06)))
                                                 .on_click(cx.listener(

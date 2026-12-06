@@ -324,14 +324,6 @@ impl Workspace {
         out
     }
 
-    /// How many rows `kc_menu_rows` adds (for menu height clamping).
-    pub fn kc_menu_row_count(&self, row: &ResourceRow) -> usize {
-        let n = self.kc.ext.plugins_for(row.kind, false, self.kc_read_only()).len();
-        let plugins = if n > 0 { n + 1 } else { 0 };
-        let helm = if row.kind == ResourceKind::HelmReleases { 3 } else { 0 };
-        plugins + helm
-    }
-
     /// Modal confirmation and anything else that paints over the whole window.
     pub fn kc_render_overlays(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(confirm) = self.kc.confirm.clone() else {
