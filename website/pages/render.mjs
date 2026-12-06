@@ -3,7 +3,7 @@
 // Also writes llms.txt, the site's map for AI assistants, from the pages and the blog's posts.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chrome, cta, card, esc, head, ORIGIN, picture } from "../blog/render.mjs";
+import { chrome, cta, card, esc, fullRows, head, ORIGIN, picture } from "../blog/render.mjs";
 
 const DOWNLOAD = "https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg";
 const DOCS = "https://docs.usequbit.app";
@@ -76,7 +76,7 @@ ${faq(page)}
   <section class="tile more" aria-labelledby="more-title">
     <h2 class="title" id="more-title">Compare Qubit</h2>
     <div class="post-grid">
-${posts.map((p) => card(p)).join("\n")}
+${fullRows(posts).map((p) => card(p)).join("\n")}
     </div>
   </section>
 </main>
