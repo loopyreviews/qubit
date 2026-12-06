@@ -26,6 +26,9 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// A character's width in the log's 11.5px monospace font.
+const CHAR_W: f32 = 6.9;
+
 /// Lines kept in memory; older lines are dropped from the front.
 pub const MAX_LINES: usize = 200_000;
 
@@ -172,6 +175,10 @@ pub struct LogView {
     pub since: Since,
     pub tail: Tail,
     pub wrap: bool,
+    /// How far unwrapped lines are scrolled sideways (a trackpad's left and right swipe).
+    pub h_scroll: f32,
+    /// The longest line's length in characters, which bounds `h_scroll`.
+    widest: usize,
     pub use_regex: bool,
     pub only_matching: bool,
     pub pods: Vec<PodSource>,
@@ -201,6 +208,8 @@ impl LogView {
             since: Since::All,
             tail: Tail::L500,
             wrap: false,
+            h_scroll: 0.0,
+            widest: 0,
             use_regex: false,
             only_matching: true,
             pods: Vec::new(),
@@ -225,6 +234,8 @@ impl LogView {
         self.filtered.clear();
         self.filtered_upto = self.dropped;
         self.match_count = 0;
+        self.widest = 0;
+        self.h_scroll = 0.0;
         self.list.reset(0);
     }
 
@@ -233,6 +244,30 @@ impl LogView {
         self.pods.clear();
         self.containers_seen.clear();
         self.error = None;
+    }
+
+    /// The pod and container columns' widths, sized to the longest name.
+    fn column_widths(&self) -> (f32, f32) {
+        let pod = self.pods.iter().map(|p| p.short.chars().count()).max().unwrap_or(4).clamp(3, 22) as f32 * CHAR_W;
+        let ctr = self.containers_seen.iter().map(|c| c.chars().count()).max().unwrap_or(3).clamp(3, 18) as f32 * CHAR_W;
+        (pod, ctr)
+    }
+
+    /// How far lines can scroll sideways in a list `view_w` wide: until the longest line's end
+    /// shows. Timestamps, pods and containers stay put, so only the message column scrolls.
+    fn max_h_scroll(&self, view_w: f32, timestamps: bool) -> f32 {
+        let (pod_w, ctr_w) = self.column_widths();
+        let mut fixed = 24.0;
+        if timestamps {
+            fixed += 12.0 * CHAR_W + 8.0;
+        }
+        if self.multi_pod() {
+            fixed += pod_w + 8.0;
+        }
+        if self.multi_container() {
+            fixed += ctr_w + 8.0;
+        }
+        (self.widest as f32 * CHAR_W + 12.0 - (view_w - fixed)).max(0.0)
     }
 
     pub fn multi_pod(&self) -> bool {
@@ -328,6 +363,7 @@ impl LogView {
                 l.ts = Some(self.lines.back().and_then(|b| b.ts).unwrap_or(now));
             }
             self.containers_seen.insert(l.container.clone());
+            self.widest = self.widest.max(l.text.chars().count());
         }
         self.containers_seen.remove("");
         batch.sort_by_key(|l| l.ts);
@@ -689,8 +725,8 @@ impl Workspace {
         let show_pod = lv.multi_pod();
         let show_ctr = lv.multi_container();
         let pod = lv.pods.iter().find(|p| *p.name == *l.pod);
-        let pod_w = lv.pods.iter().map(|p| p.short.chars().count()).max().unwrap_or(4).clamp(3, 22) as f32 * 6.9;
-        let ctr_w = lv.containers_seen.iter().map(|c| c.chars().count()).max().unwrap_or(3).clamp(3, 18) as f32 * 6.9;
+        let (pod_w, ctr_w) = lv.column_widths();
+        let shift = if wrap { 0.0 } else { lv.h_scroll };
         let ts_label = self
             .log_timestamps
             .then(|| l.ts.map(|ts| ts.with_timezone(&Local).format("%H:%M:%S%.3f").to_string()))
@@ -738,13 +774,13 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .when(!wrap, |d| d.whitespace_nowrap().overflow_hidden())
-                    .child(selectable_line(
+                    .child(div().ml(px(-shift)).child(selectable_line(
                         "kc-log",
                         abs,
                         SharedString::from(l.text.clone()),
                         hl,
                         alpha(t.accent, 0.38),
-                    )),
+                    ))),
             )
             .into_any_element()
     }
@@ -1059,9 +1095,31 @@ impl Workspace {
                 })
                 .into_any_element()
         } else {
-            list(lv.list.clone(), cx.processor(|this, ix, window, cx| this.kc_render_log_line(ix, window, cx)))
+            div()
+                .id("kc-log-list")
                 .size_full()
-                .py(px(8.0))
+                // A sideways swipe (or shift-scroll) slides unwrapped lines left and right; the
+                // list itself only scrolls up and down.
+                .on_scroll_wheel(cx.listener(|this, ev: &gpui::ScrollWheelEvent, window, cx| {
+                    let lv = &mut this.kc.logs;
+                    if lv.wrap {
+                        return;
+                    }
+                    let scale = f32::from(window.rem_size()) / 16.0;
+                    let d = ev.delta.pixel_delta(gpui::px(20.0));
+                    let (dx, dy) = (f32::from(d.x), f32::from(d.y));
+                    if dx == 0.0 || dx.abs() < dy.abs() * 0.5 {
+                        return;
+                    }
+                    let view_w = f32::from(lv.list.viewport_bounds().size.width) / scale;
+                    let max = lv.max_h_scroll(view_w, this.log_timestamps);
+                    let next = (lv.h_scroll - dx / scale).clamp(0.0, max);
+                    if next != lv.h_scroll {
+                        lv.h_scroll = next;
+                        cx.notify();
+                    }
+                }))
+                .child(list(lv.list.clone(), cx.processor(|this, ix, window, cx| this.kc_render_log_line(ix, window, cx))).size_full().py(px(8.0)))
                 .into_any_element()
         };
 

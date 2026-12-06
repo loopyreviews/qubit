@@ -467,8 +467,7 @@ impl Workspace {
                             cx.listener(move |this, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(name_copy.clone()));
                                 this.popover = ActivePopover::None;
-                                this.toast = Some("Copied resource name".into());
-                                cx.notify();
+                                this.show_toast("Copied resource name".into(), cx);
                             }),
                         ),
                     )
@@ -479,8 +478,7 @@ impl Workspace {
                                     yaml_for_copy.clone(),
                                 ));
                                 this.popover = ActivePopover::None;
-                                this.toast = Some("Copied YAML".into());
-                                cx.notify();
+                                this.show_toast("Copied YAML".into(), cx);
                             })),
                     )
                     .child(
@@ -494,8 +492,7 @@ impl Workspace {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(cmd_copy.clone()));
                             this.popover = ActivePopover::None;
-                            this.toast = Some("Copied kubectl command".into());
-                            cx.notify();
+                            this.show_toast("Copied kubectl command".into(), cx);
                         })),
                     )
                     // Plugins and Helm release actions
@@ -743,8 +740,7 @@ impl Workspace {
                                 .hover(|s| s.bg(t.hover))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(val_cp.clone()));
-                                    this.toast = Some(format!("Copied value for `{k_cp}`"));
-                                    cx.notify();
+                                    this.show_toast(format!("Copied value for `{k_cp}`"), cx);
                                 }))
                                 .child(
                                     div()
@@ -855,8 +851,7 @@ impl Workspace {
                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                     yaml_for_copy.clone(),
                                 ));
-                                this.toast = Some("Copied YAML".into());
-                                cx.notify();
+                                this.show_toast("Copied YAML".into(), cx);
                             }),
                         ),
                     ),

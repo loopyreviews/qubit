@@ -349,11 +349,11 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.toggle_theme(cx);
                             let next = QubitTheme::of(cx).mode;
-                            this.toast = Some(format!(
-                                "Switched to {} mode",
-                                if next == Mode::Dark { "Dark" } else { "Light" }
-                            ));
-                            cx.notify();
+                            this.show_toast_keyed(
+                                "theme",
+                                format!("Switched to {} mode", if next == Mode::Dark { "Dark" } else { "Light" }),
+                                cx,
+                            );
                         })),
                     )
                     .child(

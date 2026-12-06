@@ -67,16 +67,14 @@ impl Workspace {
         let plan = match plan_forward(kind, obj) {
             Ok(p) => p,
             Err(e) => {
-                self.toast = Some(format!("{e}"));
-                cx.notify();
+                self.show_toast(format!("{e}"), cx);
                 return false;
             }
         };
         let context = self.active_context_name();
         let host = plan.host();
         if self.forwards.list.iter().any(|f| f.context == context && f.plan.host() == host) {
-            self.toast = Some(format!("Already forwarding {host}"));
-            cx.notify();
+            self.show_toast(format!("Already forwarding {host}"), cx);
             return false;
         }
         self.forwards.helper_ready = loopback::ready();
@@ -98,12 +96,12 @@ impl Workspace {
             .filter(|s| plan_forward(ResourceKind::Services, s).is_ok())
             .filter(|s| self.forward_object(ResourceKind::Services, s, cx))
             .count();
-        self.toast = Some(match started {
+        let msg = match started {
             0 => format!("No services to forward in {ns}"),
             1 => format!("Forwarding 1 service in {ns}"),
             n => format!("Forwarding {n} services in {ns}"),
-        });
-        cx.notify();
+        };
+        self.show_toast(msg, cx);
     }
 
     pub fn stop_forward(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -175,10 +173,10 @@ impl Workspace {
                             ws.stop_forward(id, cx);
                             ws.launch_forward(plan, context, false, cx);
                         }
-                        ws.toast = Some("Forwards now have .qubit names".into());
+                        ws.show_toast("Forwards now have .qubit names".into(), cx);
                     }
                     Err(e) if e.to_string() == "cancelled" => {}
-                    Err(e) => ws.toast = Some(format!("Setup failed: {e}")),
+                    Err(e) => ws.show_toast(format!("Setup failed: {e}"), cx),
                 }
                 cx.notify();
             });
@@ -400,8 +398,7 @@ impl Workspace {
                         d.child(
                             icon_button(("fwd-copy", id as usize), "copy", t).on_click(cx.listener(move |this, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(u2.clone()));
-                                this.toast = Some("Copied".into());
-                                cx.notify();
+                                this.show_toast("Copied".into(), cx);
                             })),
                         )
                     })

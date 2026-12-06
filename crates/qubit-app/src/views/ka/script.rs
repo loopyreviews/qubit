@@ -6,7 +6,7 @@
 //! `delete`, `submit`, `close`, `apply` (the YAML editor), `replace:<from>=><to>` (editor text), `menu` (row context menu), `actions` (inspector Actions menu),
 //! `bench` (first forward), `type:<image|local|remote|requests|concurrency|path|grace|timeout>=<text>`,
 //! `toggle:<n>` (nth switch in the open sheet), `ro` (toggle read-only), `ctx` (context picker),
-//! `wait:<ms>`.
+//! `toast:<text>`, `fan` (spread the toast stack as if hovered), `hscroll:<px>` (slide the log lines sideways), `wait:<ms>`.
 
 use super::KaAction;
 use super::modals::KaModal;
@@ -121,6 +121,9 @@ impl Workspace {
             }
             "actions" => self.popover = ActivePopover::InspectorActions,
             "ctx" => self.popover = ActivePopover::ContextPicker,
+            "toast" => self.show_toast(arg.to_string(), cx),
+            "fan" => self.toasts_hover = true,
+            "hscroll" => self.kc.logs.h_scroll = arg.parse().unwrap_or(0.0),
             "ro" => self.toggle_read_only_context(cx),
             "bench" => {
                 if let Some(id) = self.ka.forwards.first().map(|f| f.id) {

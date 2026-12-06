@@ -397,12 +397,10 @@ pub struct Workspace {
     /// A fetch is still streaming stages in; live watch waits for it rather than starting another.
     pub fetching: bool,
     pub error: Option<String>,
-    pub toast: Option<String>,
-    /// What the toast's copy button copies, with the toast text it belongs to (a later toast
-    /// set any other way has no button).
-    pub toast_copy: Option<(String, String)>,
-    /// The toast whose text was just copied: its button shows a check.
-    toast_copied: Option<String>,
+    /// Toasts stacked in the bottom-right corner, oldest first.
+    toasts: Vec<Toast>,
+    /// The pointer is on the toast stack: it fans out and holds still.
+    pub(crate) toasts_hover: bool,
     pub live_watch: bool,
 
     // Navigation & Filtering
@@ -483,7 +481,7 @@ pub struct Workspace {
     pub ssh: Entity<SshWorkspace>,
     pub ssh_mode: bool,
     pub mode_gen: usize,
-    toast_gen: u64,
+    toast_seq: u64,
 
     /// Acting on resources: port forwards, edit, drain, read-only mode… (views/ka).
     pub ka: crate::views::ka::KaState,
@@ -605,8 +603,7 @@ impl Workspace {
                     }
                 }
                 TerminalEvent::Copied => {
-                    this.toast = Some("Copied selection".into());
-                    cx.notify();
+                    this.show_toast("Copied selection".into(), cx);
                 }
             }
         }));
@@ -668,9 +665,8 @@ impl Workspace {
             loading: !initial_demo,
             fetching: false,
             error: None,
-            toast: None,
-            toast_copy: None,
-            toast_copied: None,
+            toasts: Vec::new(),
+            toasts_hover: false,
             live_watch: true,
             sidebar_open: true,
             sidebar_width: 236.0,
@@ -741,7 +737,7 @@ impl Workspace {
             ssh,
             ssh_mode,
             mode_gen: 0,
-            toast_gen: 0,
+            toast_seq: 0,
             fetch_gen: 0,
             fetch_task: None,
             _watch_task: None,
@@ -1817,10 +1813,10 @@ impl Workspace {
                 let _ = this.update(cx, |ws, cx| {
                     match res {
                         Ok(()) => {
-                            ws.toast = Some(format!("Scaled `{name_toast}` to {replicas} replicas"));
+                            ws.show_toast(format!("Scaled `{name_toast}` to {replicas} replicas"), cx);
                             ws.refresh_cluster(cx);
                         }
-                        Err(e) => ws.toast = Some(format!("Scale failed: {e}")),
+                        Err(e) => ws.show_toast(format!("Scale failed: {e}"), cx),
                     }
                     cx.notify();
                 });
@@ -1853,10 +1849,10 @@ impl Workspace {
                 let _ = this.update(cx, |ws, cx| {
                     match res {
                         Ok(()) => {
-                            ws.toast = Some(format!("Triggered rolling restart for `{name_toast}`"));
+                            ws.show_toast(format!("Triggered rolling restart for `{name_toast}`"), cx);
                             ws.refresh_cluster(cx);
                         }
-                        Err(e) => ws.toast = Some(format!("Restart failed: {e}")),
+                        Err(e) => ws.show_toast(format!("Restart failed: {e}"), cx),
                     }
                     cx.notify();
                 });
@@ -1914,17 +1910,18 @@ impl Workspace {
         });
         self.selected_uids.clear();
         self.selection_anchor = None;
-        self.toast = Some(format!("Restarting {total} workloads…"));
+        self.show_toast_keyed("restart", format!("Restarting {total} workloads…"), cx);
         cx.notify();
 
         cx.spawn(async move |this, cx| {
             if let Ok((ok_count, err_count)) = rx.await {
                 let _ = this.update(cx, |ws, cx| {
-                    ws.toast = Some(if err_count == 0 {
+                    let msg = if err_count == 0 {
                         format!("Triggered rollout restart for {ok_count} workloads")
                     } else {
                         format!("Restarted {ok_count}/{total} ({err_count} failed)")
-                    });
+                    };
+                    ws.show_toast_keyed("restart", msg, cx);
                     ws.refresh_cluster(cx);
                     cx.notify();
                 });
@@ -2065,29 +2062,261 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Shared toast, dismissed after a few seconds unless replaced.
-    /// A toast with a copy button for `copy` (a forward's address).
-    pub fn show_toast_copy(&mut self, msg: String, copy: String, cx: &mut Context<Self>) {
-        self.toast_copy = Some((msg.clone(), copy));
-        self.toast_copied = None;
-        self.show_toast(msg, cx);
+    /// A toast, stacked over any already showing; it fades out after five seconds.
+    pub fn show_toast(&mut self, msg: String, cx: &mut Context<Self>) {
+        self.push_toast(msg, None, None, cx);
     }
 
-    pub fn show_toast(&mut self, msg: String, cx: &mut Context<Self>) {
-        self.toast = Some(msg);
-        self.toast_gen = self.toast_gen.wrapping_add(1);
-        let g = self.toast_gen;
+    /// A toast with a copy button for `copy` (a forward's address).
+    pub fn show_toast_copy(&mut self, msg: String, copy: String, cx: &mut Context<Self>) {
+        self.push_toast(msg, Some(copy), None, cx);
+    }
+
+    /// A toast that replaces the showing one with the same `key` (zoom steps, a restart's
+    /// progress and then its result) instead of stacking.
+    pub fn show_toast_keyed(&mut self, key: &'static str, msg: String, cx: &mut Context<Self>) {
+        self.push_toast(msg, None, Some(key), cx);
+    }
+
+    fn push_toast(&mut self, msg: String, copy: Option<String>, key: Option<&'static str>, cx: &mut Context<Self>) {
+        self.toast_seq += 1;
+        let seq = self.toast_seq;
+        // The same message, or the same key, refreshes the toast in place rather than stacking.
+        let same = self
+            .toasts
+            .iter()
+            .position(|t| !t.leaving && (t.msg == msg || (key.is_some() && t.key == key)));
+        let id = match same {
+            Some(i) => {
+                let t = &mut self.toasts[i];
+                t.msg = msg;
+                t.copy = copy;
+                t.copied = false;
+                t.seq = seq;
+                t.id
+            }
+            None => {
+                self.toasts.push(Toast { id: seq, seq, msg, copy, copied: false, key, leaving: false });
+                // Past four, the oldest goes.
+                let live: Vec<u64> = self.toasts.iter().filter(|t| !t.leaving).map(|t| t.id).collect();
+                for old in live.iter().take(live.len().saturating_sub(TOAST_MAX)) {
+                    self.dismiss_toast(*old, cx);
+                }
+                seq
+            }
+        };
+        self.arm_toast(id, seq, TOAST_LIFE, cx);
+        cx.notify();
+    }
+
+    /// Dismiss the toast after `after`, unless it was refreshed since. While the pointer is on
+    /// the stack it waits, then goes a moment after the pointer leaves.
+    fn arm_toast(&mut self, id: u64, seq: u64, after: Duration, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(5)).await;
+            cx.background_executor().timer(after).await;
             let _ = this.update(cx, |ws, cx| {
-                if ws.toast_gen == g {
-                    ws.toast = None;
-                    cx.notify();
+                if !ws.toasts.iter().any(|t| t.id == id && t.seq == seq) {
+                    return;
+                }
+                if ws.toasts_hover {
+                    ws.arm_toast(id, seq, Duration::from_secs(1), cx);
+                } else {
+                    ws.dismiss_toast(id, cx);
                 }
             });
         })
         .detach();
+    }
+
+    /// Fade a toast out, then drop it.
+    fn dismiss_toast(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(t) = self.toasts.iter_mut().find(|t| t.id == id && !t.leaving) else { return };
+        t.leaving = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TOAST_FADE.duration + Duration::from_millis(40)).await;
+            let _ = this.update(cx, |ws, cx| {
+                ws.toasts.retain(|t| t.id != id);
+                if ws.toasts.is_empty() {
+                    ws.toasts_hover = false;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
         cx.notify();
+    }
+
+    /// The toasts: raised pills like the terminal's tabs, the newest in front and older ones
+    /// tucked behind it, peeking out above. Hovering fans them out into a column. Also returns
+    /// how much height they take, so the SFTP transfer cards can sit above them.
+    fn render_toasts(&self, window: &mut Window, cx: &mut Context<Self>) -> (Option<gpui::AnyElement>, f32) {
+        if self.toasts.is_empty() {
+            return (None, 0.0);
+        }
+        let t = cx.global::<QubitTheme>().clone();
+        let fanned = self.toasts_hover;
+        let scale = f32::from(window.rem_size()) / 16.0;
+        let font = gpui::Font { weight: FontWeight::MEDIUM, ..gpui::font(FONT_SANS) };
+        // Each pill's natural width: padding, badge, text, buttons and the gaps between.
+        let width_of = |toast: &Toast, window: &mut Window| {
+            let run = gpui::TextRun {
+                len: toast.msg.len(),
+                font: font.clone(),
+                color: t.obsidian_ink,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let line = window.text_system().shape_line(toast.msg.clone().into(), gpui::px(12.5 * scale), &[run], None);
+            let text = f32::from(line.width) / scale;
+            9.0 + 20.0 + 10.0 + text.ceil() + 10.0 + if toast.copy.is_some() { 32.0 } else { 0.0 } + 22.0 + 7.0
+        };
+        let widths: Vec<f32> = self.toasts.iter().map(|toast| width_of(toast, window)).collect();
+        // Newest first: its depth in the deck (0 = front) and, fanned out, its height off the bottom.
+        let live: Vec<usize> = (0..self.toasts.len()).rev().filter(|&i| !self.toasts[i].leaving).collect();
+        let front_w = live.first().map(|&i| widths[i]).unwrap_or(0.0);
+        let slot = |i: usize| -> (f32, f32) {
+            let newer = (i + 1..self.toasts.len()).filter(|&j| !self.toasts[j].leaving).count();
+            (newer as f32, newer as f32 * TOAST_SLOT)
+        };
+        let stack_h = match (live.len(), fanned) {
+            (0, _) => 0.0,
+            (n, true) => n as f32 * TOAST_SLOT - 8.0,
+            (n, false) => 36.0 + TOAST_PEEK * (n - 1).min(2) as f32,
+        };
+        let stack_h = tween(("toast-stack-h", 0usize), stack_h, Transition::PANEL, window);
+        let stack_w = widths.iter().copied().fold(0.0, f32::max);
+
+        let mut pills = Vec::new();
+        // Oldest first, so the newest paints on top.
+        for (i, toast) in self.toasts.iter().enumerate() {
+            let id = toast.id;
+            let (depth, fan_y) = slot(i);
+            let behind = !fanned && depth > 0.0;
+            let (w, right, bottom, content, shown) = if fanned {
+                (widths[i], 0.0, fan_y, 1.0, 1.0)
+            } else {
+                let inset = TOAST_INSET * depth;
+                let w = if depth > 0.0 { (front_w - 2.0 * inset).max(60.0) } else { widths[i] };
+                (w, if depth > 0.0 { inset } else { 0.0 }, TOAST_PEEK * depth, if behind { 0.0 } else { 1.0 }, if depth > 2.0 { 0.0 } else { 1.0 })
+            };
+            let w = tween(("toast-w", id as usize), w, Transition::PANEL, window);
+            let right = tween(("toast-r", id as usize), right, Transition::PANEL, window);
+            let bottom = tween(("toast-b", id as usize), bottom, Transition::PANEL, window);
+            let content = tween(("toast-c", id as usize), content, Transition::PANEL, window);
+            let shown = tween(("toast-s", id as usize), shown, Transition::PANEL, window);
+            // Each layer back a shade darker, so the edges peeking out read as separate cards.
+            let shade = tween(("toast-d", id as usize), if behind { 0.2 * depth.min(2.0) } else { 0.0 }, Transition::PANEL, window);
+            let p = tween_from(("toast-in", id as usize), 0.0, if toast.leaving { 0.0 } else { 1.0 }, TOAST_FADE, window);
+
+            let lower = toast.msg.to_ascii_lowercase();
+            let is_err = lower.contains("failed") || lower.contains("error");
+            let is_warn = !is_err && lower.contains("warn");
+            let (badge_bg, badge_icon, badge_fg) = if is_err {
+                (t.err, "alert-triangle", t.obsidian)
+            } else if is_warn {
+                (t.amber, "alert-triangle", t.obsidian)
+            } else {
+                (t.obsidian_ink, "check", t.obsidian)
+            };
+            let round_btn = |name: String| {
+                div()
+                    .id(gpui::SharedString::from(name))
+                    .size(px(22.0))
+                    .rounded(px(999.0))
+                    .bg(alpha(t.obsidian_ink, 0.10))
+                    .hover(|s| s.bg(alpha(t.obsidian_ink, 0.18)))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .cursor_pointer()
+            };
+            let row = div()
+                .opacity(content)
+                .pl(px(9.0))
+                .pr(px(7.0))
+                .py(px(7.0))
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .size(px(20.0))
+                        .rounded(px(999.0))
+                        .bg(badge_bg)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .flex_shrink_0()
+                        .child(qubit_icon(badge_icon, 12.0, badge_fg)),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .font_family(FONT_SANS)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(12.5))
+                        .text_color(t.obsidian_ink)
+                        .child(toast.msg.clone()),
+                )
+                // Copy what the toast names (a forward's address); a check once copied.
+                .when_some(toast.copy.clone(), |d, copy| {
+                    d.child(
+                        round_btn(format!("qubit-toast-copy-{id}"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                                if let Some(t) = this.toasts.iter_mut().find(|t| t.id == id) {
+                                    t.copied = true;
+                                }
+                                cx.notify();
+                            }))
+                            .child(qubit_icon(if toast.copied { "check" } else { "copy" }, 11.5, t.obsidian_ink)),
+                    )
+                })
+                .child(
+                    round_btn(format!("qubit-toast-close-{id}"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.dismiss_toast(id, cx)))
+                        .child(qubit_icon("x", 11.5, t.obsidian_ink)),
+                );
+            let pill = div()
+                .id(gpui::SharedString::from(format!("qubit-toast-{id}")))
+                .absolute()
+                .right(px(right))
+                // Rises into place on the way in, sinks a little on the way out.
+                .bottom(px(bottom - 8.0 * (1.0 - p)))
+                .w(px(w))
+                .h(px(36.0))
+                .overflow_hidden()
+                .occlude()
+                .opacity(p * shown)
+                .rounded(px(999.0))
+                .flex()
+                .justify_end()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(row)
+                .when(shade > 0.001, |d| d.child(div().absolute().inset_0().rounded(px(999.0)).bg(alpha(gpui::black(), shade))));
+            pills.push(crate::ssh::terminal::raised(pill, 1.0, 1.0, &t).into_any_element());
+        }
+        let stack = div()
+            .id("qubit-toasts")
+            .absolute()
+            .bottom(px(18.0))
+            .right(px(18.0))
+            .w(px(stack_w))
+            .h(px(stack_h.max(0.0)))
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if this.toasts_hover != *hovered {
+                    this.toasts_hover = *hovered;
+                    cx.notify();
+                }
+            }))
+            .children(pills)
+            .into_any_element();
+        let lift = if stack_h > 0.5 { stack_h + 8.0 } else { 0.0 };
+        (Some(stack), lift)
     }
 
     fn ssh_do(&mut self, window: &mut Window, cx: &mut Context<Self>, f: impl FnOnce(&mut SshWorkspace, &mut Window, &mut Context<SshWorkspace>)) {
@@ -2214,8 +2443,7 @@ impl Workspace {
     fn on_copy_selection(&mut self, _: &CopySelection, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(selected) = active_selected_text(cx) {
             cx.write_to_clipboard(ClipboardItem::new_string(selected));
-            self.toast = Some("Copied selection".into());
-            cx.notify();
+            self.show_toast("Copied selection".into(), cx);
         }
     }
 
@@ -2228,7 +2456,7 @@ impl Workspace {
     fn on_zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
         self.zoom = ((self.zoom + 0.1) * 10.0).round() / 10.0;
         self.zoom = self.zoom.clamp(0.7, 1.6);
-        self.toast = Some(format!("Zoom {}%", (self.zoom * 100.0).round() as i32));
+        self.show_toast_keyed("zoom", format!("Zoom {}%", (self.zoom * 100.0).round() as i32), cx);
         self.remember_zoom(cx);
         cx.notify();
     }
@@ -2236,14 +2464,14 @@ impl Workspace {
     fn on_zoom_out(&mut self, _: &ZoomOut, _: &mut Window, cx: &mut Context<Self>) {
         self.zoom = ((self.zoom - 0.1) * 10.0).round() / 10.0;
         self.zoom = self.zoom.clamp(0.7, 1.6);
-        self.toast = Some(format!("Zoom {}%", (self.zoom * 100.0).round() as i32));
+        self.show_toast_keyed("zoom", format!("Zoom {}%", (self.zoom * 100.0).round() as i32), cx);
         self.remember_zoom(cx);
         cx.notify();
     }
 
     fn on_zoom_reset(&mut self, _: &ZoomReset, _: &mut Window, cx: &mut Context<Self>) {
         self.zoom = 1.0;
-        self.toast = Some("Zoom 100%".into());
+        self.show_toast_keyed("zoom", "Zoom 100%".into(), cx);
         self.remember_zoom(cx);
         cx.notify();
     }
@@ -2411,11 +2639,7 @@ impl Render for Workspace {
         } else {
             None
         };
-        let toast_p = if self.toast.is_some() {
-            tween_from("toast-slide", 0.0, 1.0, Transition::OVERLAY, window)
-        } else {
-            0.0
-        };
+        let (toasts, toast_lift) = self.render_toasts(window, cx);
         let main_tab_op = tween_from(
             ("main-tab-op", self.active_kind as usize),
             0.0,
@@ -2765,115 +2989,37 @@ impl Render for Workspace {
             .when(self.settings.open, |d| d.child(self.render_settings(window, cx)))
             .children(self.render_agents_layer(window, cx))
             // SFTP transfer cards, bottom right, above the toast while it shows
-            .child(self.ssh.update(cx, |s, cx| s.render_transfers(toast_p * 46.0, window, cx)))
-            // Bottom-Right Pill Toast Notification (left circular icon badge + message + right × dismiss)
-            .when_some(self.toast.clone(), |d, msg| {
-                let copy = self.toast_copy.as_ref().filter(|(m, _)| *m == msg).map(|(_, c)| c.clone());
-                let copied = self.toast_copied.as_deref() == Some(msg.as_str());
-                let lower = msg.to_ascii_lowercase();
-                let is_err = lower.contains("failed") || lower.contains("error");
-                let is_warn = !is_err && lower.contains("warn");
-                let (badge_bg, badge_icon, badge_fg) = if is_err {
-                    (t.err, "alert-triangle", t.obsidian)
-                } else if is_warn {
-                    (t.amber, "alert-triangle", t.obsidian)
-                } else {
-                    (t.ink, "check", t.page)
-                };
-
-                d.child(
-                    div()
-                        .id("qubit-toast")
-                        .absolute()
-                        .bottom(px(18.0))
-                        .right(px(18.0))
-                        .occlude()
-                        .opacity(toast_p)
-                        .pl(px(9.0))
-                        .pr(px(7.0))
-                        .py(px(7.0))
-                        .rounded(px(999.0))
-                        .bg(t.card)
-                        .border_1()
-                        .border_color(alpha(t.ink, 0.14))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                            cx.stop_propagation();
-                        })
-                        .on_mouse_up(MouseButton::Left, |_, _, cx| {
-                            cx.stop_propagation();
-                        })
-                        // Left circular status icon badge
-                        .child(
-                            div()
-                                .size(px(20.0))
-                                .rounded(px(999.0))
-                                .bg(badge_bg)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .flex_shrink_0()
-                                .child(qubit_icon(badge_icon, 12.0, badge_fg)),
-                        )
-                        // Toast message
-                        .child(
-                            div()
-                                .font_family(FONT_SANS)
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_size(px(12.5))
-                                .text_color(t.ink)
-                                .child(msg),
-                        )
-                        // Copy what the toast names (a forward's address); a check once copied.
-                        .when_some(copy, |d, copy| {
-                            d.child(
-                                div()
-                                    .id("qubit-toast-copy")
-                                    .size(px(22.0))
-                                    .rounded(px(999.0))
-                                    .bg(alpha(t.ink, 0.10))
-                                    .hover(|s| s.bg(alpha(t.ink, 0.18)))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .flex_shrink_0()
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                                        this.toast_copied = this.toast.clone();
-                                        cx.notify();
-                                    }))
-                                    .child(qubit_icon(if copied { "check" } else { "copy" }, 11.5, t.ink)),
-                            )
-                        })
-                        // Right circular × dismiss button
-                        .child(
-                            div()
-                                .id("qubit-toast-close")
-                                .size(px(22.0))
-                                .rounded(px(999.0))
-                                .bg(alpha(t.ink, 0.10))
-                                .hover(|s| s.bg(alpha(t.ink, 0.18)))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .flex_shrink_0()
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toast = None;
-                                    cx.notify();
-                                }))
-                                .child(qubit_icon("x", 11.5, t.ink)),
-                        ),
-                )
-            })
+            .child(self.ssh.update(cx, |s, cx| s.render_transfers(toast_lift, window, cx)))
+            .children(toasts)
             // Linux without server decorations: the frame's resize edges, above everything.
             .children(crate::views::topbar::linux_resize_handles(window))
             .into_any_element()
     }
 }
+
+/// One toast in the bottom-right stack.
+struct Toast {
+    id: u64,
+    /// Bumped when the toast is refreshed in place, so an older timer leaves it alone.
+    seq: u64,
+    msg: String,
+    /// What its copy button copies (a forward's address).
+    copy: Option<String>,
+    copied: bool,
+    key: Option<&'static str>,
+    /// Fading out; dropped once the fade ends.
+    leaving: bool,
+}
+
+const TOAST_MAX: usize = 4;
+const TOAST_LIFE: Duration = Duration::from_secs(5);
+const TOAST_FADE: Transition = Transition::ms(200, qubit_ui::Ease::OUT);
+/// A toast's height (36) and the gap above it, fanned out.
+const TOAST_SLOT: f32 = 44.0;
+/// How much of each toast behind the front one shows above it, and how much narrower each
+/// layer back is on either side.
+const TOAST_PEEK: f32 = 8.0;
+const TOAST_INSET: f32 = 9.0;
 
 #[allow(dead_code)]
 fn _assert_send<T: Send + Sync>() {}

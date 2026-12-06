@@ -1697,10 +1697,7 @@ impl Workspace {
                                                     cx.write_to_clipboard(ClipboardItem::new_string(
                                                         copy_names.clone(),
                                                     ));
-                                                    this.toast = Some(format!(
-                                                        "Copied {multi_count} names"
-                                                    ));
-                                                    cx.notify();
+                                                    this.show_toast(format!("Copied {multi_count} names"), cx);
                                                 }))
                                                 .child(qubit_icon("copy", 12.0, t.obsidian_ink))
                                                 .child("Copy Names"),
@@ -1976,8 +1973,7 @@ impl Workspace {
                                         bulk_names.clone(),
                                     ));
                                     this.popover = ActivePopover::None;
-                                    this.toast = Some(format!("Copied {bulk_count} names"));
-                                    cx.notify();
+                                    this.show_toast(format!("Copied {bulk_count} names"), cx);
                                 })),
                             )
                             .child(
@@ -2101,8 +2097,7 @@ impl Workspace {
                                             name_cp.clone(),
                                         ));
                                         this.popover = ActivePopover::None;
-                                        this.toast = Some("Copied resource name".into());
-                                        cx.notify();
+                                        this.show_toast("Copied resource name".into(), cx);
                                     })),
                             )
                             .child(
@@ -2112,8 +2107,7 @@ impl Workspace {
                                             row_yaml.clone(),
                                         ));
                                         this.popover = ActivePopover::None;
-                                        this.toast = Some("Copied YAML".into());
-                                        cx.notify();
+                                        this.show_toast("Copied YAML".into(), cx);
                                     })),
                             )
                             .child(
@@ -2128,8 +2122,7 @@ impl Workspace {
                                         kubectl_cmd.clone(),
                                     ));
                                     this.popover = ActivePopover::None;
-                                    this.toast = Some("Copied kubectl command".into());
-                                    cx.notify();
+                                    this.show_toast("Copied kubectl command".into(), cx);
                                 })),
                             )
                             // Plugins and Helm release actions
