@@ -22,7 +22,35 @@ impl Workspace {
             (s.is_unlocked(), s.syncing)
         };
         let mode_x = tween("mode-pill-x", if ssh_mode { 1.0 } else { 0.0 }, Transition::PANEL, window);
-        const SEG_W: [f32; 2] = [104.0, 66.0];
+        // The bar's width in layout units (zoom scales those), less the window controls. As it
+        // narrows, the search pill and the context pills give up width first; past that, pieces
+        // go compact one at a time so nothing ever runs under its neighbour.
+        let scale = f32::from(window.rem_size()) / 16.0;
+        let controls = if cfg!(target_os = "macos") {
+            78.0
+        } else if cfg!(windows) {
+            138.0 + 12.0
+        } else if csd {
+            96.0 + 12.0
+        } else {
+            24.0
+        };
+        let avail = (f32::from(window.viewport_size().width) - controls) / scale - 12.0;
+        let icon_modes = avail < 960.0;
+        let mark_only = avail < 860.0;
+        let ns_icon = avail < 740.0;
+        let palette_icon = avail < 660.0;
+        let seg_w: [f32; 2] = if icon_modes { [34.0, 34.0] } else { [104.0, 66.0] };
+        // The left group never shrinks past the sum of its pieces' smallest widths (the context
+        // pills truncate down to theirs), so the search pill can't slide over them.
+        let has_toggle = !ssh_mode || ssh_unlocked;
+        let left_min = if has_toggle { 38.0 } else { 12.0 }
+            + if mark_only { 37.0 } else { 97.0 }
+            + 8.0
+            + 4.0
+            + seg_w[0]
+            + seg_w[1]
+            + if ssh_mode { 0.0 } else { 8.0 + 92.0 + 8.0 + if ns_icon { 54.0 } else { 78.0 } };
         let mode_switch = div()
             .relative()
             .flex()
@@ -35,8 +63,8 @@ impl Workspace {
                 div()
                     .absolute()
                     .top(px(2.0))
-                    .left(px(2.0 + mode_x * SEG_W[0]))
-                    .w(px(SEG_W[0] + (SEG_W[1] - SEG_W[0]) * mode_x))
+                    .left(px(2.0 + mode_x * seg_w[0]))
+                    .w(px(seg_w[0] + (seg_w[1] - seg_w[0]) * mode_x))
                     .h(px(26.0))
                     .rounded(px(999.0))
                     // In dark mode the card colour is barely lighter than the track, so the
@@ -48,7 +76,7 @@ impl Workspace {
                 div()
                     .id(("mode-seg", i))
                     .relative()
-                    .w(px(SEG_W[i]))
+                    .w(px(seg_w[i]))
                     .h(px(26.0))
                     .flex()
                     .items_center()
@@ -67,7 +95,7 @@ impl Workspace {
                             d.child(qubit_kubernetes_logo(14.0))
                         }
                     })
-                    .child(label)
+                    .when(!icon_modes, |d| d.child(label))
             }));
         let ctx_name = self.active_context_name();
         let ns_label = self
@@ -140,12 +168,12 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .min_w_0()
+                    .min_w(px(left_min))
                     // Without the toggle, the wordmark keeps clear of the traffic lights.
                     .when(ssh_mode && !ssh_unlocked, |d| d.pl(px(12.0)))
                     // Only where there's a sidebar to toggle: the locked vault (sign in, unlock) has none.
                     .when(!ssh_mode || ssh_unlocked, |d| {
-                        d.child(qubit_icon_button("toggle-sidebar-btn", "layout-sidebar", &t).on_click(
+                        d.child(qubit_icon_button("toggle-sidebar-btn", "layout-sidebar", &t).flex_shrink_0().on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.sidebar_open = !this.sidebar_open;
                                 cx.notify();
@@ -156,6 +184,7 @@ impl Workspace {
                     .child(
                         div()
                             .id("brand-home")
+                            .flex_shrink_0()
                             .flex()
                             .items_center()
                             .px(px(4.0))
@@ -172,9 +201,13 @@ impl Workspace {
                                 }
                             }))
                             // The wordmark at the size the 23px brand font drew it (glyph box 25.7px).
-                            .child(div().pr(px(2.0)).child(qubit_lockup(25.7, &t))),
+                            .child(div().pr(px(2.0)).child(if mark_only {
+                                qubit_ui::qubit_mark(25.7 * 1.05, &t)
+                            } else {
+                                qubit_lockup(25.7, &t)
+                            })),
                     )
-                    .child(mode_switch)
+                    .child(div().flex_shrink_0().child(mode_switch))
                     .when(ssh_mode, |d| {
                         d.child(self.ssh.update(cx, |s, cx| s.render_vault_pill(window, cx)))
                     })
@@ -182,6 +215,9 @@ impl Workspace {
                     .when(!ssh_mode, |d| d.child(
                         div()
                             .id("ctx-picker-btn")
+                            // In a narrow window (or zoomed in) the pills give up width, their
+                            // names truncating, rather than running under the search pill.
+                            .min_w(px(92.0))
                             .flex()
                             .items_center()
                             .gap(px(7.0))
@@ -203,9 +239,10 @@ impl Workspace {
                                 };
                                 cx.notify();
                             }))
-                            .child(div().size(px(6.5)).rounded(px(999.0)).bg(status_dot))
+                            .child(div().flex_shrink_0().size(px(6.5)).rounded(px(999.0)).bg(status_dot))
                             .child(
                                 div()
+                                    .min_w_0()
                                     .max_w(px(170.0))
                                     .truncate()
                                     .font_weight(FontWeight::MEDIUM)
@@ -216,6 +253,7 @@ impl Workspace {
                             .children(self.ka_context_pill_lock(&t))
                             .child(
                                 qubit_icon("chevron-down", 12.0, t.muted)
+                                    .flex_shrink_0()
                                     .with_transformation(Transformation::rotate(radians(
                                         ctx_chev * std::f32::consts::PI,
                                     ))),
@@ -225,6 +263,7 @@ impl Workspace {
                     .when(!ssh_mode, |d| d.child(
                         div()
                             .id("ns-picker-btn")
+                            .when(!ns_icon, |d| d.min_w(px(78.0)))
                             .flex()
                             .items_center()
                             .gap(px(6.0))
@@ -246,9 +285,10 @@ impl Workspace {
                                 };
                                 cx.notify();
                             }))
-                            .child(qubit_icon("folder", 12.5, t.muted))
-                            .child(
+                            .child(qubit_icon("folder", 12.5, t.muted).flex_shrink_0())
+                            .when(!ns_icon, |d| d.child(
                                 div()
+                                    .min_w_0()
                                     .max_w(px(140.0))
                                     .truncate()
                                     .text_size(px(12.5))
@@ -258,9 +298,10 @@ impl Workspace {
                                         t.ink_soft
                                     })
                                     .child(SharedString::from(ns_label)),
-                            )
+                            ))
                             .child(
                                 qubit_icon("chevron-down", 12.0, t.muted)
+                                    .flex_shrink_0()
                                     .with_transformation(Transformation::rotate(radians(
                                         ns_chev * std::f32::consts::PI,
                                     ))),
@@ -275,7 +316,15 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .w(px(280.0))
+                    .gap(px(8.0))
+                    // Gives up its width well before the context pills give up theirs.
+                    .when(!palette_icon, |d| {
+                        d.w(px(280.0)).min_w(px(92.0)).map(|mut d| {
+                            d.style().flex_shrink = Some(40.0);
+                            d
+                        })
+                    })
+                    .when(palette_icon, |d| d.flex_shrink_0().justify_center())
                     .h(px(30.0))
                     .px(px(12.0))
                     .rounded(px(999.0))
@@ -287,18 +336,21 @@ impl Workspace {
                     }))
                     .child(
                         div()
+                            .min_w_0()
                             .flex()
                             .items_center()
                             .gap(px(7.0))
-                            .child(qubit_icon("search", 13.0, t.muted))
-                            .child(
+                            .child(qubit_icon("search", 13.0, t.muted).flex_shrink_0())
+                            .when(!palette_icon, |d| d.child(
                                 div()
+                                    .min_w_0()
+                                    .truncate()
                                     .text_size(px(12.5))
                                     .text_color(t.muted)
                                     .child(if ssh_mode { "Connect to host or run action…" } else { "Jump to cluster, pod, or action…" }),
-                            ),
+                            )),
                     )
-                    .child(qubit_kbd(qubit_ui::keys("⌘K", "Ctrl K"), &t)),
+                    .when(!palette_icon, |d| d.child(div().flex_shrink_0().child(qubit_kbd(qubit_ui::keys("⌘K", "Ctrl K"), &t)))),
             )
             // Right group: Restart to update (when one is staged) + Light/Dark icon + Refresh / Sync
             .child(
