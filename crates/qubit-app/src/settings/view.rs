@@ -681,22 +681,22 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .h(px(34.0))
-            .px(px(11.0))
-            .rounded(px(10.0))
+            .h(px(30.0))
+            .px(px(10.0))
+            .rounded(px(qubit_ui::MENU_ROW_RADIUS))
             .bg(t.pill_secondary)
             .child(qubit_icon("search", 14.0, t.muted))
             .child(div().flex_1().min_w_0().text_size(px(13.5)).child(self.settings.search.clone()))
             .when(!search_focused && !searching, |d| d.child(keycap("/".into(), &t)));
 
-        let nav = div().flex().flex_col().gap(px(2.0)).children(NAV.iter().enumerate().map(|(gi, (label, pages))| {
+        let nav = div().flex().flex_col().gap(px(1.0)).children(NAV.iter().enumerate().map(|(gi, (label, pages))| {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(2.0))
-                .when(gi > 0, |d| d.pt(px(14.0)))
+                .gap(px(1.0))
+                .when(gi > 0, |d| d.pt(px(10.0)))
                 .when_some(*label, |d, l| {
-                    d.child(div().px(px(12.0)).pb(px(4.0)).text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(t.muted).child(l))
+                    d.child(div().px(px(10.0)).pb(px(3.0)).text_size(px(12.5)).text_color(t.muted).child(l))
                 })
                 .children(pages.iter().map(|&pg| {
                     let on = pg == page && !searching;
@@ -704,32 +704,32 @@ impl Workspace {
                         .id(SharedString::from(format!("settings-nav-{}", pg.title())))
                         .flex()
                         .items_center()
-                        .gap(px(10.0))
-                        .h(px(34.0))
-                        .px(px(12.0))
-                        .rounded(px(10.0))
+                        .gap(px(9.0))
+                        .h(px(qubit_ui::MENU_ROW_H))
+                        .px(px(10.0))
+                        .rounded(px(qubit_ui::MENU_ROW_RADIUS))
                         .cursor_pointer()
                         .text_size(px(13.5))
-                        .text_color(if on { t.ink } else { t.ink_soft })
-                        .when(on, |d| d.bg(qubit_ui::menu_selected(&t)).font_weight(FontWeight::MEDIUM))
+                        .text_color(t.ink)
+                        .when(on, |d| d.bg(qubit_ui::menu_selected(&t)))
                         .when(!on, |d| d.hover(|s| s.bg(qubit_ui::menu_hover(&t))))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.settings_go(pg, cx);
                             window.focus(&this.settings.focus);
                         }))
-                        .child(qubit_icon(pg.icon(), 15.0, if on { t.ink } else { t.muted }))
+                        .child(qubit_icon(pg.icon(), 15.0, t.ink))
                         .child(pg.title())
                 }))
         }));
 
         let sidebar = div()
-            .w(px(232.0))
+            .w(px(212.0))
             .flex_shrink_0()
             .h_full()
             .flex()
             .flex_col()
-            .gap(px(12.0))
-            .p(px(10.0))
+            .gap(px(10.0))
+            .p(px(8.0))
             .rounded(px(11.0))
             .bg(t.pane)
             .child(search)
