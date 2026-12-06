@@ -4,9 +4,10 @@
 //! - Bottom-anchored translucent sparkline for compact stat cards
 
 use crate::theme::alpha;
+use crate::theme::FONT_SANS;
 use gpui::{
-    Bounds, Hsla, IntoElement, PathBuilder, Pixels, Point, canvas, linear_color_stop,
-    linear_gradient, prelude::*, px,
+    Bounds, Font, FontWeight, Hsla, IntoElement, PathBuilder, Pixels, Point, SharedString, TextRun,
+    canvas, font, linear_color_stop, linear_gradient, prelude::*, px,
 };
 use std::f32::consts::PI;
 
@@ -121,9 +122,12 @@ pub fn grafana_area_chart(
     .size_full()
 }
 
-/// GPU-painted Grafana 240° horseshoe radial arc gauge with thin color-threshold outer ring.
+/// GPU-painted Grafana 240° horseshoe radial arc gauge with thin color-threshold outer ring,
+/// and `label` (the value) in its middle. The arc fills whatever box it gets, keeping its shape,
+/// and the label is sized to the arc: it always fits inside it, at any zoom or panel size.
 pub fn grafana_radial_gauge(
     ratio: f32,
+    label: SharedString,
     active_color: Hsla,
     track_color: Hsla,
     ok_color: Hsla,
@@ -133,17 +137,23 @@ pub fn grafana_radial_gauge(
     let clamped = ratio.clamp(0.0, 1.0);
     canvas(
         |_, _, _| (),
-        move |bounds: Bounds<Pixels>, _, window, _| {
+        move |bounds: Bounds<Pixels>, _, window, app| {
             let w = f32::from(bounds.size.width);
             let h = f32::from(bounds.size.height);
             if w <= 16.0 || h <= 16.0 {
                 return;
             }
+            // The horseshoe spans from its top (centre - outer radius) to the arc's ends
+            // (centre + radius·sin 30°): about 1.62 radii tall and 2.2 wide, with the threshold ring.
+            let radius = (h / 1.66).min(w / 2.3);
+            if radius < 8.0 {
+                return;
+            }
+            let stroke_w = (radius * 0.2).clamp(3.0, 16.0);
+            let outer_r = radius + stroke_w * 0.5 + (radius * 0.08).clamp(2.0, 5.0);
+            let shoe_h = outer_r + radius * 0.5 + stroke_w * 0.5;
             let cx = f32::from(bounds.origin.x) + w * 0.5;
-            let cy = f32::from(bounds.origin.y) + h * 0.57;
-            let radius = (w.min(h) * 0.44).max(16.0);
-            let stroke_w = (radius * 0.24).clamp(6.0, 12.0);
-            let outer_r = radius + stroke_w * 0.5 + 3.5;
+            let cy = f32::from(bounds.origin.y) + (h - shoe_h) * 0.5 + outer_r;
 
             // Sweep 240° clockwise from 150° (bottom-left) to 390° (bottom-right)
             let start_deg = 150.0f32;
@@ -206,6 +216,34 @@ pub fn grafana_radial_gauge(
                     stroke_w,
                     active_color,
                 );
+            }
+
+            // The value, as large as fits in the hollow: shaped at a size set by the radius,
+            // then shrunk if it is too wide for the opening.
+            if !label.is_empty() {
+                let run = |size: f32| {
+                    let run = TextRun {
+                        len: label.len(),
+                        font: Font { weight: FontWeight::MEDIUM, ..font(FONT_SANS) },
+                        color: active_color,
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    };
+                    window.text_system().shape_line(label.clone(), px(size), &[run], None)
+                };
+                let hollow = 2.0 * (radius - stroke_w * 0.5);
+                let mut size = (radius * 0.5).max(6.0);
+                let mut line = run(size);
+                let fit = hollow * 0.8;
+                let width = f32::from(line.width);
+                if width > fit {
+                    size = (size * fit / width).max(6.0);
+                    line = run(size);
+                }
+                let lh = size * 1.2;
+                let origin = Point::new(px(cx - f32::from(line.width) * 0.5), px(cy - lh * 0.5));
+                let _ = line.paint(origin, px(lh), window, app);
             }
         },
     )

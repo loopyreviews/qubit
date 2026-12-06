@@ -224,6 +224,7 @@ impl Workspace {
             // Compact Cluster Identity Header Strip
             .child(
                 qubit_pane(&t)
+                    .flex_shrink_0()
                     .px(px(20.0))
                     .py(px(14.0))
                     .flex()
@@ -232,6 +233,7 @@ impl Workspace {
                     .gap(px(16.0))
                     .child(
                         div()
+                            .flex_1()
                             .flex()
                             .items_center()
                             .flex_wrap()
@@ -265,6 +267,8 @@ impl Workspace {
                             .when(skel, |d| d.child(qubit_ui::bone(92.0, 10.0, bc).opacity(pulse)))
                             .child(
                                 div()
+                                    .min_w_0()
+                                    .overflow_hidden()
                                     .flex()
                                     .items_center()
                                     .px(px(9.0))
@@ -338,6 +342,7 @@ impl Workspace {
                     .flex()
                     .gap(t.pane_gap)
                     .h(px(236.0))
+                    .flex_shrink_0()
                     // Left: Multi-Series Time-Series Chart (Memory / Disk / CPU)
                     .child(
                         qubit_pane(&t)
@@ -352,8 +357,11 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .justify_between()
+                                    .gap(px(10.0))
                                     .child(
                                         div()
+                                            .min_w_0()
+                                            .truncate()
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_size(px(13.5))
                                             .text_color(t.ink)
@@ -361,6 +369,8 @@ impl Workspace {
                                     )
                                     .child(
                                         div()
+                                            .flex_shrink_0()
+                                            .whitespace_nowrap()
                                             .flex()
                                             .items_center()
                                             .gap(px(6.0))
@@ -415,8 +425,10 @@ impl Workspace {
                             .child(
                                 div()
                                     .flex()
+                                    .flex_wrap()
                                     .items_center()
-                                    .gap(px(16.0))
+                                    .gap_x(px(16.0))
+                                    .gap_y(px(4.0))
                                     .pl(px(38.0))
                                     .child(legend_item("Memory", legend.map(|_| format!("{:.1}%", avg_mem_pct)), pulse, t.accent, &t))
                                     .child(legend_item("Disk", legend.map(|_| format!("{:.1}%", avg_disk_pct)), pulse, t.amber, &t))
@@ -426,7 +438,9 @@ impl Workspace {
                     // Right: 2×2 Grafana Radial Gauges (top) + Sparkline Stat Cards (bottom)
                     .child(
                         div()
-                            .w(px(390.0))
+                            // A share of the width, so the chart beside it keeps room at any zoom.
+                            .w(gpui::relative(0.34))
+                            .min_w(px(240.0))
                             .flex_shrink_0()
                             .flex()
                             .flex_col()
@@ -497,6 +511,7 @@ impl Workspace {
                     .flex()
                     .gap(t.pane_gap)
                     .h(px(184.0))
+                    .flex_shrink_0()
                     // Left: Node Utilization Vertical Bar Gauge
                     .child(
                         qubit_pane(&t)
@@ -511,8 +526,10 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .justify_between()
+                                    .gap(px(10.0))
                                     .child(
                                         div()
+                                            .flex_shrink_0()
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_size(px(13.5))
                                             .text_color(t.ink)
@@ -520,6 +537,8 @@ impl Workspace {
                                     )
                                     .child(
                                         div()
+                                            .min_w_0()
+                                            .truncate()
                                             .text_size(px(11.0))
                                             .text_color(t.muted)
                                             .when(!cold, |d| d.child(format!("{} nodes · peak mem/cpu", nodes.len()))),
@@ -616,8 +635,10 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .justify_between()
+                                    .gap(px(10.0))
                                     .child(
                                         div()
+                                            .flex_shrink_0()
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_size(px(13.5))
                                             .text_color(t.ink)
@@ -625,6 +646,8 @@ impl Workspace {
                                     )
                                     .child(
                                         div()
+                                            .min_w_0()
+                                            .truncate()
                                             .text_size(px(11.0))
                                             .text_color(t.muted)
                                             .when(!cold, |d| d.child(format!("{} total pods", ov.pods_total))),
@@ -739,8 +762,11 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .justify_between()
+                                    .gap(px(10.0))
                                     .child(
                                         div()
+                                            .min_w_0()
+                                            .truncate()
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_size(px(14.0))
                                             .text_color(t.ink)
@@ -878,14 +904,18 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .justify_between()
+                                    .gap(px(10.0))
                                     .child(
                                         div()
+                                            .min_w_0()
                                             .flex()
                                             .items_center()
                                             .gap(px(8.0))
                                             .child(qubit_icon("terminal", 14.0, t.code_ok()))
                                             .child(
                                                 div()
+                                                    .min_w_0()
+                                                    .truncate()
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .text_size(px(14.0))
                                                     .text_color(t.obsidian_ink)
@@ -895,6 +925,8 @@ impl Workspace {
                                     .child(
                                         div()
                                             .id("obs-events-link")
+                                            .flex_shrink_0()
+                                            .whitespace_nowrap()
                                             .font_size_12()
                                             .text_color(t.obsidian_muted)
                                             .cursor_pointer()
@@ -1052,32 +1084,16 @@ impl Workspace {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    .py(px(4.0))
                     .child(grafana_radial_gauge(
                         ratio,
+                        value.into(),
                         color,
                         t.pill_secondary,
                         t.ok,
                         t.amber,
                         t.err,
-                    ))
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .pt(px(8.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .font_family(FONT_SANS)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_size(px(18.0))
-                                    .line_height(px(20.0))
-                                    .text_color(color)
-                                    .child(value),
-                            ),
-                    ),
+                    )),
             ))
             .when(skel.is_none(), |d| d.child(
                 div()
@@ -1167,6 +1183,8 @@ impl Workspace {
 
 fn legend_item(label: &'static str, val: Option<String>, pulse: f32, color: Hsla, t: &QubitTheme) -> impl IntoElement {
     div()
+        .flex_shrink_0()
+        .whitespace_nowrap()
         .flex()
         .items_center()
         .gap(px(5.0))
