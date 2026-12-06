@@ -1,0 +1,52 @@
+<p>Headlamp is the Kubernetes project's own graphical UI: open source, run in a cluster as a web app or on your machine as a desktop app, and extended with plugins. Qubit is a native Mac app for Kubernetes that also does SSH. Here is how they compare.</p>
+
+<h2>At a glance</h2>
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Headlamp</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Platforms</th><td>macOS 13+, Apple Silicon</td><td>macOS, Windows, Linux, or in-cluster in a browser</td></tr>
+    <tr><th scope="row">Built with</th><td>Rust and GPUI, drawn on the GPU</td><td>Electron on the desktop</td></tr>
+    <tr><th scope="row">Clusters from your kubeconfig</th><td>[y] Including exec plugins</td><td>[y]</td></tr>
+    <tr><th scope="row">Logs, a shell in pods and a resource editor</th><td>[y]</td><td>[y]</td></tr>
+    <tr><th scope="row">Live metrics</th><td>[y] Built in</td><td>[y] Through a Prometheus plugin</td></tr>
+    <tr><th scope="row">Helm releases</th><td>[y] Rollback and uninstall</td><td>Not in its feature list</td></tr>
+    <tr><th scope="row">Plugins</th><td>[y] Reads your k9s plugins</td><td>[y] Its own, on Artifact Hub</td></tr>
+    <tr><th scope="row">Shared with a team in a browser</th><td>[n]</td><td>[y] Deployed in the cluster</td></tr>
+    <tr><th scope="row">SSH hosts, keys and SFTP</th><td>[y]</td><td>[n]</td></tr>
+    <tr><th scope="row">Open source</th><td>[y]</td><td>[y] Apache 2.0, a Kubernetes SIG UI project</td></tr>
+    <tr><th scope="row">Price</th><td>Free for Kubernetes; $60/month per organization for shared SSH vaults</td><td>Free</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note">Headlamp details are from headlamp.dev and its GitHub repository in December 2026 (desktop app 0.46.0).</p>
+
+<h2>What both do well</h2>
+<p>Both read your kubeconfig, so the clusters you already use show up with no setup, and both are free for Kubernetes. In Qubit, exec plugins such as <code>aws</code>, <code>gcloud</code> and <code>kubelogin</code> work as they do in your shell, and nothing about your clusters goes to a Qubit server.</p>
+<p>Qubit's sidebar groups 27 kinds of resource, from Pods and Deployments to RBAC, storage and network policies. Click any row for an inspector with its usage, YAML, events and, for pods, live logs and a real shell with tab completion, <code>vim</code> and <code>top</code>.</p>
+
+<x-shot name="k8s-overview" g="lilac" alt="Qubit's cluster overview with memory, disk and CPU charts, node utilization and pods by namespace">The overview: live usage every eight seconds, workloads that need attention and a stream of cluster events.</x-shot>
+
+<h2>Where Headlamp is ahead</h2>
+<ul>
+  <li><strong>In the cluster, for everyone.</strong> Deploy Headlamp with Helm behind an ingress and your whole team opens it in a browser, with what each person can do following their RBAC permissions.</li>
+  <li><strong>Windows and Linux.</strong> Qubit is a Mac app.</li>
+  <li><strong>Its plugin system.</strong> Headlamp is built to be extended and rebranded, with plugins published on Artifact Hub.</li>
+</ul>
+
+<h2>Where Qubit is ahead</h2>
+<ul>
+  <li><strong>Native speed.</strong> Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind the Zed editor. Tables filter as you type and everything scrolls at your display's refresh rate, up to 120Hz. Headlamp's desktop app is Electron.</li>
+  <li><strong>Charts without setup.</strong> Usage charts are built in, where Headlamp shows metrics through a Prometheus plugin.</li>
+  <li><strong>Helm and Argo CD.</strong> Helm releases are decoded from Helm's own release Secrets, with rollback and uninstall, and an Argo CD view shows every application with its sync and health state.</li>
+  <li><strong>SSH in the same app.</strong> Hosts, keys, snippets, SFTP and port forwarding on a terminal built on Ghostty's VT engine. <code>⌘⇧M</code> switches between Kubernetes and SSH.</li>
+</ul>
+
+<x-shot name="k8s-exec" g="lilac" alt="A shell open in a pod's container in Qubit's inspector">A real shell in the container, right beside the table.</x-shot>
+
+<h2>Which one to pick</h2>
+<ul>
+  <li><strong>Pick Headlamp</strong> if you want one Kubernetes UI the whole team opens in a browser, need Windows or Linux, or want to build your own plugins.</li>
+  <li><strong>Pick Qubit</strong> if you're on a Mac, want something that feels instant on large clusters, or also manage servers over SSH.</li>
+</ul>
+<p>Both read the same kubeconfig, so trying Qubit costs nothing: <a href="https://docs.usequbit.app/app/install">install it</a> and your clusters are already there.</p>
