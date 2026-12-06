@@ -121,6 +121,8 @@ impl Workspace {
                     .items_center()
                     .gap(px(8.0))
                     .min_w_0()
+                    // Without the toggle, the wordmark keeps clear of the traffic lights.
+                    .when(ssh_mode && !ssh_unlocked, |d| d.pl(px(12.0)))
                     // Only where there's a sidebar to toggle: the locked vault (sign in, unlock) has none.
                     .when(!ssh_mode || ssh_unlocked, |d| {
                         d.child(qubit_icon_button("toggle-sidebar-btn", "layout-sidebar", &t).on_click(
