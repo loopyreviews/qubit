@@ -112,4 +112,6 @@ ${posts.map((p) => line(p.title, `/blog/${p.slug}`, p.description)).join("\n")}
 - [Download](${DOWNLOAD}): Qubit for macOS, Apple silicon
 `;
   await writeFile(join(out, "llms.txt"), text);
+  // The home page's Markdown, for a request to / that asks for text/markdown (src/worker.js).
+  await writeFile(join(out, "index.md"), text);
 }
