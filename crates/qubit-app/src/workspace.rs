@@ -398,6 +398,11 @@ pub struct Workspace {
     pub fetching: bool,
     pub error: Option<String>,
     pub toast: Option<String>,
+    /// What the toast's copy button copies, with the toast text it belongs to (a later toast
+    /// set any other way has no button).
+    pub toast_copy: Option<(String, String)>,
+    /// The toast whose text was just copied: its button shows a check.
+    toast_copied: Option<String>,
     pub live_watch: bool,
 
     // Navigation & Filtering
@@ -664,6 +669,8 @@ impl Workspace {
             fetching: false,
             error: None,
             toast: None,
+            toast_copy: None,
+            toast_copied: None,
             live_watch: true,
             sidebar_open: true,
             sidebar_width: 236.0,
@@ -2059,6 +2066,13 @@ impl Workspace {
     }
 
     /// Shared toast, dismissed after a few seconds unless replaced.
+    /// A toast with a copy button for `copy` (a forward's address).
+    pub fn show_toast_copy(&mut self, msg: String, copy: String, cx: &mut Context<Self>) {
+        self.toast_copy = Some((msg.clone(), copy));
+        self.toast_copied = None;
+        self.show_toast(msg, cx);
+    }
+
     pub fn show_toast(&mut self, msg: String, cx: &mut Context<Self>) {
         self.toast = Some(msg);
         self.toast_gen = self.toast_gen.wrapping_add(1);
@@ -2754,6 +2768,8 @@ impl Render for Workspace {
             .child(self.ssh.update(cx, |s, cx| s.render_transfers(toast_p * 46.0, window, cx)))
             // Bottom-Right Pill Toast Notification (left circular icon badge + message + right × dismiss)
             .when_some(self.toast.clone(), |d, msg| {
+                let copy = self.toast_copy.as_ref().filter(|(m, _)| *m == msg).map(|(_, c)| c.clone());
+                let copied = self.toast_copied.as_deref() == Some(msg.as_str());
                 let lower = msg.to_ascii_lowercase();
                 let is_err = lower.contains("failed") || lower.contains("error");
                 let is_warn = !is_err && lower.contains("warn");
@@ -2810,6 +2826,28 @@ impl Render for Workspace {
                                 .text_color(t.ink)
                                 .child(msg),
                         )
+                        // Copy what the toast names (a forward's address); a check once copied.
+                        .when_some(copy, |d, copy| {
+                            d.child(
+                                div()
+                                    .id("qubit-toast-copy")
+                                    .size(px(22.0))
+                                    .rounded(px(999.0))
+                                    .bg(alpha(t.ink, 0.10))
+                                    .hover(|s| s.bg(alpha(t.ink, 0.18)))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .flex_shrink_0()
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                                        this.toast_copied = this.toast.clone();
+                                        cx.notify();
+                                    }))
+                                    .child(qubit_icon(if copied { "check" } else { "copy" }, 11.5, t.ink)),
+                            )
+                        })
                         // Right circular × dismiss button
                         .child(
                             div()

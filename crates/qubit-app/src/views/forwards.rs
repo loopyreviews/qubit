@@ -215,7 +215,14 @@ impl Workspace {
                     Ok(h) => {
                         f.handle = Some(h);
                         if announce {
-                            ws.toast = f.url().map(|u| format!("Forwarding {}", u.split("://").nth(1).unwrap_or(&u)));
+                            // The web address when there is one, else the first port (a database).
+                            let addr = f
+                                .url()
+                                .map(|u| u.split("://").nth(1).unwrap_or(&u).to_string())
+                                .or_else(|| f.addresses().into_iter().next().map(|(_, a)| a));
+                            if let Some(addr) = addr {
+                                ws.show_toast_copy(format!("Forwarding {addr}"), addr, cx);
+                            }
                         }
                     }
                     Err(e) => f.error = Some(format!("{e:#}")),

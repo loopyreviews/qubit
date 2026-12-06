@@ -200,7 +200,7 @@ impl Workspace {
                     if matches!(ws.ka.modal, Some(KaModal::PortForward { .. })) {
                         ws.ka.last_modal = ws.ka.modal.take();
                     }
-                    ws.show_toast(format!("Forwarding 127.0.0.1:{port} → {remote_port}"), cx);
+                    ws.show_toast_copy(format!("Forwarding 127.0.0.1:{port} → {remote_port}"), format!("127.0.0.1:{port}"), cx);
                     ws.ka_ensure_tick(cx);
                 }
                 Err(e) => ws.ka.modal_error = Some(format!("{e:#}")),
