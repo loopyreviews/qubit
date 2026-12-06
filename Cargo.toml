@@ -12,6 +12,7 @@ members = [
     "crates/qubit-agent",
     "crates/qubit-cli",
 ]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.5.0"

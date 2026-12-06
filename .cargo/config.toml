@@ -8,3 +8,8 @@ linker = "rust-lld"
 
 [env]
 GHOSTTY_VT_PREBUILT_MSVC = "1"
+
+# gpui 0.2.2 with Qubit's patch (vendor/gpui/QUBIT.md). Here rather than in Cargo.toml so the
+# web and server Docker builds, which don't build gpui or copy vendor/, aren't affected.
+[patch.crates-io]
+gpui = { path = "vendor/gpui" }
