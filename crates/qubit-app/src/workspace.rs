@@ -2102,8 +2102,10 @@ impl Workspace {
             }
             PaletteItem::RefreshCluster => self.refresh_cluster(cx),
             PaletteItem::ToggleSidebar => {
-                self.sidebar_open = !self.sidebar_open;
-                cx.notify();
+                if !self.ssh_mode || self.ssh.read(cx).is_unlocked() {
+                    self.sidebar_open = !self.sidebar_open;
+                    cx.notify();
+                }
             }
             PaletteItem::ToggleLiveWatch => {
                 self.live_watch = !self.live_watch;
@@ -2148,6 +2150,10 @@ impl Workspace {
     }
 
     fn on_toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
+        // The locked vault (sign in, unlock) has no sidebar, so there's nothing to toggle.
+        if self.ssh_mode && !self.ssh.read(cx).is_unlocked() {
+            return;
+        }
         self.sidebar_open = !self.sidebar_open;
         cx.notify();
     }

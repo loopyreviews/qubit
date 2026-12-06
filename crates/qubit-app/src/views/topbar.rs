@@ -121,14 +121,15 @@ impl Workspace {
                     .items_center()
                     .gap(px(8.0))
                     .min_w_0()
-                    .child(
-                        qubit_icon_button("toggle-sidebar-btn", "layout-sidebar", &t).on_click(
+                    // Only where there's a sidebar to toggle: the locked vault (sign in, unlock) has none.
+                    .when(!ssh_mode || ssh_unlocked, |d| {
+                        d.child(qubit_icon_button("toggle-sidebar-btn", "layout-sidebar", &t).on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.sidebar_open = !this.sidebar_open;
                                 cx.notify();
                             }),
-                        ),
-                    )
+                        ))
+                    })
                     // Qubit Script Brand Wordmark
                     .child(
                         div()
