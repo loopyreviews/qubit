@@ -5,6 +5,11 @@
 //! What the feed says is never trusted on its own. A download is installed only if its size and
 //! SHA-256 match the feed, its Info.plist names this app at the feed's version, and Apple's code
 //! signing check says Loopy's Developer ID team signed it and Gatekeeper accepts its notarization.
+//!
+//! On Windows the feed is `windows/latest.json` and the download a zip of the install folder
+//! (`Qubit.exe`, `bin\qubit.exe`, `VERSION`). It installs only if its size and SHA-256 match the
+//! feed and its `VERSION` is the feed's; when the release is Authenticode-signed, Windows must also
+//! accept `Qubit.exe`'s signature. A detached PowerShell script swaps the folder after Qubit exits.
 
 use crate::workspace::{Workspace, tokio_rt};
 use gpui::{Context, Window};
@@ -14,10 +19,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+#[cfg(not(windows))]
 const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/latest.json";
+#[cfg(windows)]
+const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/windows/latest.json";
+const OS_NAME: &str = if cfg!(windows) { "Windows" } else { "macOS" };
 const BUNDLE_ID: &str = "app.tryloopy.qubit";
 /// The designated requirement of a release build: this bundle id, a Developer ID certificate,
 /// issued to Loopy's team (A8X2693XRP).
+#[cfg(not(windows))]
 const REQUIREMENT: &str = "identifier \"app.tryloopy.qubit\" and anchor apple generic \
     and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] \
     and certificate leaf[subject.OU] = \"A8X2693XRP\"";
@@ -239,6 +249,13 @@ impl Workspace {
             .and_then(Path::parent)
             .ok_or("The staged update has no folder")?
             .to_path_buf();
+        launch_installer(&dir, &bundle, &staged, relaunch)
+    }
+}
+
+#[cfg(unix)]
+fn launch_installer(dir: &Path, bundle: &Path, staged: &Path, relaunch: bool) -> Result<(), String> {
+    {
         let script = dir.join("install.sh");
         std::fs::write(&script, INSTALL_SCRIPT).map_err(|e| format!("writing the installer: {e}"))?;
 
@@ -261,7 +278,60 @@ impl Workspace {
     }
 }
 
+/// `install.ps1 <pid> <current folder> <new folder> <relaunch 0|1> <log>`: waits for Qubit to
+/// exit (its files are locked until then), swaps the folders, and starts the new Qubit.exe.
+#[cfg(windows)]
+const INSTALL_PS1: &str = r#"param([int]$ProcId, [string]$Current, [string]$New, [string]$Relaunch, [string]$Log)
+function Note($m) { Add-Content -Path $Log -Value "$(Get-Date -Format o) $m" }
+Note "installing $New over $Current"
+try { Wait-Process -Id $ProcId -Timeout 60 -ErrorAction Stop } catch { }
+$old = "$Current.qubit-old"
+if (Test-Path $old) { Remove-Item -Recurse -Force $old }
+$moved = $false
+for ($i = 0; $i -lt 50 -and -not $moved; $i++) {
+  try { Rename-Item -Path $Current -NewName (Split-Path $old -Leaf) -ErrorAction Stop; $moved = $true } catch { Start-Sleep -Milliseconds 200 }
+}
+if (-not $moved) { Note "could not move the old app aside"; exit 1 }
+try {
+  Move-Item -Path $New -Destination $Current -ErrorAction Stop
+  # Keep the installer's uninstaller, which lives in the install folder.
+  Get-ChildItem -Path $old -Filter 'unins*' -File -ErrorAction SilentlyContinue | Copy-Item -Destination $Current
+  Remove-Item -Recurse -Force $old -ErrorAction SilentlyContinue
+  Note "installed"
+} catch {
+  Note "could not move the new app in; restoring: $_"
+  Rename-Item -Path $old -NewName (Split-Path $Current -Leaf)
+}
+if ($Relaunch -eq '1') { Start-Process -FilePath (Join-Path $Current 'Qubit.exe') }
+"#;
+
+#[cfg(windows)]
+fn launch_installer(dir: &Path, bundle: &Path, staged: &Path, relaunch: bool) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = dir.join("install.ps1");
+    std::fs::write(&script, INSTALL_PS1).map_err(|e| format!("writing the installer: {e}"))?;
+    Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
+        .arg(&script)
+        .arg(std::process::id().to_string())
+        .arg(bundle)
+        .arg(staged)
+        .arg(if relaunch { "1" } else { "0" })
+        .arg(dir.join("install.log"))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("starting the installer: {e}"))?;
+    Ok(())
+}
+
 /// `install.sh <pid> <current app> <new app> <relaunch 0|1> <log>`
+#[cfg(unix)]
 const INSTALL_SCRIPT: &str = r#"#!/bin/sh
 pid="$1"; current="$2"; new="$3"; relaunch="$4"; log="$5"
 exec >>"$log" 2>&1
@@ -281,7 +351,31 @@ fi
 if [ "$relaunch" = 1 ]; then open "$current"; fi
 "#;
 
+/// The install folder this process runs from (the one holding `Qubit.exe`), if it can replace
+/// itself there.
+#[cfg(windows)]
+fn running_bundle() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("finding Qubit.exe: {e}"))?;
+    let dir = exe.parent().ok_or("Qubit.exe has no folder")?.to_path_buf();
+    if !dir.join("VERSION").is_file() {
+        return Err("Updates install into an installed Qubit; this is a development build".into());
+    }
+    let parent = dir.parent().ok_or("Qubit's folder has no parent")?;
+    let probe = parent.join(format!(".qubit-update-{}", std::process::id()));
+    match std::fs::write(&probe, b"") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+            Ok(dir)
+        }
+        Err(_) => Err(format!(
+            "Qubit can't replace itself in {}. Download the new version from usequbit.app.",
+            parent.display()
+        )),
+    }
+}
+
 /// The Qubit.app this process runs from, if it can replace itself there.
+#[cfg(not(windows))]
 fn running_bundle() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("finding Qubit.app: {e}"))?;
     let exe = exe.canonicalize().unwrap_or(exe);
@@ -321,6 +415,10 @@ fn is_newer(candidate: &str, current: &str) -> bool {
 }
 
 fn updates_dir() -> PathBuf {
+    if cfg!(windows) {
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default();
+        return local.join("Qubit").join("Updates");
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     home.join("Library/Caches").join(BUNDLE_ID).join("Updates")
 }
@@ -333,7 +431,7 @@ async fn fetch_and_stage(
     use anyhow::{Context as _, bail};
 
     let client = reqwest::Client::builder()
-        .user_agent(format!("Qubit/{} (macOS)", current_version()))
+        .user_agent(format!("Qubit/{} ({OS_NAME})", current_version()))
         .connect_timeout(Duration::from_secs(15))
         .build()?;
     let release: Release = client
@@ -401,7 +499,48 @@ async fn fetch_and_stage(
     Ok(Some((release.version, app)))
 }
 
+/// Unpacks the zip and checks the folder inside before anything is allowed to run it.
+#[cfg(windows)]
+fn verify(dir: &Path, zip: &Path, version: &str, skip_signature: bool) -> anyhow::Result<PathBuf> {
+    use anyhow::{Context as _, bail};
+
+    let unpacked = dir.join("unpacked");
+    std::fs::create_dir_all(&unpacked)?;
+    // bsdtar ships with Windows 10 and later and reads zips.
+    run("tar.exe", &["-xf", &zip.to_string_lossy(), "-C", &unpacked.to_string_lossy()])
+        .context("unpacking the update")?;
+    let _ = std::fs::remove_file(zip);
+    let app = unpacked.join("Qubit");
+    if !app.join("Qubit.exe").is_file() {
+        bail!("the update has no Qubit.exe");
+    }
+    let shipped = std::fs::read_to_string(app.join("VERSION")).context("reading the update's version")?;
+    if shipped.trim() != version {
+        bail!("the update is version {}, not {version}", shipped.trim());
+    }
+    if !skip_signature {
+        // Signed releases must stay signed: once this copy carries a valid signature, an update
+        // without one (or with a broken one) is refused.
+        let mine = std::env::current_exe()?;
+        let status = |p: &Path| {
+            run(
+                "powershell.exe",
+                &["-NoProfile", "-NonInteractive", "-Command", &format!(
+                    "(Get-AuthenticodeSignature -LiteralPath '{}').Status",
+                    p.to_string_lossy().replace('\'', "''")
+                )],
+            )
+            .map(|s| s.trim().to_string())
+        };
+        if status(&mine).is_ok_and(|s| s == "Valid") && status(&app.join("Qubit.exe"))? != "Valid" {
+            bail!("the update is not signed by Loopy");
+        }
+    }
+    Ok(app)
+}
+
 /// Unpacks the zip and checks the app inside before anything is allowed to run it.
+#[cfg(not(windows))]
 fn verify(dir: &Path, zip: &Path, version: &str, skip_signature: bool) -> anyhow::Result<PathBuf> {
     use anyhow::{Context as _, bail};
 
@@ -436,7 +575,14 @@ fn verify(dir: &Path, zip: &Path, version: &str, skip_signature: bool) -> anyhow
 }
 
 fn run(cmd: &str, args: &[&str]) -> anyhow::Result<String> {
-    let out = Command::new(cmd).args(args).output()?;
+    let mut command = Command::new(cmd);
+    command.args(args);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = command.output()?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
         anyhow::bail!("{cmd} failed: {}", err.trim());

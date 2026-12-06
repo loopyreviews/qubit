@@ -9,7 +9,7 @@ use gpui::{
     AnyElement, Context, Focusable, FontWeight, KeyDownEvent, MouseButton, SharedString, Window, anchored, deferred, div,
     prelude::*, relative,
 };
-use qubit_ui::{FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, spx as px, tween_from};
+use qubit_ui::{FONT_SANS, QubitTheme, Transition, alpha, keys, qubit_icon, spx as px, tween_from};
 
 /// One setting: where it lives, what it's called, why it matters, and its control.
 struct Row {
@@ -359,13 +359,13 @@ impl Workspace {
             ws.close_settings(w, cx);
             ws.ssh.update(cx, |s, cx| s.lock(cx));
         }));
-        rows.push(row(Page::Account, "Security", "Lock now", Some("Also ⌘L in SSH"), c));
+        rows.push(row(Page::Account, "Security", "Lock now", Some(keys("Also ⌘L in SSH", "Also Ctrl+Shift+L in SSH")), c));
 
         // Sync
         let server_name = match server.as_deref() {
             Some(u) if u.trim_end_matches('/') == crate::ssh::QUBIT_CLOUD_URL => "Qubit Cloud".to_string(),
             Some(u) => u.trim_start_matches("https://").trim_start_matches("http://").to_string(),
-            None => "This Mac only".to_string(),
+            None => keys("This Mac only", "This PC only").to_string(),
         };
         let c = div()
             .flex()
@@ -373,7 +373,7 @@ impl Workspace {
             .gap(px(7.0))
             .child(crate::ssh::widgets::status_dot(if server.is_some() { crate::ssh::widgets::green() } else { t.muted }, 7.0))
             .child(div().text_size(px(13.0)).text_color(t.ink).child(server_name));
-        rows.push(row(Page::Account, "Sync", "Server", if server.is_some() { None } else { Some("Your vault stays encrypted on this Mac") }, c));
+        rows.push(row(Page::Account, "Sync", "Server", if server.is_some() { None } else { Some(keys("Your vault stays encrypted on this Mac", "Your vault stays encrypted on this PC")) }, c));
         if server.is_some() {
             let status: AnyElement = if syncing {
                 div().flex().items_center().gap(px(7.0)).child(qubit_ui::qubit_spinner(13.0, t.muted, window, cx)).child(div().text_size(px(12.5)).text_color(t.muted).child("Syncing…")).into_any_element()
@@ -397,7 +397,7 @@ impl Workspace {
             ws.set_ssh_mode(true, w, cx);
             ws.ssh.update(cx, |s, cx| s.open_modal(crate::ssh::modal::Modal::ConfirmSignOut, w, cx));
         }));
-        rows.push(row(Page::Account, "Sign out", "Sign out", Some("Erases this Mac's copy of the vault"), c));
+        rows.push(row(Page::Account, "Sign out", "Sign out", Some(keys("Erases this Mac's copy of the vault", "Erases this PC's copy of the vault")), c));
     }
 
     fn settings_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Row> {
@@ -436,14 +436,14 @@ impl Workspace {
             },
             window, cx,
         );
-        rows.push(row(Page::Appearance, "Look", "Interface zoom", Some("Also ⌘+ and ⌘−"), c));
+        rows.push(row(Page::Appearance, "Look", "Interface zoom", Some(keys("Also ⌘+ and ⌘−", "Also Ctrl++ and Ctrl+−")), c));
         let c = self.s_switch("motion", p.reduce_motion, |ws, on, _, cx| {
             qubit_ui::set_reduce_motion(on);
             ws.settings_set(cx, |p| p.reduce_motion = on);
         }, window, cx);
         rows.push(row(Page::Appearance, "Motion", "Reduce motion", Some("Panels, tabs and menus switch without animating"), c));
         let c = self.s_switch("sidebar", p.sidebar_at_launch, |ws, on, _, cx| ws.settings_set(cx, |p| p.sidebar_at_launch = on), window, cx);
-        rows.push(row(Page::Appearance, "Layout", "Sidebar at launch", Some("Hide it to start with more room; ⌘B toggles it"), c));
+        rows.push(row(Page::Appearance, "Layout", "Sidebar at launch", Some(keys("Hide it to start with more room; ⌘B toggles it", "Hide it to start with more room; Ctrl+B toggles it")), c));
 
         // Clusters
         let c = self.s_select(
@@ -470,7 +470,7 @@ impl Workspace {
             |ws, v, _, cx| ws.settings_set(cx, |p| p.refresh_secs = v),
             window, cx,
         );
-        rows.push(row(Page::Clusters, "Browsing", "Live refresh", Some("How often the open cluster reloads; ⌘R reloads now"), c));
+        rows.push(row(Page::Clusters, "Browsing", "Live refresh", Some(keys("How often the open cluster reloads; ⌘R reloads now", "How often the open cluster reloads; Ctrl+R reloads now")), c));
         let c = self.s_switch("managed", p.hide_managed_fields, |ws, on, _, cx| {
             ws.strip_managed_fields = on;
             ws.settings_set(cx, |p| p.hide_managed_fields = on);
@@ -549,10 +549,10 @@ impl Workspace {
         rows.push(row(Page::About, "Qubit", "Website", None, c));
         let c = self.s_button("docs", "Open", "arrow-up-right", |_, _, cx| cx.open_url("https://docs.usequbit.app"), cx);
         rows.push(row(Page::About, "Qubit", "Docs", None, c));
-        let c = self.s_button("data", "Show in Finder", "folder", |_, _, _| {
-            let _ = std::process::Command::new("open").arg(qubit_vault::QubitVault::default_data_dir()).spawn();
+        let c = self.s_button("data", keys("Show in Finder", "Show in Explorer"), "folder", |_, _, _| {
+            crate::platform::open_path(&qubit_vault::QubitVault::default_data_dir());
         }, cx);
-        rows.push(row(Page::About, "Qubit", "Data folder", Some("Settings, vault and logs on this Mac"), c));
+        rows.push(row(Page::About, "Qubit", "Data folder", Some(keys("Settings, vault and logs on this Mac", "Settings, vault and logs on this PC")), c));
 
         rows.extend(self.keybinding_rows(cx));
         rows

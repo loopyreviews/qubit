@@ -486,7 +486,7 @@ impl Workspace {
                     .child(
                         action_menu_row(
                             "act-copy-kubectl",
-                            "command",
+                            qubit_ui::keys("command", "terminal"),
                             "Copy kubectl Command",
                             false,
                             &t,

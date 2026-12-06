@@ -600,7 +600,11 @@ fn extract_path(output: &str) -> Option<String> {
 /// An app inherits launchd's bare `PATH`, not the one the owner's terminal has, so agents are
 /// looked up on the `PATH` their login shell builds: the interactive login shell's (where
 /// `~/.zshrc` adds Homebrew and version managers), then the plain login shell's, then ours.
+/// On Windows the app's `PATH` is already the user's: no login shell to ask.
 pub fn login_shell_path(env: &HashMap<String, String>) -> String {
+    if cfg!(windows) {
+        return env.get("PATH").or_else(|| env.get("Path")).cloned().unwrap_or_default();
+    }
     let inherited = env.get("PATH").cloned().unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin".into());
     let shell = PathBuf::from(env.get("SHELL").cloned().unwrap_or_else(|| "/bin/zsh".into()));
     let script = format!("printf '{PATH_MARKER}%s{PATH_MARKER}' \"$PATH\"");
@@ -622,10 +626,23 @@ pub fn login_shell_path(env: &HashMap<String, String>) -> String {
         .unwrap_or(inherited)
 }
 
+#[cfg(unix)]
 pub fn locate(name: &str, path: &str) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
     path.split(':').filter(|d| !d.is_empty()).map(|d| Path::new(d).join(name)).find(|p| {
         std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
+}
+
+/// `name` on `path` (`;`-separated) with each of `PATHEXT`'s extensions (`claude.exe`, `codex.cmd`).
+#[cfg(windows)]
+pub fn locate(name: &str, path: &str) -> Option<PathBuf> {
+    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+    let exts: Vec<String> = exts.split(';').filter(|e| !e.is_empty()).map(|e| e.to_ascii_lowercase()).collect();
+    path.split(';').filter(|d| !d.is_empty()).find_map(|d| {
+        exts.iter()
+            .map(|e| Path::new(d.trim_matches('"')).join(format!("{name}{e}")))
+            .find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
     })
 }
 
@@ -778,7 +795,10 @@ mod tests {
         assert!(c.contains(&"plugin install qubit@qubit-for-mac --scope user".to_string()));
 
         let row = |folder: &Path, enabled: bool| {
-            format!(r#"[{{"id":"qubit@qubit-for-mac","enabled":{enabled},"readFromFolder":"{}"}}]"#, folder.display())
+            format!(
+                r#"[{{"id":"qubit@qubit-for-mac","enabled":{enabled},"readFromFolder":{}}}]"#,
+                serde_json::to_string(&folder.display().to_string()).unwrap()
+            )
         };
         *listed.lock().unwrap() = row(&market.join("qubit"), true);
         assert_eq!(plugin.state().unwrap(), State::Current);

@@ -9,7 +9,11 @@ use std::net::Ipv4Addr;
 use std::sync::{Arc, RwLock};
 use tokio::net::UdpSocket;
 
-pub const DNS_PORT: u16 = 53535;
+pub const DNS_PORT: u16 = if cfg!(windows) { 53 } else { 53535 };
+
+/// Where the responder listens: 127.0.0.1 on macOS (`/etc/resolver` names the port); on Windows
+/// an address of its own on port 53, since an NRPT rule can only name a server.
+pub const DNS_ADDR: Ipv4Addr = if cfg!(windows) { Ipv4Addr::new(127, 77, 1, 53) } else { Ipv4Addr::LOCALHOST };
 
 /// `host → address` for every running forward, shared between the UI and the responder.
 #[derive(Clone, Default)]
@@ -29,7 +33,7 @@ impl DnsTable {
 
 /// Answer `.qubit` queries on 127.0.0.1:[`DNS_PORT`] until the task is dropped. Must run on Tokio.
 pub async fn serve_dns(table: DnsTable) -> std::io::Result<()> {
-    let sock = UdpSocket::bind((Ipv4Addr::LOCALHOST, DNS_PORT)).await?;
+    let sock = UdpSocket::bind((DNS_ADDR, DNS_PORT)).await?;
     let mut buf = [0u8; 512];
     loop {
         let Ok((n, from)) = sock.recv_from(&mut buf).await else { continue };

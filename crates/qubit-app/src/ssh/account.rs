@@ -282,7 +282,7 @@ impl SshWorkspace {
         const SEG_W: f32 = 184.0;
 
         let places: Vec<(Where, &'static str, &'static str, &'static str)> = [
-            (Where::Local, "device-desktop", "This Mac only", "No server. Link one later."),
+            (Where::Local, "device-desktop", qubit_ui::keys("This Mac only", "This PC only"), "No server. Link one later."),
             (Where::Cloud, "cloud", "Qubit Cloud", "Synced and end-to-end encrypted."),
             (Where::SelfHosted, "server", "Self-hosted", "Your own Qubit server."),
         ]

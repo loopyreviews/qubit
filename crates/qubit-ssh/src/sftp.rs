@@ -172,6 +172,7 @@ async fn put_file(inner: Arc<RawSftp>, job: Job, prog: Arc<Progress>) -> Result<
     let mut input = tokio::fs::File::open(&local)
         .await
         .with_context(|| format!("Cannot open {}", local.display()))?;
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut attrs = FileAttributes::empty();
     #[cfg(unix)]
     {

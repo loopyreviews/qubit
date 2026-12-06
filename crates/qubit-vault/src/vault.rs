@@ -61,15 +61,23 @@ struct NewAccount {
 }
 
 impl QubitVault {
-    /// `~/Library/Application Support/Qubit` on macOS (`$XDG_DATA_HOME/qubit` elsewhere), or
-    /// `$QUBIT_DATA_DIR` when set (a throwaway vault for tests and scripted runs).
+    /// `~/Library/Application Support/Qubit` on macOS, `%APPDATA%\Qubit` on Windows
+    /// (`$XDG_DATA_HOME/qubit` elsewhere), or `$QUBIT_DATA_DIR` when set (a throwaway vault for
+    /// tests and scripted runs). `qubit_agent::proto::default_data_dir` must answer the same.
     pub fn default_data_dir() -> PathBuf {
         if let Some(dir) = std::env::var_os("QUBIT_DATA_DIR").filter(|d| !d.is_empty()) {
             return PathBuf::from(dir);
         }
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let home = std::env::var_os(home_var).map(PathBuf::from).unwrap_or_default();
         if cfg!(target_os = "macos") {
             home.join("Library/Application Support/Qubit")
+        } else if cfg!(windows) {
+            std::env::var_os("APPDATA")
+                .filter(|d| !d.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join("AppData").join("Roaming"))
+                .join("Qubit")
         } else {
             std::env::var_os("XDG_DATA_HOME")
                 .map(PathBuf::from)

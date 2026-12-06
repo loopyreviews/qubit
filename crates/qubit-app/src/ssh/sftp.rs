@@ -928,7 +928,7 @@ impl SshWorkspace {
                         let Some(st) = this.sftp.as_mut() else { return };
                         st.row_pressed = true;
                         st.menu = None;
-                        if ev.modifiers.platform {
+                        if ev.modifiers.secondary() {
                             if !st.selected.remove(&n_down) {
                                 st.selected.insert(n_down.clone());
                             }
@@ -958,7 +958,7 @@ impl SshWorkspace {
                         }
                     }))
                     .on_mouse_up(MouseButton::Left, cx.listener(move |this, ev: &MouseUpEvent, _, cx| {
-                        if ev.modifiers.platform || ev.modifiers.shift {
+                        if ev.modifiers.secondary() || ev.modifiers.shift {
                             return;
                         }
                         let Some(st) = this.sftp.as_mut() else { return };
@@ -972,7 +972,7 @@ impl SshWorkspace {
                         cx.notify();
                     }))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
-                        if ev.click_count() >= 2 && !ev.modifiers().platform && !ev.modifiers().shift {
+                        if ev.click_count() >= 2 && !ev.modifiers().secondary() && !ev.modifiers().shift {
                             this.sftp_open_entry(&entry, cx);
                         }
                     }))
@@ -1257,7 +1257,7 @@ impl SshWorkspace {
                             )
                             .when_some(reveal, |d, path| {
                                 d.child(btn(SharedString::from(format!("sftp-tr-show-{id}")), "Show", None, Tone::Secondary, true, &t).h(px(24.0)).px(px(10.0)).on_click(move |_, _, _| {
-                                    let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).spawn();
+                                    crate::platform::reveal_path(&path);
                                 }))
                             })
                             .child(icon_btn(SharedString::from(format!("sftp-tr-x-{id}")), "x", &t).on_click(cx.listener(move |this, _, _, cx| this.cancel_transfer(id, cx)))),

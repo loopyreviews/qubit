@@ -4,8 +4,8 @@
 
 use crate::workspace::{ActivePopover, Workspace};
 use gpui::{
-    Context, FontWeight, MouseButton, SharedString, Transformation, Window, div, prelude::*,
-    radians,
+    Context, FontWeight, MouseButton, SharedString, Transformation, Window, WindowControlArea, div,
+    prelude::*, radians,
 };
 use qubit_ui::{
     Mode, QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button, qubit_kbd, qubit_kubernetes_logo, qubit_lockup,
@@ -95,22 +95,29 @@ impl Workspace {
             .justify_between()
             .w_full()
             .h(px(46.0))
-            .pl(gpui::px(78.0)) // macOS transparent titlebar traffic lights clearance (fixed physical px)
-            .pr(px(12.0))
+            // macOS: clearance for the traffic lights (fixed physical px). Windows draws its caption
+            // buttons flush with the right edge instead.
+            .pl(gpui::px(if cfg!(target_os = "macos") { 78.0 } else { 12.0 }))
+            .pr(px(if cfg!(windows) { 0.0 } else { 12.0 }))
             .bg(t.page)
             .gap(px(10.0))
             // The bar's empty space acts as the title bar: a double click zooms or minimizes the
             // window, whichever macOS is set to. The groups below occlude it, so double clicking a
             // control never does.
+            // On Windows the same space is the caption: dragging moves the window and a double click
+            // maximizes, natively.
             .child(
                 div()
                     .id("topbar-titlebar")
                     .absolute()
                     .inset_0()
-                    .on_mouse_down(MouseButton::Left, |e, window, _| {
-                        if e.click_count == 2 {
-                            window.titlebar_double_click();
-                        }
+                    .when(cfg!(windows), |d| d.window_control_area(WindowControlArea::Drag))
+                    .when(!cfg!(windows), |d| {
+                        d.on_mouse_down(MouseButton::Left, |e, window, _| {
+                            if e.click_count == 2 {
+                                window.titlebar_double_click();
+                            }
+                        })
                     }),
             )
             // Left group: Sidebar toggle + 3D Qubit Orb & Wordmark + Context & Namespace pills
@@ -278,7 +285,7 @@ impl Workspace {
                                     .child(if ssh_mode { "Connect to host or run action…" } else { "Jump to cluster, pod, or action…" }),
                             ),
                     )
-                    .child(qubit_kbd("⌘K", &t)),
+                    .child(qubit_kbd(qubit_ui::keys("⌘K", "Ctrl K"), &t)),
             )
             // Right group: Restart to update (when one is staged) + Light/Dark icon + Refresh / Sync
             .child(
@@ -371,6 +378,7 @@ impl Workspace {
                             }),
                     ),
             )
+            .when(cfg!(windows), |d| d.child(caption_buttons(window, &t)))
     }
 
     /// Floating dropdown popover for Context Picker or Namespace Picker with pure fade-in at final position.
@@ -517,4 +525,38 @@ impl Workspace {
             }
         }
     }
+}
+
+/// Windows' minimize, maximize and close buttons, drawn in the app's bar (the native caption is
+/// hidden): 46 px wide and flush with the window's top-right corner, as Windows 11 draws them.
+/// Each is a window control area, so Windows handles the click (and Snap layouts on maximize).
+fn caption_buttons(window: &Window, t: &QubitTheme) -> impl IntoElement {
+    // Segoe MDL2 Assets (Windows 10 and later): ChromeMinimize, ChromeMaximize, ChromeRestore,
+    // ChromeClose.
+    let button = |id: &'static str, glyph: char, area: WindowControlArea, close: bool| {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(46.0))
+            .h_full()
+            .font_family("Segoe MDL2 Assets")
+            .text_size(px(10.0))
+            .text_color(t.ink_soft)
+            .window_control_area(area)
+            .when(close, |d| d.hover(|s| s.bg(gpui::rgb(0xc42b1c)).text_color(gpui::white())))
+            .when(!close, |d| d.hover(|s| s.bg(alpha(t.ink, 0.08))))
+            .child(glyph.to_string())
+    };
+    let max_glyph = if window.is_maximized() { '\u{E923}' } else { '\u{E922}' };
+    div()
+        .occlude()
+        .flex()
+        .h_full()
+        .ml(px(6.0))
+        .flex_shrink_0()
+        .child(button("caption-min", '\u{E921}', WindowControlArea::Min, false))
+        .child(button("caption-max", max_glyph, WindowControlArea::Max, false))
+        .child(button("caption-close", '\u{E8BB}', WindowControlArea::Close, true))
 }

@@ -1,0 +1,10 @@
+# Windows (MSVC): libghostty-vt's prebuilt library is GNU-ABI, which Microsoft link.exe rejects,
+# so Windows links with Rust's bundled lld (see ghostty-vt-sys's build.rs).
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+
+[target.aarch64-pc-windows-msvc]
+linker = "rust-lld"
+
+[env]
+GHOSTTY_VT_PREBUILT_MSVC = "1"

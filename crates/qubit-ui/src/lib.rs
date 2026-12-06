@@ -33,6 +33,22 @@ pub use theme::{FONT_BRAND, FONT_MONO, FONT_SANS, Mode, QubitTheme, Tint, alpha,
 
 use gpui::{App, Rems, rems};
 
+/// A shortcut as this platform writes it: macOS's (⌘K) or Windows' and Linux's (Ctrl+K).
+pub const fn keys(mac: &'static str, other: &'static str) -> &'static str {
+    if cfg!(target_os = "macos") { mac } else { other }
+}
+
+/// The text a key press types, if any. GPUI on Windows treats Space as a named key and leaves its
+/// `key_char` empty (the text arrives later as WM_CHAR, for input handlers only), so it is filled
+/// in here for views that type from key events.
+pub fn key_text(ks: &gpui::Keystroke) -> Option<&str> {
+    match ks.key_char.as_deref() {
+        Some(c) if !c.is_empty() => Some(c),
+        _ if ks.key == "space" && !ks.modifiers.control && !ks.modifiers.alt && !ks.modifiers.platform => Some(" "),
+        _ => None,
+    }
+}
+
 /// Zoom-aware logical pixel: converts `v` px at 100% zoom into `Rems` so `window.set_rem_size`
 /// scales fonts, icons, pills, spacing, tables, and sliding indicators proportionally.
 #[inline]

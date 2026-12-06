@@ -103,7 +103,7 @@ pub fn resources() -> Option<PathBuf> {
     }
     let exe = std::env::current_exe().ok()?;
     if let Some(bundle) = cli_link::bundle_of(&exe) {
-        let r = bundle.join("Contents/Resources/agents");
+        let r = cli_link::resources_in(&bundle).join("agents");
         if r.is_dir() {
             return Some(r);
         }

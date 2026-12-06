@@ -174,12 +174,68 @@ pub const TAILS: [u32; 5] = [100, 500, 1000, 5000, 0];
 /// Shells offered for the dock, when installed.
 pub fn shells() -> Vec<Option<String>> {
     let mut out = vec![None];
+    if cfg!(windows) {
+        for s in windows_shells() {
+            out.push(Some(s));
+        }
+        return out;
+    }
     for s in ["/bin/zsh", "/bin/bash", "/opt/homebrew/bin/fish", "/usr/local/bin/fish", "/opt/homebrew/bin/nu", "/usr/local/bin/nu"] {
         if std::path::Path::new(s).exists() {
             out.push(Some(s.to_string()));
         }
     }
     out
+}
+
+/// `name` on `PATH`, as a full path.
+fn on_path(name: &str) -> Option<String> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).map(|d| d.join(name)).find(|p| p.is_file()).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Windows' shells, when installed: PowerShell 7, Windows PowerShell, Command Prompt, Git Bash, WSL.
+fn windows_shells() -> Vec<String> {
+    let mut out = Vec::new();
+    for name in ["pwsh.exe", "powershell.exe", "cmd.exe"] {
+        if let Some(p) = on_path(name) {
+            out.push(p);
+        }
+    }
+    let git_bash = std::env::var_os("ProgramFiles")
+        .map(|p| std::path::PathBuf::from(p).join("Git").join("bin").join("bash.exe"))
+        .filter(|p| p.is_file());
+    if let Some(p) = git_bash {
+        out.push(p.to_string_lossy().into_owned());
+    }
+    if let Some(p) = on_path("wsl.exe") {
+        out.push(p);
+    }
+    out
+}
+
+/// The dock's shell when the Shell setting is the default: `$SHELL` (zsh when unset) on macOS
+/// and Linux; PowerShell 7, else Windows PowerShell, on Windows.
+pub fn default_shell() -> String {
+    if cfg!(windows) {
+        return windows_shells().into_iter().next().unwrap_or_else(|| "powershell.exe".into());
+    }
+    std::env::var("SHELL").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "/bin/zsh".into())
+}
+
+/// How the dock starts `shell`: a login shell on macOS and Linux (and Git Bash); no banner for
+/// PowerShell.
+pub fn shell_args(shell: &str) -> Vec<String> {
+    let name = std::path::Path::new(shell)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    match name.as_str() {
+        "pwsh" | "powershell" => vec!["-NoLogo".into()],
+        "cmd" | "wsl" => Vec::new(),
+        "bash" if cfg!(windows) => vec!["--login".into(), "-i".into()],
+        _ => vec!["-l".into()],
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -602,7 +658,15 @@ pub fn refresh_label(secs: u32) -> String {
 
 pub fn shell_label(s: &Option<String>) -> String {
     match s {
+        None if cfg!(windows) => "Default".into(),
         None => "Login shell".into(),
-        Some(p) => p.rsplit('/').next().unwrap_or(p).to_string(),
+        Some(p) => match std::path::Path::new(p).file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).as_deref() {
+            Some("pwsh") => "PowerShell 7".into(),
+            Some("powershell") => "Windows PowerShell".into(),
+            Some("cmd") => "Command Prompt".into(),
+            Some("bash") if cfg!(windows) => "Git Bash".into(),
+            Some("wsl") => "WSL".into(),
+            _ => p.rsplit(['/', '\\']).next().unwrap_or(p).to_string(),
+        },
     }
 }

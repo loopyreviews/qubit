@@ -279,11 +279,8 @@ impl client::Handler for ClientHandler {
         if !self.agent_forwarding {
             return Ok(()); // dropping `reply` rejects
         }
-        let Some(sock) = std::env::var_os("SSH_AUTH_SOCK") else {
-            return Ok(());
-        };
         tokio::spawn(async move {
-            match tokio::net::UnixStream::connect(&sock).await {
+            match agent_stream().await {
                 Ok(mut agent) => {
                     reply.accept().await;
                     let mut stream = channel.into_stream();
@@ -294,6 +291,46 @@ impl client::Handler for ClientHandler {
         });
         Ok(())
     }
+}
+
+/// The local agent: `$SSH_AUTH_SOCK` on Unix; on Windows `$SSH_AUTH_SOCK` when set (a named
+/// pipe), else Windows OpenSSH's agent pipe, else Pageant.
+async fn connect_agent() -> Result<AgentClient<Box<dyn russh::keys::agent::client::AgentStream + Send + Unpin>>, russh::keys::Error> {
+    #[cfg(unix)]
+    {
+        AgentClient::connect_env().await.map(AgentClient::dynamic)
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(stream) = agent_stream().await {
+            return Ok(AgentClient::connect(stream).dynamic());
+        }
+        AgentClient::connect_pageant().await.map(AgentClient::dynamic)
+    }
+}
+
+#[cfg(windows)]
+const OPENSSH_AGENT_PIPE: &str = r"\\.\pipe\openssh-ssh-agent";
+
+/// A raw connection to the local agent, for agent forwarding.
+#[cfg(unix)]
+async fn agent_stream() -> std::io::Result<tokio::net::UnixStream> {
+    let sock = std::env::var_os("SSH_AUTH_SOCK").ok_or_else(|| std::io::Error::other("SSH_AUTH_SOCK isn't set"))?;
+    tokio::net::UnixStream::connect(&sock).await
+}
+
+#[cfg(windows)]
+async fn agent_stream() -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    let pipe = std::env::var_os("SSH_AUTH_SOCK")
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| OPENSSH_AGENT_PIPE.into());
+    for _ in 0..50 {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(&pipe) {
+            Err(e) if e.raw_os_error() == Some(231) => tokio::time::sleep(std::time::Duration::from_millis(20)).await,
+            other => return other,
+        }
+    }
+    Err(std::io::Error::other("the ssh-agent pipe stayed busy"))
 }
 
 /// A live, authenticated connection. Holds the jump-host connections it tunnels through.
@@ -659,7 +696,7 @@ async fn authenticate(
                 if !st.allows(MethodKind::PublicKey) {
                     continue;
                 }
-                let mut agent = match AgentClient::connect_env().await {
+                let mut agent = match connect_agent().await {
                     Ok(a) => a,
                     Err(e) => {
                         st.tried.push(format!("ssh-agent (unavailable: {e})"));

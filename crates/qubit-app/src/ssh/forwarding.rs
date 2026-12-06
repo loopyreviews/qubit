@@ -41,9 +41,9 @@ pub fn kind_label(k: ForwardKind) -> &'static str {
 
 fn kind_desc(k: ForwardKind) -> &'static str {
     match k {
-        ForwardKind::Local => "A port on this Mac reaches a service behind the host",
-        ForwardKind::Remote => "A port on the host reaches a service on this Mac",
-        ForwardKind::Dynamic => "A SOCKS proxy on this Mac exits through the host",
+        ForwardKind::Local => qubit_ui::keys("A port on this Mac reaches a service behind the host", "A port on this PC reaches a service behind the host"),
+        ForwardKind::Remote => qubit_ui::keys("A port on the host reaches a service on this Mac", "A port on the host reaches a service on this PC"),
+        ForwardKind::Dynamic => qubit_ui::keys("A SOCKS proxy on this Mac exits through the host", "A SOCKS proxy on this PC exits through the host"),
     }
 }
 

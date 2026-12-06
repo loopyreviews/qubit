@@ -1,5 +1,9 @@
+// No console window behind the app on Windows (`--probe` output still goes to a redirected stream).
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 //! Qubit — Native GPUI Kubernetes IDE styled 1:1 after https://www.Qubit design system.
 
+mod platform;
 mod kc;
 mod agents;
 mod onboarding;

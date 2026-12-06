@@ -698,9 +698,10 @@ pub async fn uninstall(context: &str, namespace: &str, name: &str) -> std::resul
 
 /// `helm` on PATH (or Homebrew's), if installed.
 pub fn helm_binary() -> Option<PathBuf> {
-    let path = std::env::var("PATH").unwrap_or_default();
-    path.split(':')
-        .map(|d| PathBuf::from(d).join("helm"))
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let exe = if cfg!(windows) { "helm.exe" } else { "helm" };
+    std::env::split_paths(&path)
+        .map(|d| d.join(exe))
         .chain([PathBuf::from("/opt/homebrew/bin/helm"), PathBuf::from("/usr/local/bin/helm")])
         .find(|p| p.is_file())
 }

@@ -305,15 +305,27 @@ pub const MAX_LINE: usize = 32 * 1024 * 1024;
 /// Upload and download chunk size.
 pub const CHUNK: usize = 256 * 1024;
 
+/// The user's home folder: `%USERPROFILE%` on Windows, `$HOME` elsewhere.
+pub fn home_dir() -> PathBuf {
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(var).filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_default()
+}
+
 /// The vault's data folder: `$QUBIT_DATA_DIR`, else what `qubit_vault::QubitVault::default_data_dir`
 /// answers (kept the same here so the command needn't link the vault).
 pub fn default_data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("QUBIT_DATA_DIR").filter(|d| !d.is_empty()) {
         return PathBuf::from(dir);
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = home_dir();
     if cfg!(target_os = "macos") {
         home.join("Library/Application Support/Qubit")
+    } else if cfg!(windows) {
+        std::env::var_os("APPDATA")
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData").join("Roaming"))
+            .join("Qubit")
     } else {
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
@@ -322,19 +334,27 @@ pub fn default_data_dir() -> PathBuf {
     }
 }
 
-/// `agent.sock` in the data folder. A Unix socket path holds at most 104 bytes on macOS, so a
-/// data folder too deep for it gets a socket in the per-user temporary folder instead, named
-/// after the data folder so two vaults never share one.
+/// A short tag naming a data folder, so two vaults never share a socket or pipe.
+fn folder_tag(data_dir: &Path) -> String {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(data_dir.as_os_str().as_encoded_bytes());
+    digest.iter().take(6).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Where the app listens. On Unix, `agent.sock` in the data folder; a socket path holds at most
+/// 104 bytes on macOS, so a data folder too deep for it gets a socket in the per-user temporary
+/// folder instead, named after the data folder. On Windows, a named pipe named after the data
+/// folder.
 pub fn socket_path(data_dir: &Path) -> PathBuf {
+    if cfg!(windows) {
+        return PathBuf::from(format!(r"\\.\pipe\qubit-agent-{}", folder_tag(data_dir)));
+    }
     let path = data_dir.join("agent.sock");
     if path.as_os_str().len() <= 100 {
         return path;
     }
-    use sha2::Digest;
-    let digest = sha2::Sha256::digest(data_dir.as_os_str().as_encoded_bytes());
-    let tag: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
     let tmp = std::env::var_os("TMPDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
-    tmp.join(format!("qubit-{tag}.sock"))
+    tmp.join(format!("qubit-{}.sock", folder_tag(data_dir)))
 }
 
 #[cfg(test)]
@@ -409,6 +429,16 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
+    fn socket_path_is_a_pipe_per_data_folder() {
+        let a = socket_path(Path::new(r"C:\Users\a\AppData\Roaming\Qubit"));
+        assert!(a.to_string_lossy().starts_with(r"\\.\pipe\qubit-agent-"), "{}", a.display());
+        assert_eq!(a, socket_path(Path::new(r"C:\Users\a\AppData\Roaming\Qubit")), "stable for one data folder");
+        assert_ne!(a, socket_path(Path::new(r"C:\Users\b\AppData\Roaming\Qubit")));
+    }
+
+    #[test]
+    #[cfg(unix)]
     fn socket_path_stays_inside_the_unix_limit() {
         let short = socket_path(Path::new("/Users/a/Library/Application Support/Qubit"));
         assert_eq!(short, Path::new("/Users/a/Library/Application Support/Qubit/agent.sock"));

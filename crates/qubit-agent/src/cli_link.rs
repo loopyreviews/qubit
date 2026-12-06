@@ -3,12 +3,23 @@
 //! app update is a command update. Where the owner can't write (the usual `/usr/local/bin`), the
 //! link is made through macOS's administrator prompt; nothing of Qubit's runs as root but
 //! `mkdir` and `ln`. The link on disk is the state, read every time, never remembered.
+//!
+//! On Windows there is no link: the app's `bin` folder goes on the user's `PATH` (the registry's
+//! `HKCU\Environment`), and "the link" is whichever `qubit.exe` that `PATH` finds first.
 
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
+#[cfg(not(windows))]
 use std::process::Command;
 
+
+#[cfg(not(windows))]
 pub const STANDARD_LINK: &str = "/usr/local/bin/qubit";
+/// On Windows, the name `PATH` is searched for.
+#[cfg(windows)]
+pub const STANDARD_LINK: &str = "qubit";
+
+const OS: &str = if cfg!(windows) { "Windows" } else { "macOS" };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkState {
@@ -65,6 +76,9 @@ pub enum LocationProblem {
 }
 
 pub fn location_problem(bundle: &Path) -> Option<LocationProblem> {
+    if cfg!(windows) {
+        return None;
+    }
     if bundle.extension().and_then(|e| e.to_str()) != Some("app") {
         return Some(LocationProblem::NotAppBundle);
     }
@@ -92,14 +106,29 @@ fn is_read_only_volume(_: &Path) -> bool {
     false
 }
 
-/// The `.app` folder around a running executable, if it runs from one.
+/// The `.app` folder around a running executable, if it runs from one. On Windows, the install
+/// folder holding `Qubit.exe`.
 pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return exe.parent().map(Path::to_path_buf);
+    }
     exe.ancestors().find(|p| p.extension().and_then(|e| e.to_str()) == Some("app")).map(Path::to_path_buf)
 }
 
 /// The command inside a bundle.
 pub fn command_in(bundle: &Path) -> PathBuf {
+    if cfg!(windows) {
+        return bundle.join("bin").join("qubit.exe");
+    }
     bundle.join("Contents/Resources/bin/qubit")
+}
+
+/// The folder of things a bundle ships beside the app (`agents`, `bin`).
+pub fn resources_in(bundle: &Path) -> PathBuf {
+    if cfg!(windows) {
+        return bundle.to_path_buf();
+    }
+    bundle.join("Contents/Resources")
 }
 
 pub struct CommandLineTool<'a> {
@@ -161,10 +190,10 @@ impl<'a> CommandLineTool<'a> {
                     Err(LinkError::NeedsAdministrator) => match self.links.link_as_administrator(&self.link, &command) {
                         Ok(()) => InstallResult::Installed,
                         Err(LinkError::Cancelled) => InstallResult::Cancelled,
-                        Err(e) => InstallResult::Refused(format!("macOS didn't install the qubit command. {e}")),
+                        Err(e) => InstallResult::Refused(format!("{OS} didn't install the qubit command. {e}")),
                     },
                     Err(LinkError::Cancelled) => InstallResult::Cancelled,
-                    Err(e) => InstallResult::Refused(format!("macOS didn't install the qubit command. {e}")),
+                    Err(e) => InstallResult::Refused(format!("{OS} didn't install the qubit command. {e}")),
                 }
             }
         }
@@ -176,18 +205,22 @@ fn normal(p: &Path) -> PathBuf {
 }
 
 /// What `osascript` says when the owner closes the password prompt.
+#[cfg_attr(windows, allow(dead_code))]
 const CANCELLED_MARKER: &str = "(-128)";
 /// How the script ends when something appeared at the link's path since it was checked.
+#[cfg_attr(windows, allow(dead_code))]
 const TAKEN_STATUS: i32 = 73;
 
 /// An AppleScript string literal. The shell's own quoting is AppleScript's `quoted form of`, so a
 /// path with a space or a quote stays one argument.
+#[cfg_attr(windows, allow(dead_code))]
 fn literal(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// The AppleScript that makes the link as an administrator. The path is checked again as root:
 /// the prompt can wait minutes, and `ln -f` would replace a program installed meanwhile.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn administrator_script(link: &Path, target: &Path) -> String {
     let link_s = link.to_string_lossy();
     let folder = link.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| "/".into());
@@ -207,6 +240,7 @@ pub fn administrator_script(link: &Path, target: &Path) -> String {
     )
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn administrator_outcome(code: Option<i32>, stderr: &str) -> Result<(), LinkError> {
     if code == Some(0) {
         return Ok(());
@@ -220,9 +254,10 @@ fn administrator_outcome(code: Option<i32>, stderr: &str) -> Result<(), LinkErro
     Err(LinkError::Failed(stderr.trim().to_string()))
 }
 
-/// The real file system and macOS's password prompt.
+/// The real file system and macOS's password prompt (on Windows, the user's `PATH`).
 pub struct SystemLinks;
 
+#[cfg(not(windows))]
 impl Links for SystemLinks {
     fn has_entry(&self, path: &Path) -> bool {
         std::fs::symlink_metadata(path).is_ok()
@@ -256,8 +291,92 @@ impl Links for SystemLinks {
     }
 }
 
+#[cfg(windows)]
+mod windows_path {
+    use super::LinkError;
+    use std::os::windows::process::CommandExt;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    /// Runs a PowerShell snippet and answers its trimmed output.
+    fn powershell(script: &str) -> Result<String, LinkError> {
+        let out = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| LinkError::Failed(e.to_string()))?;
+        if !out.status.success() {
+            return Err(LinkError::Failed(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    /// The `PATH` a new terminal gets: the machine's, then the user's.
+    pub fn fresh_path() -> String {
+        powershell("[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')")
+            .unwrap_or_default()
+    }
+
+    /// The first `<name>.exe` a new terminal's `PATH` finds.
+    pub fn find(name: &str) -> Option<PathBuf> {
+        fresh_path()
+            .split(';')
+            .filter(|d| !d.is_empty())
+            .map(|d| Path::new(d.trim_matches('"')).join(format!("{name}.exe")))
+            .find(|p| p.is_file())
+    }
+
+    /// Takes `dir` off the user's `PATH`.
+    pub fn remove(dir: &Path) -> Result<(), LinkError> {
+        let dir = dir.to_string_lossy().replace('\'', "''");
+        powershell(&format!(
+            "$p=[Environment]::GetEnvironmentVariable('Path','User'); if ($p) {{ \
+             [Environment]::SetEnvironmentVariable('Path', (($p.Split(';') | Where-Object {{ $_ -and $_ -ne '{dir}' }}) -join ';'), 'User') }}"
+        ))
+        .map(|_| ())
+    }
+
+    /// Appends `dir` to the user's `PATH` (Windows tells running programs it changed).
+    pub fn add(dir: &Path) -> Result<(), LinkError> {
+        let dir = dir.to_string_lossy().replace('\'', "''");
+        powershell(&format!(
+            "$p=[Environment]::GetEnvironmentVariable('Path','User'); \
+             $parts=@(); if ($p) {{ $parts=$p.Split(';') | Where-Object {{ $_ -and $_ -ne '{dir}' }} }}; \
+             [Environment]::SetEnvironmentVariable('Path', (($parts + '{dir}') -join ';'), 'User')"
+        ))
+        .map(|_| ())
+    }
+}
+
+/// On Windows the "link" is the user's `PATH`: `path` is the name it searches for.
+#[cfg(windows)]
+impl Links for SystemLinks {
+    fn has_entry(&self, path: &Path) -> bool {
+        windows_path::find(&path.to_string_lossy()).is_some()
+    }
+
+    fn destination(&self, path: &Path) -> Option<PathBuf> {
+        windows_path::find(&path.to_string_lossy())
+    }
+
+    fn link(&self, _path: &Path, target: &Path) -> Result<(), LinkError> {
+        let dir = target.parent().ok_or_else(|| LinkError::Failed("the command has no folder".into()))?;
+        windows_path::add(dir)
+    }
+
+    fn link_as_administrator(&self, path: &Path, target: &Path) -> Result<(), LinkError> {
+        self.link(path, target)
+    }
+}
+
 /// Removes the link when it is this copy's (never another program).
 pub fn remove(links: &dyn Links, link: &Path, command: &Path) -> Result<()> {
+    #[cfg(windows)]
+    if let Some(dir) = command.parent() {
+        return windows_path::remove(dir).map_err(|e| anyhow::anyhow!("{e}"));
+    }
     match links.destination(link) {
         Some(d) if normal(&d) == normal(command) => Ok(std::fs::remove_file(link)?),
         Some(_) | None if links.has_entry(link) => bail!("{} isn't Qubit's; left alone", link.display()),
@@ -346,6 +465,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn bundle_locations() {
         assert_eq!(location_problem(Path::new("/x/target/debug")), Some(LocationProblem::NotAppBundle));
         assert_eq!(
@@ -373,6 +493,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn real_links_in_a_temp_folder() {
         let dir = tempfile::tempdir().unwrap();
         let cmd = dir.path().join("Qubit.app/Contents/Resources/bin/qubit");

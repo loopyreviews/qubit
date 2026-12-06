@@ -314,7 +314,7 @@ impl PaletteItem {
             PaletteItem::ToggleSidebar => (
                 "layout-sidebar",
                 "Toggle Sidebar Rail".into(),
-                "⌘B".into(),
+                qubit_ui::keys("⌘B", "Ctrl+B").into(),
                 "ACTION",
             ),
             PaletteItem::ToggleLiveWatch => (
@@ -326,7 +326,7 @@ impl PaletteItem {
             PaletteItem::SwitchMode(on) => (
                 if *on { "terminal" } else { "box" },
                 if *on { "Switch to SSH".into() } else { "Switch to Kubernetes".into() },
-                "⌘⇧M".into(),
+                qubit_ui::keys("⌘⇧M", "Ctrl+Shift+M").into(),
                 "MODE",
             ),
             PaletteItem::CheckForUpdates => (

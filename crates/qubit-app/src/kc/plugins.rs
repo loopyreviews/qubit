@@ -112,11 +112,16 @@ impl Dock {
     }
 }
 
-/// A PATH that finds Homebrew tools even when the app was started from Finder.
+/// A PATH that finds Homebrew tools even when the app was started from Finder. On Windows, the
+/// machine's and user's PATH as they are now, as a new Windows Terminal tab gets them.
 fn plugin_path() -> OsString {
+    #[cfg(windows)]
+    let cur = super::pty::fresh_path().map(OsString::from).or_else(|| std::env::var_os("PATH")).unwrap_or_default();
+    #[cfg(not(windows))]
     let cur = std::env::var_os("PATH").unwrap_or_default();
     let mut parts: Vec<std::path::PathBuf> = std::env::split_paths(&cur).collect();
-    for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
+    let extras: &[&str] = if cfg!(windows) { &[] } else { &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"] };
+    for extra in extras {
         let p = std::path::PathBuf::from(extra);
         if !parts.contains(&p) {
             parts.push(p);
@@ -215,8 +220,7 @@ impl Workspace {
             .shell
             .clone()
             .filter(|s| std::path::Path::new(s).exists())
-            .or_else(|| std::env::var("SHELL").ok().filter(|s| !s.trim().is_empty()))
-            .unwrap_or_else(|| "/bin/zsh".into());
+            .unwrap_or_else(crate::settings::default_shell);
         let mut env = vec![("PATH".to_string(), plugin_path())];
         if !kubeconfig.is_empty() {
             env.push(("KUBECONFIG".to_string(), OsString::from(kubeconfig)));
@@ -225,8 +229,8 @@ impl Workspace {
             name: SHELL_RUN.into(),
             title: if context.is_empty() { "Terminal".into() } else { context.clone() },
             command_line: if context.is_empty() { shell.clone() } else { format!("{shell}  ·  kubectl context {context}") },
+            args: crate::settings::shell_args(&shell),
             program: shell,
-            args: vec!["-l".into()],
             env,
             background: false,
             overwrite: false,
@@ -292,7 +296,7 @@ impl Workspace {
 
     fn kc_launch(&mut self, launch: Launch, window: &mut Window, cx: &mut Context<Self>) {
         let Launch { name, title, command_line, program, args, env, background, overwrite } = launch;
-        let cwd = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let cwd = Some(qubit_agent::proto::home_dir()).filter(|h| !h.as_os_str().is_empty());
 
         // overwriteOutput: reuse this plugin's previous tab instead of opening another.
         if let Some(i) = self.kc.dock.runs.iter().position(|r| overwrite && r.plugin == name) {

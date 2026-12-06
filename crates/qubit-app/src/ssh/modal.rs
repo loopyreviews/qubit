@@ -316,7 +316,7 @@ impl SshWorkspace {
             Modal::Totp { url, secret } => self.sheet_totp(url, secret, window, cx),
             Modal::RunSnippet { id } => self.sheet_run_snippet(id, cx),
             Modal::ConfirmSignOut => Sheet::new("Sign out?")
-                .line("This Mac's copy of the vault is erased. Synced data stays on the server.")
+                .line(qubit_ui::keys("This Mac's copy of the vault is erased. Synced data stays on the server.", "This PC's copy of the vault is erased. Synced data stays on the server."))
                 .primary("Sign out", Tone::Danger, true)
                 .width(400.0),
         }

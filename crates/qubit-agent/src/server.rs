@@ -1,17 +1,21 @@
 //! The app's side of the socket: a Unix listener in the data folder, mode 0600, that serves only
-//! processes of the same user (checked with `getpeereid` on every connection). Each connection
-//! carries one request; the `Backend` answers it through a `Session`.
+//! processes of the same user (checked with `getpeereid` on every connection). On Windows it is a
+//! local-only named pipe, and each client's process token must carry this user's SID. Each
+//! connection carries one request; the `Backend` answers it through a `Session`.
 
 use crate::proto::{self, ClientFrame, ErrorCode, Frame, PROTOCOL_VERSION, Request};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::future::Future;
-use std::os::unix::io::AsRawFd;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, watch};
+
+#[cfg(unix)]
+pub use unix::{Listener, bind, my_uid, peer_uid, serve};
+#[cfg(windows)]
+pub use windows::{Listener, bind, serve};
 
 pub type BoxFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 
@@ -61,55 +65,13 @@ impl Session {
     }
 }
 
-/// Binds the socket, replacing a stale one. Fails when another live app already serves it.
-pub async fn bind(path: &Path) -> Result<UnixListener> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    }
-    if path.exists() {
-        if UnixStream::connect(path).await.is_ok() {
-            anyhow::bail!("another copy of Qubit is already serving {}", path.display());
-        }
-        let _ = std::fs::remove_file(path);
-    }
-    let listener = UnixListener::bind(path).with_context(|| format!("binding {}", path.display()))?;
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(listener)
-}
-
-/// The uid of the process at the other end.
-pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
-    let mut uid: libc::uid_t = 0;
-    let mut gid: libc::gid_t = 0;
-    // SAFETY: a connected socket's fd and two valid out-parameters.
-    let rc = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
-    (rc == 0).then_some(uid)
-}
-
-pub fn my_uid() -> u32 {
-    // SAFETY: getuid never fails.
-    unsafe { libc::getuid() }
-}
-
-/// Accepts until the listener fails. Every connection is served on its own task.
-pub async fn serve(listener: UnixListener, backend: Arc<dyn Backend>) {
-    let me = my_uid();
-    loop {
-        let Ok((stream, _)) = listener.accept().await else {
-            break;
-        };
-        let backend = backend.clone();
-        tokio::spawn(async move {
-            serve_one(stream, backend, me).await;
-        });
-    }
-}
-
-async fn serve_one(stream: UnixStream, backend: Arc<dyn Backend>, me: u32) {
-    let peer = peer_uid(&stream);
-    let (read, mut write) = stream.into_split();
-    if peer != Some(me) {
+/// Serves one connection. `allowed` is the same-user check's answer for its peer.
+async fn serve_one<S>(stream: S, backend: Arc<dyn Backend>, allowed: bool)
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    let (read, mut write) = tokio::io::split(stream);
+    if !allowed {
         let f = Frame::error(ErrorCode::Denied, "Qubit only answers its own user's processes.");
         let _ = write.write_all(&proto::encode(&f)).await;
         return;
@@ -193,7 +155,10 @@ pub struct Running {
 impl Drop for Running {
     fn drop(&mut self) {
         self.task.abort();
-        let _ = std::fs::remove_file(&self.path);
+        // A pipe goes with its last handle; a socket file stays behind.
+        if cfg!(unix) {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -202,4 +167,157 @@ pub async fn start(path: PathBuf, backend: Arc<dyn Backend>) -> Result<Running> 
     let listener = bind(&path).await?;
     let task = tokio::spawn(serve(listener, backend));
     Ok(Running { path, task })
+}
+
+#[cfg(unix)]
+mod unix {
+    use super::{Backend, serve_one};
+    use anyhow::{Context, Result};
+    use std::os::unix::io::AsRawFd;
+    use std::path::Path;
+    use std::sync::Arc;
+    use tokio::net::{UnixListener, UnixStream};
+
+    pub type Listener = UnixListener;
+
+    /// Binds the socket, replacing a stale one. Fails when another live app already serves it.
+    pub async fn bind(path: &Path) -> Result<Listener> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        }
+        if path.exists() {
+            if UnixStream::connect(path).await.is_ok() {
+                anyhow::bail!("another copy of Qubit is already serving {}", path.display());
+            }
+            let _ = std::fs::remove_file(path);
+        }
+        let listener = UnixListener::bind(path).with_context(|| format!("binding {}", path.display()))?;
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        Ok(listener)
+    }
+
+    /// The uid of the process at the other end.
+    pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
+        let mut uid: libc::uid_t = 0;
+        let mut gid: libc::gid_t = 0;
+        // SAFETY: a connected socket's fd and two valid out-parameters.
+        let rc = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
+        (rc == 0).then_some(uid)
+    }
+
+    pub fn my_uid() -> u32 {
+        // SAFETY: getuid never fails.
+        unsafe { libc::getuid() }
+    }
+
+    /// Accepts until the listener fails. Every connection is served on its own task.
+    pub async fn serve(listener: Listener, backend: Arc<dyn Backend>) {
+        let me = my_uid();
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
+            };
+            let backend = backend.clone();
+            tokio::spawn(async move {
+                let allowed = peer_uid(&stream) == Some(me);
+                serve_one(stream, backend, allowed).await;
+            });
+        }
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    use super::{Backend, serve_one};
+    use anyhow::{Context, Result, bail};
+    use std::os::windows::io::AsRawHandle;
+    use std::path::Path;
+    use std::sync::Arc;
+    use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Security::{EqualSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+    use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    /// The pipe's name and its first instance, waiting for a client.
+    pub struct Listener {
+        name: String,
+        first: NamedPipeServer,
+    }
+
+    fn instance(name: &str, first: bool) -> std::io::Result<NamedPipeServer> {
+        ServerOptions::new().first_pipe_instance(first).reject_remote_clients(true).create(name)
+    }
+
+    /// Creates the pipe. Fails when another live app already serves it.
+    pub async fn bind(path: &Path) -> Result<Listener> {
+        let name = path.to_string_lossy().into_owned();
+        let first = match instance(&name, true) {
+            Ok(p) => p,
+            Err(e) if e.raw_os_error() == Some(5) => bail!("another copy of Qubit is already serving {name}"),
+            Err(e) => return Err(e).with_context(|| format!("creating {name}")),
+        };
+        Ok(Listener { name, first })
+    }
+
+    /// Accepts until creating the next instance fails. Every connection is served on its own task.
+    pub async fn serve(listener: Listener, backend: Arc<dyn Backend>) {
+        let Listener { name, mut first } = listener;
+        loop {
+            if first.connect().await.is_err() {
+                break;
+            }
+            let Ok(next) = instance(&name, false) else { break };
+            let client = std::mem::replace(&mut first, next);
+            let backend = backend.clone();
+            tokio::spawn(async move {
+                let allowed = same_user(client.as_raw_handle() as HANDLE);
+                serve_one(client, backend, allowed).await;
+            });
+        }
+    }
+
+    /// The user SID in a process token, as bytes.
+    fn token_user(process: HANDLE) -> Option<Vec<u8>> {
+        // SAFETY: Win32 token queries with owned handles closed before return and buffers sized
+        // by the first call.
+        unsafe {
+            let mut token: HANDLE = std::ptr::null_mut();
+            if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
+                return None;
+            }
+            let mut len = 0u32;
+            GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut len);
+            let mut buf = vec![0u8; len as usize];
+            let ok = GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &mut len);
+            CloseHandle(token);
+            (ok != 0).then_some(buf)
+        }
+    }
+
+    /// Whether the process at the other end of `pipe` runs as this process's user.
+    fn same_user(pipe: HANDLE) -> bool {
+        // SAFETY: see token_user; the SIDs compared point into the live buffers.
+        unsafe {
+            let mut pid = 0u32;
+            if GetNamedPipeClientProcessId(pipe, &mut pid) == 0 {
+                return false;
+            }
+            let peer = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if peer.is_null() {
+                return false;
+            }
+            let theirs = token_user(peer);
+            CloseHandle(peer);
+            let (Some(theirs), Some(mine)) = (theirs, token_user(GetCurrentProcess())) else {
+                return false;
+            };
+            let a = (*(theirs.as_ptr() as *const TOKEN_USER)).User.Sid;
+            let b = (*(mine.as_ptr() as *const TOKEN_USER)).User.Sid;
+            EqualSid(a, b) != 0
+        }
+    }
 }

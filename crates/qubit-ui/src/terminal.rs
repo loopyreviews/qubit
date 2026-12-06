@@ -502,8 +502,40 @@ impl GhosttyTerminal {
         let mods = ks.modifiers;
         let key_lower = ks.key.to_lowercase();
 
+        // Windows and Linux: Ctrl+Shift+C / Ctrl+C with a selection copy (plain Ctrl+C is still
+        // SIGINT), Ctrl+V / Ctrl+Shift+V / Shift+Insert paste, as Windows Terminal does. AltGr
+        // arrives as Ctrl+Alt with the character it typed (`@`, `{`, `\` on European layouts).
+        if !cfg!(target_os = "macos") {
+            let paste = (mods.control && !mods.alt && key_lower == "v")
+                || (mods.shift && !mods.control && !mods.alt && key_lower == "insert");
+            if paste {
+                if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text()) {
+                    if !text.is_empty() {
+                        self.send_paste(&text, cx);
+                    }
+                }
+                cx.stop_propagation();
+                return;
+            }
+            if mods.control && !mods.alt && key_lower == "c" && (mods.shift || self.selection.is_some()) {
+                if self.copy_selection(cx) || mods.shift {
+                    self.selection = None;
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
+            }
+            if mods.control && mods.alt {
+                if let Some(kc) = ks.key_char.as_deref().filter(|c| !c.is_empty() && !c.chars().any(char::is_control)) {
+                    self.send_raw_input(kc.as_bytes().to_vec(), cx);
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+        }
+
         // macOS Command (Platform) shortcuts
-        if mods.platform {
+        if mods.platform && cfg!(target_os = "macos") {
             match key_lower.as_str() {
                 "c" => {
                     if self.copy_selection(cx) {
@@ -637,9 +669,9 @@ impl GhosttyTerminal {
 
                 // For printable keys without Ctrl, pass UTF-8 text + unshifted codepoint
                 if !mods.control {
-                    if let Some(ref kc) = ks.key_char {
-                        if !kc.is_empty() && !kc.chars().all(|c| c.is_control()) {
-                            kev.set_utf8(Some(kc.as_str()));
+                    if let Some(kc) = crate::key_text(ks) {
+                        if !kc.chars().all(|c| c.is_control()) {
+                            kev.set_utf8(Some(kc));
                         }
                     }
                 }
@@ -654,13 +686,11 @@ impl GhosttyTerminal {
 
         // Fallback for composed / international / shifted punctuation characters
         if encoded.is_empty() && !mods.control {
-            if let Some(ref kc) = ks.key_char {
-                if !kc.is_empty() {
-                    if mods.alt && kc.is_ascii() {
-                        encoded.push(0x1b);
-                    }
-                    encoded.extend_from_slice(kc.as_bytes());
+            if let Some(kc) = crate::key_text(ks) {
+                if mods.alt && kc.is_ascii() {
+                    encoded.push(0x1b);
                 }
+                encoded.extend_from_slice(kc.as_bytes());
             }
         }
 

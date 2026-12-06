@@ -62,6 +62,9 @@ fn mtime(p: &std::path::Path) -> Option<SystemTime> {
 
 /// Open a file in the user's default app for it, falling back to the default text editor.
 fn open_in_editor(path: &std::path::Path) -> std::io::Result<()> {
+    if cfg!(windows) {
+        return crate::platform::open_file(path);
+    }
     let ok = std::process::Command::new("open").arg(path).status().map(|s| s.success()).unwrap_or(false);
     if ok {
         return Ok(());
@@ -394,7 +397,7 @@ impl Workspace {
                     .gap(px(7.0))
                     .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(t.obsidian_ink).child("Editing"))
                     .when(dirty, |d| d.child(div().size(px(6.0)).rounded(px(999.0)).bg(qubit_ui::hex(0xf5c518))))
-                    .child(div().text_size(px(11.5)).text_color(alpha(t.obsidian_muted, 0.8)).child("⌘S applies")),
+                    .child(div().text_size(px(11.5)).text_color(alpha(t.obsidian_muted, 0.8)).child(qubit_ui::keys("⌘S applies", "Ctrl+S applies"))),
             )
             .child(
                 qubit_obsidian_pill("ka-edit-external", "Open in Editor", false, &t)

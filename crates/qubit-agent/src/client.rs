@@ -3,17 +3,42 @@
 use crate::proto::{self, ClientFrame, Frame, Request};
 use anyhow::{Context, Result, bail};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 
+#[cfg(unix)]
+type Stream = std::os::unix::net::UnixStream;
+#[cfg(windows)]
+type Stream = std::fs::File;
+
 pub struct Client {
-    reader: BufReader<UnixStream>,
-    writer: UnixStream,
+    reader: BufReader<Stream>,
+    writer: Stream,
+}
+
+#[cfg(unix)]
+fn open(socket: &Path) -> std::io::Result<Stream> {
+    Stream::connect(socket)
+}
+
+/// Opens the app's named pipe, waiting briefly while every instance is busy.
+#[cfg(windows)]
+fn open(socket: &Path) -> std::io::Result<Stream> {
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let mut tries = 0;
+    loop {
+        match std::fs::OpenOptions::new().read(true).write(true).open(socket) {
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            other => return other,
+        }
+    }
 }
 
 impl Client {
     pub fn connect(socket: &Path) -> std::io::Result<Self> {
-        let stream = UnixStream::connect(socket)?;
+        let stream = open(socket)?;
         let writer = stream.try_clone()?;
         Ok(Self { reader: BufReader::new(stream), writer })
     }

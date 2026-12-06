@@ -873,13 +873,9 @@ impl Workspace {
                     .timer(Duration::from_millis(180))
                     .await;
                 let _ = this.update_in(cx, |_ws, window, cx| {
-                    if let Some(wid) = snapshot::window_id(window) {
-                        match snapshot::capture(wid, &PathBuf::from(&path)) {
-                            Ok(()) => eprintln!("QUBIT_SNAPSHOT saved: {path}"),
-                            Err(e) => eprintln!("QUBIT_SNAPSHOT error: {e:#}"),
-                        }
-                    } else {
-                        eprintln!("QUBIT_SNAPSHOT error: could not resolve NSWindow id");
+                    match snapshot::capture_window(window, &PathBuf::from(&path)) {
+                        Ok(()) => eprintln!("QUBIT_SNAPSHOT saved: {path}"),
+                        Err(e) => eprintln!("QUBIT_SNAPSHOT error: {e:#}"),
                     }
                     cx.quit();
                 });

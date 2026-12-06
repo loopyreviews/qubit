@@ -634,7 +634,12 @@ impl CodeEditor {
         let page = ((self.layout.borrow().view_h / self.layout.borrow().line_h.max(1.0)) as isize - 2).max(4);
         let mut edited = false;
         let mut handled = true;
-        if m.platform {
+        // ⌘ on macOS, Ctrl elsewhere. On Windows, Ctrl with arrows and Backspace moves or deletes a
+        // word (⌥ on macOS), and Ctrl+Home/End reach the ends of the document.
+        let mac = cfg!(target_os = "macos");
+        let word = m.alt || (!mac && m.control);
+        let command = m.secondary() && (mac || !matches!(key, "left" | "right" | "backspace" | "home" | "end"));
+        if command {
             match key {
                 "a" => self.buf.select_all(),
                 "c" => {
@@ -692,15 +697,21 @@ impl CodeEditor {
             }
         } else {
             match key {
-                "left" => self.buf.move_h(-1, m.alt, m.shift),
-                "right" => self.buf.move_h(1, m.alt, m.shift),
+                "left" => self.buf.move_h(-1, word, m.shift),
+                "right" => self.buf.move_h(1, word, m.shift),
                 "up" => self.buf.move_v(-1, m.shift),
                 "down" => self.buf.move_v(1, m.shift),
                 "pageup" => self.buf.move_v(-page, m.shift),
                 "pagedown" => self.buf.move_v(page, m.shift),
+                "home" if !mac && m.control => self.buf.move_to(Pos::default(), m.shift),
+                "end" if !mac && m.control => {
+                    let last = self.buf.lines.len() - 1;
+                    let col = char_len(&self.buf.lines[last]);
+                    self.buf.move_to(Pos { line: last, col }, m.shift);
+                }
                 "home" => self.buf.home(m.shift),
                 "end" => self.buf.end(m.shift),
-                "backspace" if m.alt => {
+                "backspace" if word => {
                     if self.buf.selection().is_none() {
                         self.buf.move_h(-1, true, true);
                     }
@@ -735,8 +746,10 @@ impl CodeEditor {
                 }
                 _ => {
                     handled = false;
-                    let typed = ks.key_char.as_ref().filter(|k| !k.is_empty() && !k.chars().any(|c| c.is_control()));
-                    if let Some(kc) = typed.filter(|_| !m.control && !m.function) {
+                    let typed = qubit_ui::key_text(ks).filter(|k| !k.chars().any(|c| c.is_control()));
+                    // Ctrl+Alt is AltGr on Windows: it types (`@`, `{` on European layouts).
+                    let altgr = !mac && m.control && m.alt;
+                    if let Some(kc) = typed.filter(|_| (!m.control || altgr) && !m.function) {
                         self.buf.insert(kc);
                         edited = true;
                         handled = true;

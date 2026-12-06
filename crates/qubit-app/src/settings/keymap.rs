@@ -129,13 +129,50 @@ pub fn commands() -> Vec<Command> {
     ]
 }
 
-/// The keys a command answers to: its override (empty = none), or its defaults.
+/// The keys a command answers to: its override (empty = none), or its defaults. The table is
+/// written in macOS's ⌘; elsewhere `native` turns it into Ctrl.
 pub fn effective(cmd: &Command, overrides: &BTreeMap<String, String>) -> Vec<String> {
-    match overrides.get(cmd.id) {
+    let keys: Vec<String> = match overrides.get(cmd.id) {
         Some(k) if k.is_empty() => Vec::new(),
         Some(k) => vec![k.clone()],
         None => cmd.defaults.iter().map(|s| s.to_string()).collect(),
+    };
+    let mut out: Vec<String> = Vec::new();
+    for k in keys.iter().map(|k| native(k, cmd.scope)) {
+        if !out.contains(&k) {
+            out.push(k);
+        }
     }
+    out
+}
+
+/// A ⌘ keystroke as this platform presses it. On Windows and Linux, ⌘ is Ctrl where a terminal
+/// can't have focus (lists, text). Where one can, a letter takes Ctrl+Shift, as in Windows
+/// Terminal, so Ctrl+W, Ctrl+L, Ctrl+R and the rest still reach the shell; digits, zoom and
+/// Ctrl+, stay plain Ctrl. `secondary_plain` binds the plain Ctrl too, outside terminals.
+pub fn native(ks: &str, scope: Scope) -> String {
+    if cfg!(target_os = "macos") || !ks.contains("cmd-") {
+        return ks.to_string();
+    }
+    let key = ks.rsplit('-').next().unwrap_or("");
+    let plain = scope == Scope::Text
+        || key.is_empty() // `cmd--`
+        || key.chars().all(|c| c.is_ascii_digit())
+        || matches!(key, "," | "=" | "+" | "0");
+    if plain {
+        ks.replace("cmd-", "ctrl-")
+    } else if ks.contains("shift-") {
+        ks.replace("cmd-", "ctrl-")
+    } else {
+        ks.replace("cmd-", "ctrl-shift-")
+    }
+}
+
+/// The plain-Ctrl twin of a Ctrl+Shift letter `native` made from a ⌘ default, for when no terminal
+/// or editor has focus (Ctrl+K opens the palette from a list).
+fn secondary_plain(default: &str, bound: &str) -> Option<String> {
+    (!cfg!(target_os = "macos") && default.starts_with("cmd-") && !default.contains("shift-") && bound.starts_with("ctrl-shift-"))
+        .then(|| default.replace("cmd-", "ctrl-"))
 }
 
 /// Register every command's keys. The first time from `main`; after a change, `rebind`.
@@ -146,6 +183,16 @@ pub fn bind_all(cx: &mut App, overrides: &BTreeMap<String, String>) {
             // A key that no longer parses (hand-edited prefs) is skipped, not a crash.
             if Keystroke::parse(&ks).is_ok() {
                 bindings.push((c.make)(&ks, c.scope.context()));
+            }
+        }
+        if !overrides.contains_key(c.id) {
+            for d in c.defaults {
+                if let Some(plain) = secondary_plain(d, &native(d, c.scope)) {
+                    let ctx = format!("{} && !GhosttyTerminal && !CodeEditor", c.scope.context().unwrap_or("QubitWorkspace"));
+                    if Keystroke::parse(&plain).is_ok() {
+                        bindings.push((c.make)(&plain, Some(&ctx)));
+                    }
+                }
             }
         }
     }
@@ -178,10 +225,36 @@ pub fn conflicts(cmd: &Command, all: &[Command], overrides: &BTreeMap<String, St
         .collect()
 }
 
-/// A keystroke as macOS writes it: ⌃⌥⇧⌘ then the key.
+/// A keystroke as macOS writes it: ⌃⌥⇧⌘ then the key. On Windows and Linux: Ctrl+Shift+K.
 pub fn pretty(ks: &str) -> String {
     let Ok(k) = Keystroke::parse(ks) else { return ks.to_string() };
     let m = k.modifiers;
+    if !cfg!(target_os = "macos") {
+        let mut parts: Vec<String> = Vec::new();
+        if m.control || m.platform {
+            parts.push("Ctrl".into());
+        }
+        if m.alt {
+            parts.push("Alt".into());
+        }
+        if m.shift {
+            parts.push("Shift".into());
+        }
+        let key = match k.key.as_str() {
+            "enter" => "Enter".to_string(),
+            "escape" => "Esc".to_string(),
+            "backspace" => "Backspace".to_string(),
+            "pageup" => "PgUp".to_string(),
+            "pagedown" => "PgDn".to_string(),
+            k if k.len() == 1 => k.to_uppercase(),
+            k => {
+                let mut c = k.chars();
+                c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+            }
+        };
+        parts.push(key);
+        return parts.join("+");
+    }
     let mut out = String::new();
     if m.control {
         out.push('⌃');
@@ -246,6 +319,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn pretty_reads_like_macos() {
         assert_eq!(pretty("cmd-shift-l"), "⇧⌘L");
         assert_eq!(pretty("ctrl-`"), "⌃`");

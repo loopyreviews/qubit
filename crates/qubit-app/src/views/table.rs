@@ -619,7 +619,7 @@ impl Workspace {
                                 div()
                                     .text_size(px(12.0))
                                     .text_color(t.muted)
-                                    .child("Try clearing the namespace or search filter, or switch contexts with ⌘K."),
+                                    .child(qubit_ui::keys("Try clearing the namespace or search filter, or switch contexts with ⌘K.", "Try clearing the namespace or search filter, or switch contexts with Ctrl+K.")),
                             )
                             .into_any_element()
                     } else {
@@ -883,7 +883,7 @@ impl Workspace {
                                                         move |ev: &MouseDownEvent, _window, cx| {
                                                             ent_down.update(cx, |this, cx| {
                                                                 this.popover = ActivePopover::None;
-                                                                if ev.modifiers.platform {
+                                                                if ev.modifiers.secondary() {
                                                                     if !this
                                                                         .selected_uids
                                                                         .remove(&uid_down)
@@ -959,7 +959,7 @@ impl Workspace {
                                                     .on_mouse_up(
                                                         MouseButton::Left,
                                                         move |ev, window, cx| {
-                                                            if ev.modifiers.platform
+                                                            if ev.modifiers.secondary()
                                                                 || ev.modifiers.shift
                                                             {
                                                                 return;
@@ -2109,7 +2109,7 @@ impl Workspace {
                             .child(
                                 menu_row(
                                     "ctx-copy-kubectl",
-                                    "command",
+                                    qubit_ui::keys("command", "terminal"),
                                     "Copy kubectl Command".into(),
                                     false,
                                 )

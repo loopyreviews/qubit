@@ -10,6 +10,17 @@ use std::path::PathBuf;
 /// directly from Finder or `open Qubit.app`.
 pub fn ensure_cli_path() {
     let _ = rustls::crypto::ring::default_provider().install_default();
+    if cfg!(windows) {
+        // Windows apps inherit the user's full PATH, and `HOME` is usually unset: the code that
+        // looks for `~/.kube`, `~/.ssh` and the rest reads `HOME`, so give it the profile folder.
+        if std::env::var_os("HOME").is_none_or(|h| h.is_empty()) {
+            if let Some(profile) = std::env::var_os("USERPROFILE") {
+                // SAFETY: called once at process startup before spawning worker threads.
+                unsafe { std::env::set_var("HOME", profile) };
+            }
+        }
+        return;
+    }
     let extra = [
         "/opt/homebrew/bin",
         "/opt/homebrew/sbin",
@@ -98,10 +109,10 @@ pub fn list_contexts() -> Vec<KubeContextInfo> {
 }
 
 pub fn default_kubeconfig_path() -> PathBuf {
-    if let Ok(p) = std::env::var("KUBECONFIG") {
-        if let Some(first) = p.split(':').next() {
-            if !first.is_empty() {
-                return PathBuf::from(first);
+    if let Some(p) = std::env::var_os("KUBECONFIG") {
+        if let Some(first) = std::env::split_paths(&p).next() {
+            if !first.as_os_str().is_empty() {
+                return first;
             }
         }
     }

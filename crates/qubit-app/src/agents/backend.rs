@@ -485,8 +485,11 @@ impl AppBackend {
         let result = async {
             let mut file = std::fs::OpenOptions::new();
             file.write(true).create_new(true);
-            use std::os::unix::fs::OpenOptionsExt;
-            file.mode(0o600);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                file.mode(0o600);
+            }
             let mut f = file.open(&tmp).map_err(|e| Stop::new(ErrorCode::Failed, e.to_string()))?;
             s.send(Frame::Ready);
             let mut got: u64 = 0;

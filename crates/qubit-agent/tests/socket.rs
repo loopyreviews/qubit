@@ -99,8 +99,11 @@ async fn serves_requests_over_a_private_socket() {
     let fake = Arc::new(Fake::default());
     let running = server::start(sock.clone(), fake.clone()).await.unwrap();
 
-    use std::os::unix::fs::PermissionsExt;
-    assert_eq!(std::fs::metadata(&sock).unwrap().permissions().mode() & 0o777, 0o600);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&sock).unwrap().permissions().mode() & 0o777, 0o600);
+    }
     // A second app can't take a live socket.
     assert!(server::bind(&sock).await.is_err());
 
@@ -135,7 +138,11 @@ async fn serves_requests_over_a_private_socket() {
         all.push(drain(&mut c));
 
         // A garbled request gets a usage error, not a hang.
+        #[cfg(unix)]
         let mut raw = std::os::unix::net::UnixStream::connect(&sock2).unwrap();
+        // A named pipe opens like a file.
+        #[cfg(windows)]
+        let mut raw = std::fs::OpenOptions::new().read(true).write(true).open(&sock2).unwrap();
         use std::io::{BufRead, Write};
         raw.write_all(b"{\"nope\":1}\n").unwrap();
         let mut line = String::new();
@@ -205,5 +212,12 @@ async fn serves_requests_over_a_private_socket() {
     assert!(fake.saw_disconnect.load(Ordering::SeqCst), "a follow stops when the command goes away");
 
     drop(running);
+    // A named pipe goes once the aborted server task lets go of it.
+    for _ in 0..100 {
+        if !sock.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     assert!(!sock.exists(), "the socket is removed when the app stops serving");
 }

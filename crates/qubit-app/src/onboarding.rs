@@ -22,9 +22,9 @@ const CARDS: [Card; 6] = [
     Card { title: "Meet Qubit", line: "Kubernetes and SSH, in one native app." },
     Card { title: "Every cluster, live.", line: "Resources, logs and a shell in any pod." },
     Card { title: "Every server, one keystroke away.", line: "Hosts, keys, port forwards and files." },
-    Card { title: "Everything is ⌘K away.", line: "Jump to any cluster, view, pod or host." },
+    Card { title: if cfg!(target_os = "macos") { "Everything is ⌘K away." } else { "Everything is Ctrl+K away." }, line: "Jump to any cluster, view, pod or host." },
     Card { title: "Give your agents access.", line: "Clusters and hosts, through the qubit CLI." },
-    Card { title: "Sync your vault.", line: "Encrypted end to end, on all your Macs." },
+    Card { title: "Sync your vault.", line: qubit_ui::keys("Encrypted end to end, on all your Macs.", "Encrypted end to end, on all your PCs.") },
 ];
 const LAST: usize = CARDS.len() - 1;
 /// The card that sets up Claude Code, Codex and Muse.
@@ -173,7 +173,7 @@ impl Workspace {
         let step = tour.step;
         let card = &CARDS[step];
         let (title, line) = if step == LAST && has_account {
-            ("You're all set.", "Your vault is already on this Mac.")
+            ("You're all set.", qubit_ui::keys("Your vault is already on this Mac.", "Your vault is already on this PC."))
         } else {
             (card.title, card.line)
         };

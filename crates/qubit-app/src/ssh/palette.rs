@@ -58,8 +58,8 @@ impl SshPaletteItem {
                 "Tunnel".into(),
                 "TUNNEL",
             ),
-            SshPaletteItem::NewConnection => ("terminal", "New connection".into(), "⌘T".into(), "SSH"),
-            SshPaletteItem::NewHost => ("plus", "New host".into(), "⌘N".into(), "SSH"),
+            SshPaletteItem::NewConnection => ("terminal", "New connection".into(), qubit_ui::keys("⌘T", "Ctrl+Shift+T").into(), "SSH"),
+            SshPaletteItem::NewHost => ("plus", "New host".into(), qubit_ui::keys("⌘N", "Ctrl+Shift+N").into(), "SSH"),
             SshPaletteItem::GenerateKey => ("key", "Generate key".into(), "Keychain".into(), "SSH"),
             SshPaletteItem::NewSnippet => ("code", "New snippet".into(), "Snippets".into(), "SSH"),
             SshPaletteItem::NewTunnel => ("arrows-exchange", "New tunnel".into(), "Port forwarding".into(), "SSH"),
@@ -67,7 +67,7 @@ impl SshPaletteItem {
             SshPaletteItem::Invite => ("user-plus", "Invite member".into(), "Organization".into(), "SSH"),
             SshPaletteItem::JoinOrg => ("link", "Join organization with invite".into(), "Organization".into(), "SSH"),
             SshPaletteItem::SyncNow => ("refresh", "Sync vault".into(), "Sync".into(), "SSH"),
-            SshPaletteItem::Lock => ("lock", "Lock vault".into(), "⌘L".into(), "SSH"),
+            SshPaletteItem::Lock => ("lock", "Lock vault".into(), qubit_ui::keys("⌘L", "Ctrl+Shift+L").into(), "SSH"),
         }
     }
 }

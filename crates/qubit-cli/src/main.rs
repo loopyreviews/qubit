@@ -103,6 +103,21 @@ fn launch_app() -> Result<(), Failure> {
                 .map(|_| ())
                 .map_err(|e| unavailable(format!("couldn't start {}: {e}", Path::new(&p).display())));
         }
+        // Windows: Qubit.exe in the install folder this command's `bin` sits in.
+        None if cfg!(windows) => {
+            let app = std::env::current_exe()
+                .ok()
+                .and_then(|e| Some(e.parent()?.parent()?.join("Qubit.exe")))
+                .filter(|p| p.is_file())
+                .ok_or_else(|| unavailable("Qubit isn't installed. Get it from https://usequbit.app, then try again.".into()))?;
+            return std::process::Command::new(&app)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| unavailable(format!("couldn't start {}: {e}", app.display())));
+        }
         None => std::process::Command::new("/usr/bin/open")
             .args(["-g", "-b", proto::APP_BUNDLE_ID])
             .stdout(std::process::Stdio::null())
@@ -293,7 +308,7 @@ fn agent_command(g: &Globals, verb: AgentVerb, names: &[String]) -> i32 {
         );
     };
     let env: std::collections::HashMap<String, String> = std::env::vars().collect();
-    let home = PathBuf::from(env.get("HOME").cloned().unwrap_or_default());
+    let home = proto::home_dir();
     let (path, found) = skills::detect(&env);
     let mut env_for_agents = env.clone();
     env_for_agents.insert("PATH".into(), path);

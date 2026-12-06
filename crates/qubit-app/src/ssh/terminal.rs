@@ -913,7 +913,7 @@ impl SshWorkspace {
                     empty_state(
                         "terminal",
                         "No open sessions",
-                        Some("Pick a host to connect. ⌘T".into()),
+                        Some(qubit_ui::keys("Pick a host to connect. ⌘T", "Pick a host to connect. Ctrl+Shift+T").into()),
                         Some(
                             btn("term-empty-new", "New connection", Some("plus"), Tone::Create, true, &t)
                                 .on_click(cx.listener(|this, _, window, cx| this.open_host_picker(window, cx)))

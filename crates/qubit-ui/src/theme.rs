@@ -24,8 +24,9 @@ use gpui::{App, BoxShadow, Global, Hsla, Rems, Rgba, WindowAppearance, rems};
 /// Suisse Intl — exact primary editorial/UI typeface from Qubit design system.
 pub const FONT_SANS: &str = "Suisse Intl";
 
-/// Menlo — native macOS monospace code/terminal typeface.
-pub const FONT_MONO: &str = "Menlo";
+/// The system monospace face for code and terminals: Menlo on macOS, Consolas on Windows (every
+/// version has it).
+pub const FONT_MONO: &str = if cfg!(windows) { "Consolas" } else { "Menlo" };
 
 /// Macintosh Skeletal Filled — cursive "hello" script wordmark typeface.
 pub const FONT_BRAND: &str = "Macintosh Skeletal Filled";

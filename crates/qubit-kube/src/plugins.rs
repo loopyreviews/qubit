@@ -773,11 +773,12 @@ pub fn context_kubeconfig(context: &str, dir: &Path) -> std::io::Result<String> 
         serde_json::to_string(context).unwrap_or_else(|_| format!("\"{context}\""))
     );
     std::fs::write(&path, body)?;
-    Ok(if base.is_empty() {
-        path.display().to_string()
-    } else {
-        format!("{}:{}", path.display(), base)
-    })
+    // The platform's list separator (`;` on Windows, whose paths hold `:`).
+    let mut parts = vec![path.clone()];
+    parts.extend(std::env::split_paths(&base).filter(|p| !p.as_os_str().is_empty()));
+    Ok(std::env::join_paths(parts)
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| path.display().to_string()))
 }
 
 #[cfg(test)]
@@ -988,7 +989,7 @@ hotKeys:
     fn context_kubeconfig_sets_only_current_context() {
         let dir = std::env::temp_dir().join(format!("qubit-ctx-test-{}", std::process::id()));
         let val = context_kubeconfig("kind-qubit \"x\"", &dir).unwrap();
-        let first = val.split(':').next().unwrap();
+        let first = std::env::split_paths(&val).next().unwrap();
         let body = std::fs::read_to_string(first).unwrap();
         let parsed: serde_yaml::Value = serde_yaml::from_str(&body).unwrap();
         assert_eq!(parsed["current-context"].as_str(), Some("kind-qubit \"x\""));
