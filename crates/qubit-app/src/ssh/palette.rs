@@ -101,7 +101,6 @@ impl SshWorkspace {
             SshView::Policies,
             SshView::Authority,
             SshView::Audit,
-            SshView::Settings,
         ] {
             out.push(SshPaletteItem::View(v));
         }

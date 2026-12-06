@@ -72,7 +72,6 @@ impl SshWorkspace {
             })
             .collect();
 
-        let settings_active = active_view == SshView::Settings;
         qubit_pane(&t)
             .w_full()
             .h_full()
@@ -167,26 +166,6 @@ impl SshWorkspace {
                             })
                     })),
             )
-            .child(
-                div().px(px(8.0)).pb(px(10.0)).child(
-                    div()
-                        .id("ssh-nav-settings")
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .h(px(32.0))
-                        .px(px(10.0))
-                        .rounded(px(999.0))
-                        .cursor_pointer()
-                        .bg(if settings_active { t.card } else { gpui::transparent_black() })
-                        .when(!settings_active, |d| d.hover(|s| s.bg(t.hover)))
-                        .text_size(px(12.5))
-                        .font_weight(if settings_active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                        .text_color(if settings_active { t.ink } else { t.muted })
-                        .on_click(cx.listener(|this, _, window, cx| this.set_view(SshView::Settings, window, cx)))
-                        .child(qubit_icon("settings", 13.5, if settings_active { t.ink } else { t.muted }))
-                        .child("Settings"),
-                ),
-            )
+
     }
 }

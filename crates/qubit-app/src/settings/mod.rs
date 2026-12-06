@@ -191,6 +191,7 @@ pub enum Page {
     Logs,
     Terminal,
     Ssh,
+    Account,
     About,
 }
 
@@ -204,6 +205,7 @@ impl Page {
             Page::Logs => "Logs",
             Page::Terminal => "Terminal",
             Page::Ssh => "Connections",
+            Page::Account => "Account",
             Page::About => "About",
         }
     }
@@ -217,6 +219,7 @@ impl Page {
             Page::Logs => "file-text",
             Page::Terminal => "terminal",
             Page::Ssh => "server",
+            Page::Account => "user",
             Page::About => "info-circle",
         }
     }
@@ -226,7 +229,7 @@ impl Page {
 pub const NAV: [(Option<&str>, &[Page]); 4] = [
     (None, &[Page::General, Page::Appearance, Page::Keybindings]),
     (Some("Kubernetes"), &[Page::Clusters, Page::Logs, Page::Terminal]),
-    (Some("SSH"), &[Page::Ssh]),
+    (Some("SSH"), &[Page::Ssh, Page::Account]),
     (None, &[Page::About]),
 ];
 
@@ -359,7 +362,7 @@ impl Workspace {
         // Snapshots: QUBIT_SETTINGS=<page> opens the modal there (QUBIT_SETTINGS_QUERY searches,
         // QUBIT_SETTINGS_RECORD=<command id> shows a shortcut being recorded).
         if let Ok(name) = std::env::var("QUBIT_SETTINGS") {
-            let page = [Page::General, Page::Appearance, Page::Keybindings, Page::Clusters, Page::Logs, Page::Terminal, Page::Ssh, Page::About]
+            let page = [Page::General, Page::Appearance, Page::Keybindings, Page::Clusters, Page::Logs, Page::Terminal, Page::Ssh, Page::Account, Page::About]
                 .into_iter()
                 .find(|p| p.title().eq_ignore_ascii_case(&name) || format!("{p:?}").eq_ignore_ascii_case(&name))
                 .unwrap_or(Page::General);
@@ -553,8 +556,14 @@ impl Workspace {
                 let def = crate::ssh::prefs::SshPrefs::default();
                 self.ssh.update(cx, |s, cx| {
                     s.prefs.default_keepalive_secs = def.default_keepalive_secs;
-                    s.prefs.auto_lock_mins = def.auto_lock_mins;
                     s.prefs.grid_layout = def.grid_layout;
+                    s.save_prefs(cx);
+                });
+            }
+            Page::Account => {
+                let def = crate::ssh::prefs::SshPrefs::default();
+                self.ssh.update(cx, |s, cx| {
+                    s.prefs.auto_lock_mins = def.auto_lock_mins;
                     s.save_prefs(cx);
                 });
             }

@@ -60,7 +60,6 @@ use terminal::{PendingHostKey, SshTab};
 pub const QUBIT_CLOUD_URL: &str = "https://cloud.usequbit.app";
 
 /// Qubit's website, for links out of the app.
-pub const QUBIT_HOMEPAGE_URL: &str = "https://usequbit.app";
 
 /// Toast text for the root workspace's shared toast.
 pub struct SshToast(pub String);
@@ -79,7 +78,6 @@ pub enum SshView {
     Policies,
     Authority,
     Audit,
-    Settings,
 }
 
 impl SshView {
@@ -97,7 +95,6 @@ impl SshView {
             SshView::Policies => "Access policies",
             SshView::Authority => "Certificate authority",
             SshView::Audit => "Audit log",
-            SshView::Settings => "Settings",
         }
     }
 
@@ -115,7 +112,6 @@ impl SshView {
             SshView::Policies => "shield-check",
             SshView::Authority => "certificate",
             SshView::Audit => "history",
-            SshView::Settings => "settings",
         }
     }
 
@@ -133,7 +129,6 @@ impl SshView {
             "policies" => SshView::Policies,
             "authority" | "ca" => SshView::Authority,
             "audit" => SshView::Audit,
-            "settings" => SshView::Settings,
             _ => return None,
         })
     }
@@ -370,9 +365,6 @@ pub enum Dropdown {
     ForwardKind,
     ForwardHost,
     InviteRole,
-    FontSize,
-    Keepalive,
-    AutoLock,
     MemberMenu(qubit_model::UserId),
     TerminalSnippets,
 }
@@ -704,6 +696,11 @@ impl SshWorkspace {
             p.reply.reject();
         }
         cx.notify();
+    }
+
+    /// Signed in on this Mac, locked or not.
+    pub fn has_account(&self) -> bool {
+        !matches!(self.state, VaultState::NoAccount)
     }
 
     pub fn is_unlocked(&self) -> bool {
@@ -1135,7 +1132,6 @@ impl Render for SshWorkspace {
             SshView::Forwarding => self.render_forwarding(enter, window, cx).into_any_element(),
             SshView::KnownHosts => self.render_known_hosts(enter, window, cx).into_any_element(),
             SshView::Sftp => self.render_sftp(enter, window, cx).into_any_element(),
-            SshView::Settings => self.render_settings(enter, window, cx).into_any_element(),
             v if v.is_org() => self.render_org(enter, window, cx).into_any_element(),
             _ => div().into_any_element(),
         };

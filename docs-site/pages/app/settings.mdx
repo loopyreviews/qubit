@@ -16,43 +16,27 @@ stay on this Mac. **Restore defaults** resets the page you're on.
 | **Clusters** | **Start view**, **Rows per page**, **Live refresh** (off to 1 min, 8 s by default), **Hide managed fields**, **Read-only by default** |
 | **Logs** | **Lines to load**, **Timestamps**, **Wrap lines** |
 | **Terminal** | **Font size** for pod shells, the dock and SSH; the dock's **Shell** |
-| **Connections** | SSH **Keepalive**, **Host layout**, **Auto-lock**, and a way to the vault's own settings |
+| **Connections** | SSH **Keepalive**, **Host layout** |
+| **Account** | Your account and key fingerprint, **Auto-lock**, **Two-factor**, **Lock now**, sync, **Sign out** |
 | **About** | Version, website, docs and the data folder |
 
-## Vault settings
+## Account
 
-In SSH mode, **Settings** is at the bottom of the sidebar. Changes apply as you make them.
-
-<img className="shot window light-only" src="/images/app/ssh-settings-light.webp" alt="Qubit's Settings: Terminal, Security, Sync and Account" />
-<img className="shot window dark-only" src="/images/app/ssh-settings-dark.webp" alt="Qubit's Settings: Terminal, Security, Sync and Account" />
-
-### Terminal
-
-| Setting | Options | Default |
-| --- | --- | --- |
-| **Font size** | 11, 12, 13, 14, 15, 16, 18 | 12 |
-| **Keepalive** | Off, 15 s, 30 s, 1 min, 2 min. Used by hosts without their own. | 30 s |
-
-### Security
+**Settings → Account** holds the vault's account, security and sync. It needs the vault unlocked;
+otherwise it leads you to sign in or unlock.
 
 | Setting | |
 | --- | --- |
+| **Account** | Your name and email, and your **Key fingerprint** (teammates compare it before [confirming you](/teams/confirming-members)). |
 | **Auto-lock** | Lock the vault after 5 min, 15 min (default), 30 min or 1 hour away, or **Never**. |
 | **Two-factor** | **Turn on** to ask for a code when signing in on a new device. Needs a sync server. See [Two-factor](/security/two-factor). |
 | **Lock now** | **Lock** locks the vault right away (⌘L). |
-
-### Sync
-
-| Setting | |
-| --- | --- |
 | **Server** | **Qubit Cloud**, your server's address, or **This Mac only**. |
 | **Status** | When the vault last synced, and **Sync now**. |
+| **Sign out** | Erases this Mac's copy of the vault. |
 
-### Account
-
-Your name and email, your **Key fingerprint** (teammates compare it before
-[confirming you](/teams/confirming-members)), and **Sign out**, which erases this Mac's copy of the
-vault.
+**Settings → Connections** has the SSH **Keepalive** (used by hosts without their own) and the
+**Host layout**. The terminal **Font size** is under **Settings → Terminal**.
 
 ## Appearance
 

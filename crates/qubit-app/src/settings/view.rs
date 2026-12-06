@@ -300,6 +300,106 @@ impl Workspace {
         (modes.into_any_element(), themes.into_any_element())
     }
 
+    /// The vault's account, security and sync (they used to be SSH's own Settings page). Locked or
+    /// signed out, one row says so and leads to the vault.
+    fn account_rows(&mut self, rows: &mut Vec<Row>, window: &mut Window, cx: &mut Context<Self>) {
+        let t = QubitTheme::of(cx);
+        let ssh = self.ssh.read(cx);
+        let Some(account) = ssh.account().cloned() else {
+            let (why, label) = if ssh.has_account() { ("Unlock it to manage your account", "Unlock") } else { ("Sign in to sync your hosts and keys", "Sign in") };
+            let c = btn("set-vault-open", label, Some("lock-open"), Tone::Secondary, true, &t).on_click(cx.listener(|ws, _, w, cx| {
+                ws.close_settings(w, cx);
+                ws.set_ssh_mode(true, w, cx);
+            }));
+            let mut r = row(Page::Account, "Account", "Vault", None, c);
+            r.why = Some(why.into());
+            rows.push(r);
+            return;
+        };
+        let (syncing, sync_error, last_at) = (ssh.syncing, ssh.sync_error.clone(), ssh.last_sync.as_ref().and_then(|r| r.at));
+        let server = account.server_url.clone();
+        let name = if account.name.trim().is_empty() { account.email.clone() } else { account.name.clone() };
+
+        // Account
+        let mut r = row(Page::Account, "Account", name, None, div());
+        r.why = Some(account.email.clone().into());
+        rows.push(r);
+        rows.push(row(
+            Page::Account, "Account", "Key fingerprint", Some("Teammates compare this before confirming you"),
+            crate::ssh::widgets::mono_pill(account.key_fingerprint.clone(), &t),
+        ));
+
+        // Security
+        let auto_lock = self.ssh.read(cx).prefs.auto_lock_mins;
+        let c = self.s_select(
+            "autolock", auto_lock, AUTO_LOCKS.to_vec(),
+            |m| auto_lock_label(*m),
+            |ws, v, _, cx| ws.ssh.update(cx, |s, cx| {
+                s.prefs.auto_lock_mins = v;
+                s.save_prefs(cx);
+            }),
+            window, cx,
+        );
+        rows.push(row(Page::Account, "Security", "Auto-lock", Some("Locks the vault when you step away"), c));
+        let two_factor: AnyElement = if account.totp_enabled {
+            crate::ssh::widgets::badge("ON", crate::ssh::widgets::green(), gpui::white(), Some("check")).into_any_element()
+        } else if server.is_some() {
+            btn("set-totp", "Turn on", Some("shield-lock"), Tone::Secondary, true, &t)
+                .on_click(cx.listener(|ws, _, w, cx| {
+                    ws.close_settings(w, cx);
+                    ws.set_ssh_mode(true, w, cx);
+                    ws.ssh.update(cx, |s, cx| s.start_totp(cx));
+                }))
+                .into_any_element()
+        } else {
+            div().text_size(px(12.5)).text_color(t.muted).child("Needs a sync server").into_any_element()
+        };
+        rows.push(row(Page::Account, "Security", "Two-factor", Some("Asked when signing in on a new device"), two_factor));
+        let c = btn("set-lock", "Lock", Some("lock"), Tone::Secondary, true, &t).on_click(cx.listener(|ws, _, w, cx| {
+            ws.close_settings(w, cx);
+            ws.ssh.update(cx, |s, cx| s.lock(cx));
+        }));
+        rows.push(row(Page::Account, "Security", "Lock now", Some("Also ⌘L in SSH"), c));
+
+        // Sync
+        let server_name = match server.as_deref() {
+            Some(u) if u.trim_end_matches('/') == crate::ssh::QUBIT_CLOUD_URL => "Qubit Cloud".to_string(),
+            Some(u) => u.trim_start_matches("https://").trim_start_matches("http://").to_string(),
+            None => "This Mac only".to_string(),
+        };
+        let c = div()
+            .flex()
+            .items_center()
+            .gap(px(7.0))
+            .child(crate::ssh::widgets::status_dot(if server.is_some() { crate::ssh::widgets::green() } else { t.muted }, 7.0))
+            .child(div().text_size(px(13.0)).text_color(t.ink).child(server_name));
+        rows.push(row(Page::Account, "Sync", "Server", if server.is_some() { None } else { Some("Your vault stays encrypted on this Mac") }, c));
+        if server.is_some() {
+            let status: AnyElement = if syncing {
+                div().flex().items_center().gap(px(7.0)).child(qubit_ui::qubit_spinner(13.0, t.muted, window, cx)).child(div().text_size(px(12.5)).text_color(t.muted).child("Syncing…")).into_any_element()
+            } else if let Some(e) = sync_error {
+                div().max_w(px(260.0)).truncate().text_size(px(12.5)).text_color(red()).child(e).into_any_element()
+            } else if let Some(at) = last_at {
+                div().text_size(px(12.5)).text_color(t.muted).child(format!("Synced {}", crate::ssh::widgets::ago(at))).into_any_element()
+            } else {
+                div().text_size(px(12.5)).text_color(t.muted).child("Not synced yet").into_any_element()
+            };
+            let c = div().flex().items_center().gap(px(10.0)).child(status).child(
+                btn("set-sync", "Sync now", Some("refresh"), Tone::Secondary, !syncing, &t)
+                    .on_click(cx.listener(|ws, _, _, cx| ws.ssh.update(cx, |s, cx| s.sync_now(true, cx)))),
+            );
+            rows.push(row(Page::Account, "Sync", "Status", None, c));
+        }
+
+        // Sign out, last
+        let c = btn("set-signout", "Sign out", Some("logout"), Tone::Danger, true, &t).on_click(cx.listener(|ws, _, w, cx| {
+            ws.close_settings(w, cx);
+            ws.set_ssh_mode(true, w, cx);
+            ws.ssh.update(cx, |s, cx| s.open_modal(crate::ssh::modal::Modal::ConfirmSignOut, w, cx));
+        }));
+        rows.push(row(Page::Account, "Sign out", "Sign out", Some("Erases this Mac's copy of the vault"), c));
+    }
+
     fn settings_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Row> {
         let p = self.settings.prefs.clone();
         let ssh = self.ssh.read(cx).prefs.clone();
@@ -430,16 +530,6 @@ impl Workspace {
         );
         rows.push(row(Page::Ssh, "Hosts", "Keepalive", Some("Default for hosts without their own"), c));
         let c = self.s_select(
-            "autolock", ssh.auto_lock_mins, AUTO_LOCKS.to_vec(),
-            |m| auto_lock_label(*m),
-            |ws, v, _, cx| ws.ssh.update(cx, |s, cx| {
-                s.prefs.auto_lock_mins = v;
-                s.save_prefs(cx);
-            }),
-            window, cx,
-        );
-        rows.push(row(Page::Ssh, "Vault", "Auto-lock", Some("Locks the vault when you step away"), c));
-        let c = self.s_select(
             "layout", ssh.grid_layout, vec![false, true],
             |g| if *g { "Grid".into() } else { "List".into() },
             |ws, v, _, cx| ws.ssh.update(cx, |s, cx| {
@@ -450,12 +540,7 @@ impl Workspace {
             window, cx,
         );
         rows.push(row(Page::Ssh, "Hosts", "Host layout", None, c));
-        let c = self.s_button("vault", "Open", "arrow-up-right", |ws, w, cx| {
-            ws.close_settings(w, cx);
-            ws.set_ssh_mode(true, w, cx);
-            ws.ssh.update(cx, |s, cx| s.set_view(crate::ssh::SshView::Settings, w, cx));
-        }, cx);
-        rows.push(row(Page::Ssh, "Vault", "Account and sync", None, c));
+        self.account_rows(&mut rows, window, cx);
 
         // About
         let c = self.s_button("about-check", "Check for updates", "refresh", |ws, _, cx| ws.check_for_updates(true, cx), cx);

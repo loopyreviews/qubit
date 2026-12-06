@@ -487,40 +487,6 @@ pub fn section_title(label: impl Into<SharedString>, t: &QubitTheme) -> Div {
         .child(label.into())
 }
 
-/// Settings-style row: name and one line of why on the left, control on the right.
-pub fn setting_row(
-    name: impl Into<SharedString>,
-    why: Option<&'static str>,
-    control: impl IntoElement,
-    t: &QubitTheme,
-) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(16.0))
-        .px(px(16.0))
-        .py(px(12.0))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .min_w_0()
-                .child(
-                    div()
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.ink)
-                        .child(name.into()),
-                )
-                .when_some(why, |d, w| {
-                    d.child(div().text_size(px(11.5)).text_color(t.muted).child(w))
-                }),
-        )
-        .child(div().w(px(300.0)).flex_shrink_0().flex().justify_end().child(control))
-}
-
 /// Form row used in editors: label above a full-width control (compact, single column).
 pub fn form_field(label: impl Into<SharedString>, control: impl IntoElement, t: &QubitTheme) -> Div {
     div()

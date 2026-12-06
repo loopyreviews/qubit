@@ -40,7 +40,7 @@ APP_SHOTS = [
     "agents-access",
     # SSH
     "ssh-hosts", "ssh-editor", "ssh-terminal", "ssh-sftp", "ssh-keychain", "ssh-snippets",
-    "ssh-forwarding", "ssh-known-hosts", "ssh-settings", "ssh-onboarding", "ssh-unlock",
+    "ssh-forwarding", "ssh-known-hosts", "ssh-onboarding", "ssh-unlock",
     # Organizations
     "org-members", "org-vaults", "org-policies", "org-authority", "org-audit",
     # The welcome tour

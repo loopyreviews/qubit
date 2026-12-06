@@ -264,17 +264,7 @@ impl SshWorkspace {
                     .opacity(p)
                     .pt(px((1.0 - p) * 8.0))
                     .child(qubit_lockup(51.4, &t))
-                    .child(body)
-                    .child(
-                        div()
-                            .id("ssh-homepage")
-                            .text_size(px(11.5))
-                            .text_color(t.muted)
-                            .cursor_pointer()
-                            .hover(|s| s.text_color(t.ink))
-                            .on_click(cx.listener(|_, _, _, cx| cx.open_url(super::QUBIT_HOMEPAGE_URL)))
-                            .child(super::QUBIT_HOMEPAGE_URL.trim_start_matches("https://")),
-                    ),
+                    .child(body),
             ),
             )
             .children(art)
