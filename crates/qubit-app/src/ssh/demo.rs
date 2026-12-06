@@ -318,6 +318,20 @@ impl SshWorkspace {
                     if let Some(st) = self.sftp.as_mut() {
                         st.selected = st.files.last().map(|f| f.name.clone()).into_iter().collect();
                     }
+                    // QUBIT_SFTP_CLOSE_AT=<ms> closes every tab after that long (to catch the pane
+                    // sliding shut in a snapshot).
+                    if let Some(ms) = std::env::var("QUBIT_SFTP_CLOSE_AT").ok().and_then(|v| v.parse::<u64>().ok()) {
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(Duration::from_millis(ms)).await;
+                            let _ = this.update(cx, |s, cx| {
+                                let ids: Vec<u64> = s.sftp.as_ref().map(|st| st.files.iter().map(|f| f.id).collect()).unwrap_or_default();
+                                for id in ids {
+                                    s.sftp_drop_file(id, cx);
+                                }
+                            });
+                        })
+                        .detach();
+                    }
                     // QUBIT_SFTP_EDIT=1 leaves an unsaved edit in the showing file.
                     let edit = std::env::var("QUBIT_SFTP_EDIT").is_ok();
                     if let Some(super::sftp_view::FileBody::Text { editor, .. }) = self.sftp.as_ref().and_then(|st| st.files.last()).map(|f| &f.body).filter(|_| edit) {

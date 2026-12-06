@@ -7,7 +7,7 @@ use super::widgets::{
     Tone, btn, bytes, empty_state, field, icon_btn, list_page, menu_option, menu_panel, menu_row,
     page_header, parse_color, red,
 };
-use super::sftp_view::{OpenFile, archive_of};
+use super::sftp_view::{ClosingTab, OpenFile, archive_of};
 use super::{F, SshView, SshWorkspace, validate};
 use chrono::Utc;
 use gpui::{
@@ -62,6 +62,11 @@ pub struct SftpState {
     /// Width of the file pane, and the pointer x and width a resize started from.
     pub split_w: f32,
     pub split_drag: Option<(f32, f32)>,
+    /// The last tab was closed: the pane is sliding shut and drops its file once it has.
+    pub collapsing: bool,
+    /// Closed tabs shrinking away, and where each tab sat in the last frame.
+    pub closing_tabs: Vec<ClosingTab>,
+    pub tab_slots: Vec<(u64, f32, f32)>,
     /// The path bar is a text field (double-clicked), and whether it has had focus yet.
     pub path_edit: bool,
     path_focused: bool,
@@ -95,6 +100,9 @@ impl SftpState {
             next_file: 0,
             split_w: 560.0,
             split_drag: None,
+            collapsing: false,
+            closing_tabs: Vec::new(),
+            tab_slots: Vec::new(),
             path_edit: false,
             path_focused: false,
             home: String::new(),
@@ -858,8 +866,25 @@ impl SshWorkspace {
             })
             .when(multi > 1, |d| d.child(self.sftp_bulk_bar(multi, window, cx)));
 
-        if self.sftp.as_ref().is_some_and(|s| !s.files.is_empty()) {
-            let split = self.sftp_split(body.into_any_element(), window, cx);
+        // The file pane slides open with its first file and shut after its last.
+        let pane = self.sftp.as_ref().filter(|s| !s.files.is_empty()).map(|s| {
+            let target = if s.collapsing { 0.0 } else { 1.0 };
+            (s.collapsing, tween_from("sftp-pane", 0.0, target, Transition::ms(260, Ease::SWIFT), window))
+        });
+        let pane = match pane {
+            Some((true, p)) if p <= 0.01 => {
+                if let Some(st) = self.sftp.as_mut() {
+                    st.files.clear();
+                    st.closing_tabs.clear();
+                    st.collapsing = false;
+                    st.active = 0;
+                }
+                None
+            }
+            other => other.map(|(_, p)| p),
+        };
+        if let Some(p) = pane {
+            let split = self.sftp_split(body.into_any_element(), p, window, cx);
             return qubit_ui::qubit_pane(&t)
                 .size_full()
                 .flex()

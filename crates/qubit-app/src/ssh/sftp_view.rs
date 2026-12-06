@@ -38,6 +38,14 @@ pub enum FileBody {
     Failed(String),
 }
 
+/// A closed tab shrinking away where it sat.
+pub struct ClosingTab {
+    pub id: u64,
+    pub name: String,
+    pub x: f32,
+    pub w: f32,
+}
+
 pub struct OpenFile {
     pub id: u64,
     pub path: String,
@@ -172,6 +180,13 @@ impl SshWorkspace {
     /// Open the file at `path` (described by `e`) in the split pane, or bring its tab forward.
     pub(crate) fn sftp_open_path(&mut self, path: String, e: &RemoteEntry, cx: &mut Context<Self>) {
         let Some(st) = self.sftp.as_mut() else { return };
+        // Opened again while the pane was closing: it stays open with just this file.
+        if st.collapsing {
+            st.collapsing = false;
+            st.files.clear();
+            st.closing_tabs.clear();
+            st.active = 0;
+        }
         if let Some(ix) = st.files.iter().position(|f| f.path == path) {
             st.active = ix;
             cx.notify();
@@ -308,6 +323,15 @@ impl SshWorkspace {
     pub(crate) fn sftp_drop_file(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(st) = self.sftp.as_mut() else { return };
         let Some(ix) = st.files.iter().position(|f| f.id == id) else { return };
+        if st.files.len() == 1 {
+            // The last one: the pane slides shut around it, then lets it go.
+            st.collapsing = true;
+            cx.notify();
+            return;
+        }
+        if let Some(&(_, x, w)) = st.tab_slots.iter().find(|s| s.0 == id) {
+            st.closing_tabs.push(ClosingTab { id, name: st.files[ix].name.clone(), x, w });
+        }
         st.files.remove(ix);
         if ix < st.active {
             st.active -= 1;
@@ -357,7 +381,7 @@ impl SshWorkspace {
     // -----------------------------------------------------------------------------------
 
     /// The listing card and the file pane side by side, with a handle between them to resize.
-    pub(crate) fn sftp_split(&mut self, list: AnyElement, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn sftp_split(&mut self, list: AnyElement, p: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = QubitTheme::of(cx);
         let Some(st) = self.sftp.as_ref() else { return list };
         let max = (f32::from(window.viewport_size().width) - 560.0).max(SPLIT_MIN);
@@ -391,7 +415,7 @@ impl SshWorkspace {
                 div()
                     .id("sftp-split-handle")
                     .group("sftp-split-handle")
-                    .w(px(10.0))
+                    .w(px(10.0 * p))
                     .h_full()
                     .flex_shrink_0()
                     .flex()
@@ -414,7 +438,19 @@ impl SshWorkspace {
                             .group_hover("sftp-split-handle", |s| s.bg(alpha(t.ink, 0.25))),
                     ),
             )
-            .child(qubit_ui::qubit_obsidian_pane(&t).rounded(px(11.0)).w(px(w)).flex_shrink_0().child(self.sftp_viewer(w, window, cx)))
+            // Sliding open or shut: the pane's width eases while its content keeps its own, so
+            // nothing reflows mid-animation.
+            .child(
+                qubit_ui::qubit_obsidian_pane(&t)
+                    .rounded(px(11.0))
+                    .w(px(w * p))
+                    .flex_shrink_0()
+                    .opacity(p.min(1.0))
+                    // Pinned to the right edge, so it slides out like a drawer.
+                    .flex()
+                    .justify_end()
+                    .child(div().w(px(w)).h_full().flex_shrink_0().child(self.sftp_viewer(w, window, cx))),
+            )
             .into_any_element()
     }
 
@@ -436,11 +472,43 @@ impl SshWorkspace {
         let mut slot_x = 0.0;
         let mut active_slot = None;
         let mut tabs: Vec<AnyElement> = Vec::with_capacity(st.files.len());
+        let mut slots = Vec::with_capacity(st.files.len());
+        // Closed tabs shrink away in place while the rest slide over.
+        let mut gone = Vec::new();
+        for c in &st.closing_tabs {
+            let p = spring_from(("sftp-tab-close", c.id as usize), 1.0, 0.0, Spring::SNAPPY, window).max(0.0);
+            if p <= 0.02 {
+                gone.push(c.id);
+            }
+            tabs.push(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(c.x))
+                    .w(px(c.w * p))
+                    .h(px(TAB_H))
+                    .overflow_hidden()
+                    .opacity(p.min(1.0))
+                    .child(
+                        div()
+                            .w(px(c.w))
+                            .h_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.0))
+                            .px(px(5.0))
+                            .child(tab_icon(file_icon(&c.name), None, None, &t))
+                            .child(div().flex_1().min_w_0().truncate().font_family(FONT_SANS).text_size(px(12.0)).text_color(t.obsidian_muted).child(c.name.clone())),
+                    )
+                    .into_any_element(),
+            );
+        }
         for (ix, f) in st.files.iter().enumerate() {
             let on = ix == active;
             let id = f.id;
             let w = tab_width(&f.name).min(fit);
             let x = spring_from(("sftp-tab-x", id as usize), slot_x, slot_x, Spring::BOUNCY, window);
+            slots.push((id, x, w));
             slot_x += w + TAB_GAP;
             if on {
                 active_slot = Some((x, w));
@@ -508,6 +576,11 @@ impl SshWorkspace {
                     .into_any_element(),
             );
         }
+        if let Some(st) = self.sftp.as_mut() {
+            st.tab_slots = slots;
+            st.closing_tabs.retain(|c| !gone.contains(&c.id));
+        }
+        let Some(st) = self.sftp.as_ref() else { return div().into_any_element() };
         let strip_w = spring("sftp-tab-strip-w", (slot_x - TAB_GAP).max(0.0), Spring::BOUNCY, window);
         let indicator = active_slot.map(|(x, w)| {
             let ix = spring("sftp-tab-ind-x", x, Spring::BOUNCY, window);
