@@ -62,7 +62,7 @@ fn mtime(p: &std::path::Path) -> Option<SystemTime> {
 
 /// Open a file in the user's default app for it, falling back to the default text editor.
 fn open_in_editor(path: &std::path::Path) -> std::io::Result<()> {
-    if cfg!(windows) {
+    if !cfg!(target_os = "macos") {
         return crate::platform::open_file(path);
     }
     let ok = std::process::Command::new("open").arg(path).status().map(|s| s.success()).unwrap_or(false);

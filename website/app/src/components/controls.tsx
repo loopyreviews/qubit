@@ -2,7 +2,7 @@
 // avatar() and the onboarding pill().
 import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from "react";
 import type { Role } from "../api/types.ts";
-import { AppleLogo, Icon, type IconName } from "./icon.tsx";
+import { AppleLogo, Icon, LinuxLogo, WindowsLogo, type IconName } from "./icon.tsx";
 
 export type Tone = "primary" | "create" | "danger" | "secondary" | "warn" | "mac";
 
@@ -34,13 +34,29 @@ export function IconButton({ icon, label, className, ...rest }: ComponentProps<"
   );
 }
 
-export const DOWNLOAD_URL = "https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg";
+const LATEST = "https://downloads.tryloopy.app/desktop/qubit/latest";
+
+/** The build for this computer: the Mac and Windows installers directly, Linux's choice of .deb
+ * or AppImage on the site's download page. */
+const DOWNLOADS = {
+  mac: { href: `${LATEST}/Qubit-macOS-arm64.dmg`, label: "Download for macOS (Apple Silicon)", Logo: AppleLogo },
+  windows: { href: `${LATEST}/Qubit-windows-x64-setup.exe`, label: "Download for Windows", Logo: WindowsLogo },
+  linux: { href: "https://usequbit.app/download?os=linux", label: "Download for Linux", Logo: LinuxLogo },
+};
+
+function platform(): keyof typeof DOWNLOADS {
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  if (/Windows/i.test(ua)) return "windows";
+  if (/Linux|X11|CrOS/i.test(ua) && !/Android/i.test(ua)) return "linux";
+  return "mac";
+}
 
 export function DownloadButton({ size = "pill", block }: { size?: "row" | "pill"; block?: boolean }) {
+  const { href, label, Logo } = DOWNLOADS[platform()];
   return (
-    <a className={`btn btn-mac btn-${size}${block ? " btn-block" : ""}`} href={DOWNLOAD_URL}>
-      <AppleLogo size={size === "pill" ? 16 : 13} />
-      <span>Download for macOS (Apple Silicon)</span>
+    <a className={`btn btn-mac btn-${size}${block ? " btn-block" : ""}`} href={href}>
+      <Logo size={size === "pill" ? 16 : 13} />
+      <span>{label}</span>
     </a>
   );
 }

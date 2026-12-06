@@ -9,15 +9,20 @@
 //! Policy Table rule sends `*.qubit` to Qubit's responder at [`crate::dns::DNS_ADDR`] (NRPT can't
 //! name a port, so it listens on 53; Windows has no privileged ports). Adding the rule takes one
 //! UAC prompt.
+//!
+//! Linux also answers on all of 127.0.0.0/8. A systemd-resolved drop-in ([`RESOLVED_DROPIN`])
+//! routes `~qubit` to the responder on 127.0.0.1:[`crate::dns::DNS_PORT`]; writing it takes one
+//! polkit (`pkexec`) prompt.
 
 use anyhow::Result;
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 use anyhow::bail;
 use std::net::Ipv4Addr;
 
 pub const RESOLVER: &str = "/etc/resolver/qubit";
 pub const DAEMON: &str = "/Library/LaunchDaemons/app.tryloopy.qubit.loopback.plist";
-#[cfg(not(windows))]
+pub const RESOLVED_DROPIN: &str = "/etc/systemd/resolved.conf.d/qubit.conf";
+#[cfg(target_os = "macos")]
 const LABEL: &str = "app.tryloopy.qubit.loopback";
 
 /// The address for forward slot `n` (1–254).
@@ -31,13 +36,32 @@ pub fn ready() -> bool {
     windows::rule_exists()
 }
 
+/// Whether systemd-resolved routes `.qubit` to Qubit.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn ready() -> bool {
+    std::path::Path::new(RESOLVED_DROPIN).exists()
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn linux_script() -> String {
+    format!(
+        "set -e\n\
+         command -v resolvectl >/dev/null || {{ echo 'needs systemd-resolved' >&2; exit 3; }}\n\
+         mkdir -p /etc/systemd/resolved.conf.d\n\
+         printf '[Resolve]\\nDNS=127.0.0.1:{port}\\nDomains=~qubit\\n' > {RESOLVED_DROPIN}\n\
+         chmod 644 {RESOLVED_DROPIN}\n\
+         systemctl restart systemd-resolved\n",
+        port = crate::dns::DNS_PORT,
+    )
+}
+
 /// Whether the aliases and the resolver are in place.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn ready() -> bool {
     std::path::Path::new(RESOLVER).exists() && std::net::UdpSocket::bind((address(254), 0)).is_ok()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn script() -> String {
     let aliases = "i=1; while [ $i -le 254 ]; do /sbin/ifconfig lo0 alias 127.77.0.$i up; i=$((i+1)); done";
     let plist = format!(
@@ -64,11 +88,8 @@ fn script() -> String {
     )
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn run_as_admin(script: &str, prompt: &str) -> Result<()> {
-    if !cfg!(target_os = "macos") {
-        bail!("only available on macOS");
-    }
     let dir = std::env::temp_dir().join(format!("qubit-helper-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     #[cfg(unix)]
@@ -104,8 +125,41 @@ pub fn install() -> Result<()> {
     ))
 }
 
+/// Route `.qubit` through systemd-resolved. Blocks on the polkit prompt.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn install() -> Result<()> {
+    linux::pkexec(&linux_script())
+}
+
+/// Remove the systemd-resolved drop-in.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn uninstall() -> Result<()> {
+    linux::pkexec(&format!("rm -f {RESOLVED_DROPIN}\nsystemctl restart systemd-resolved\n"))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+mod linux {
+    use anyhow::{Result, bail};
+
+    /// Runs `script` as root through polkit's password prompt, and waits.
+    pub fn pkexec(script: &str) -> Result<()> {
+        let out = std::process::Command::new("pkexec").args(["/bin/sh", "-c", script]).output();
+        let out = match out {
+            Ok(o) => o,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => bail!("needs pkexec (polkit)"),
+            Err(e) => return Err(e.into()),
+        };
+        match out.status.code() {
+            Some(0) => Ok(()),
+            // 126: the prompt was dismissed; 127: not authorized.
+            Some(126) | Some(127) => bail!("cancelled"),
+            _ => bail!("{}", String::from_utf8_lossy(&out.stderr).trim()),
+        }
+    }
+}
+
 /// Install the aliases, the boot daemon and the resolver. Blocks on the password prompt.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn install() -> Result<()> {
     run_as_admin(&script(), "Qubit wants to give port forwards their own .qubit addresses.")
 }
@@ -117,7 +171,7 @@ pub fn uninstall() -> Result<()> {
 }
 
 /// Remove everything [`install`] added.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn uninstall() -> Result<()> {
     let s = format!(
         "launchctl bootout system/{LABEL} 2>/dev/null || true\n\
@@ -169,7 +223,15 @@ mod windows {
 #[cfg(test)]
 mod tests {
     #[test]
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn linux_script_routes_qubit() {
+        let s = super::linux_script();
+        assert!(s.contains("DNS=127.0.0.1:53535"));
+        assert!(s.contains("Domains=~qubit"));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
     fn script_writes_resolver_and_daemon() {
         let s = super::script();
         assert!(s.contains("port 53535"));

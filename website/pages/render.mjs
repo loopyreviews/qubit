@@ -5,7 +5,6 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chrome, cta, card, esc, fullRows, head, ORIGIN, picture } from "../blog/render.mjs";
 
-const DOWNLOAD = "https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg";
 const DOCS = "https://docs.usequbit.app";
 
 function faq(page) {
@@ -93,7 +92,7 @@ export async function writeLlms({ out, pages, posts }) {
   const line = (title, path, description) => `- [${title}](${ORIGIN}${path}): ${description}`;
   const text = `# Qubit
 
-> A fast, native Mac app for Kubernetes and SSH: every cluster resource, logs and exec, plus hosts, keys, SFTP and an end-to-end encrypted, post-quantum team vault. Free for one person; $60 a month per organization for a team on Qubit Cloud, and free on your own sync server. Apple silicon, macOS 13 or later.
+> A fast, native app for Kubernetes and SSH: every cluster resource, logs and exec, plus hosts, keys, SFTP and an end-to-end encrypted, post-quantum team vault. Free for one person; $60 a month per organization for a team on Qubit Cloud, and free on your own sync server. macOS 13 or later on Apple silicon, Windows 10 or 11, and Linux.
 
 ## Product
 
@@ -109,7 +108,7 @@ ${posts.map((p) => line(p.title, `/blog/${p.slug}`, p.description)).join("\n")}
 - [Everything on this site, in full](${ORIGIN}/llms-full.txt): Every landing page and comparison as Markdown
 - [Docs](${DOCS}): Using Qubit, self-hosting the sync server and how the vault is encrypted
 - [Quickstart](${DOCS}/quickstart): From download to your first SSH session in a few minutes
-- [Download](${DOWNLOAD}): Qubit for macOS, Apple silicon
+- [Download](${ORIGIN}/download): Qubit for macOS (Apple silicon), Windows and Linux
 `;
   await writeFile(join(out, "llms.txt"), text);
   // The home page's Markdown, for a request to / that asks for text/markdown (src/worker.js).

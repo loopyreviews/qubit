@@ -4,8 +4,8 @@
 
 use crate::workspace::{ActivePopover, Workspace};
 use gpui::{
-    Context, FontWeight, MouseButton, SharedString, Transformation, Window, WindowControlArea, div,
-    prelude::*, radians,
+    Context, CursorStyle, Decorations, FontWeight, MouseButton, ResizeEdge, SharedString, Transformation, Window,
+    WindowControlArea, div, prelude::*, radians,
 };
 use qubit_ui::{
     Mode, QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button, qubit_kbd, qubit_kubernetes_logo, qubit_lockup,
@@ -15,6 +15,7 @@ use qubit_ui::{
 impl Workspace {
     pub(crate) fn render_topbar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
+        let csd = client_decorated(window);
         let ssh_mode = self.ssh_mode;
         let (ssh_unlocked, ssh_syncing) = {
             let s = self.ssh.read(cx);
@@ -98,7 +99,7 @@ impl Workspace {
             // macOS: clearance for the traffic lights (fixed physical px). Windows draws its caption
             // buttons flush with the right edge instead.
             .pl(gpui::px(if cfg!(target_os = "macos") { 78.0 } else { 12.0 }))
-            .pr(px(if cfg!(windows) { 0.0 } else { 12.0 }))
+            .pr(px(if cfg!(windows) { 0.0 } else if csd { 8.0 } else { 12.0 }))
             .bg(t.page)
             .gap(px(10.0))
             // The bar's empty space acts as the title bar: a double click zooms or minimizes the
@@ -112,12 +113,24 @@ impl Workspace {
                     .absolute()
                     .inset_0()
                     .when(cfg!(windows), |d| d.window_control_area(WindowControlArea::Drag))
-                    .when(!cfg!(windows), |d| {
+                    .when(cfg!(target_os = "macos"), |d| {
                         d.on_mouse_down(MouseButton::Left, |e, window, _| {
                             if e.click_count == 2 {
                                 window.titlebar_double_click();
                             }
                         })
+                    })
+                    // Linux without server decorations (GNOME on Wayland): the bar is the title
+                    // bar. Drag moves, a double click maximizes, a right click opens the window menu.
+                    .when(csd, |d| {
+                        d.on_mouse_down(MouseButton::Left, |e, window, _| {
+                            if e.click_count == 2 {
+                                window.zoom_window();
+                            } else {
+                                window.start_window_move();
+                            }
+                        })
+                        .on_mouse_down(MouseButton::Right, |e, window, _| window.show_window_menu(e.position))
                     }),
             )
             // Left group: Sidebar toggle + 3D Qubit Orb & Wordmark + Context & Namespace pills
@@ -379,6 +392,7 @@ impl Workspace {
                     ),
             )
             .when(cfg!(windows), |d| d.child(caption_buttons(window, &t)))
+            .when(csd, |d| d.child(linux_caption_buttons(window, &t)))
     }
 
     /// Floating dropdown popover for Context Picker or Namespace Picker with pure fade-in at final position.
@@ -559,4 +573,102 @@ fn caption_buttons(window: &Window, t: &QubitTheme) -> impl IntoElement {
         .child(button("caption-min", '\u{E921}', WindowControlArea::Min, false))
         .child(button("caption-max", max_glyph, WindowControlArea::Max, false))
         .child(button("caption-close", '\u{E8BB}', WindowControlArea::Close, true))
+}
+
+/// Whether Qubit draws its own window frame: Linux, where the compositor declined to (GNOME on
+/// Wayland). X11 window managers and KDE draw theirs.
+pub(crate) fn client_decorated(window: &Window) -> bool {
+    cfg!(target_os = "linux") && matches!(window.window_decorations(), Decorations::Client { .. })
+}
+
+/// Minimize, maximize and close for a client-decorated Linux window, as GNOME draws them: round,
+/// on the right, a soft fill on hover.
+fn linux_caption_buttons(window: &Window, t: &QubitTheme) -> impl IntoElement {
+    let fill = alpha(t.ink, 0.07);
+    let hover = alpha(t.ink, 0.14);
+    let button = |id: &'static str| {
+        div()
+            .id(id)
+            .size(px(24.0))
+            .rounded(px(999.0))
+            .bg(fill)
+            .hover(|s| s.bg(hover))
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .cursor_pointer()
+    };
+    let maximized = window.is_maximized();
+    div()
+        .occlude()
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .ml(px(10.0))
+        .flex_shrink_0()
+        .child(
+            button("caption-min")
+                .on_click(|_, window, _| window.minimize_window())
+                .child(div().w(px(8.0)).h(px(1.5)).mt(px(5.0)).rounded(px(1.0)).bg(t.ink_soft)),
+        )
+        .child(
+            button("caption-max").on_click(|_, window, _| window.zoom_window()).child(
+                div()
+                    .size(px(if maximized { 7.0 } else { 8.0 }))
+                    .rounded(px(1.5))
+                    .border(px(1.4))
+                    .border_color(t.ink_soft),
+            ),
+        )
+        .child(button("caption-close").on_click(|_, window, _| window.remove_window()).child(qubit_icon("x", 11.0, t.ink_soft)))
+}
+
+/// Edges and corners that resize a client-decorated window, 6 px inside its frame.
+pub(crate) fn linux_resize_handles(window: &Window) -> Option<impl IntoElement> {
+    let tiling = match window.window_decorations() {
+        Decorations::Client { tiling } if cfg!(target_os = "linux") => tiling,
+        _ => return None,
+    };
+    if window.is_maximized() || window.is_fullscreen() {
+        return None;
+    }
+    const E: f32 = 6.0;
+    let handle = |id: &'static str, edge: ResizeEdge, cursor: CursorStyle| {
+        div()
+            .id(id)
+            .absolute()
+            .occlude()
+            .cursor(cursor)
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                window.start_window_resize(edge);
+            })
+    };
+    let mut layer = div().absolute().inset_0().size_full();
+    if !tiling.top {
+        layer = layer.child(handle("resize-t", ResizeEdge::Top, CursorStyle::ResizeUpDown).top_0().left(px(E)).right(px(E)).h(px(E)));
+    }
+    if !tiling.bottom {
+        layer = layer.child(handle("resize-b", ResizeEdge::Bottom, CursorStyle::ResizeUpDown).bottom_0().left(px(E)).right(px(E)).h(px(E)));
+    }
+    if !tiling.left {
+        layer = layer.child(handle("resize-l", ResizeEdge::Left, CursorStyle::ResizeLeftRight).left_0().top(px(E)).bottom(px(E)).w(px(E)));
+    }
+    if !tiling.right {
+        layer = layer.child(handle("resize-r", ResizeEdge::Right, CursorStyle::ResizeLeftRight).right_0().top(px(E)).bottom(px(E)).w(px(E)));
+    }
+    if !tiling.top && !tiling.left {
+        layer = layer.child(handle("resize-tl", ResizeEdge::TopLeft, CursorStyle::ResizeUpLeftDownRight).top_0().left_0().size(px(E * 2.0)));
+    }
+    if !tiling.top && !tiling.right {
+        layer = layer.child(handle("resize-tr", ResizeEdge::TopRight, CursorStyle::ResizeUpRightDownLeft).top_0().right_0().size(px(E * 2.0)));
+    }
+    if !tiling.bottom && !tiling.left {
+        layer = layer.child(handle("resize-bl", ResizeEdge::BottomLeft, CursorStyle::ResizeUpRightDownLeft).bottom_0().left_0().size(px(E * 2.0)));
+    }
+    if !tiling.bottom && !tiling.right {
+        layer = layer.child(handle("resize-br", ResizeEdge::BottomRight, CursorStyle::ResizeUpLeftDownRight).bottom_0().right_0().size(px(E * 2.0)));
+    }
+    Some(layer)
 }

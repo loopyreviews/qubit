@@ -21,8 +21,33 @@ use gpui::{
 use qubit_ui::{Assets, Mode};
 use workspace::{Quit, Workspace};
 
+/// `QUBIT_LOG=debug` (or info, warn, error) prints gpui's and Qubit's log to stderr.
+struct StderrLog(log::LevelFilter);
+
+impl log::Log for StderrLog {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= self.0
+    }
+    fn log(&self, r: &log::Record) {
+        if self.enabled(r.metadata()) {
+            eprintln!("{} {}: {}", r.level(), r.target(), r.args());
+        }
+    }
+    fn flush(&self) {}
+}
+
+fn init_log() {
+    let Some(level) = std::env::var("QUBIT_LOG").ok().and_then(|v| v.parse::<log::LevelFilter>().ok()) else { return };
+    if log::set_boxed_logger(Box::new(StderrLog(level))).is_ok() {
+        log::set_max_level(level);
+    }
+}
+
 fn main() {
+    init_log();
     qubit_kube::ensure_cli_path();
+    #[cfg(target_os = "linux")]
+    appimage_integration();
 
     // Fast CLI diagnostic probe: `rex --probe <context>` tests live Kubernetes fetch speed & errors.
     let args: Vec<String> = std::env::args().collect();
@@ -99,6 +124,8 @@ fn main() {
             }),
             window_min_size: Some(size(px(960.0), px(640.0))),
             focus: !quiet,
+            // Linux: matches the installed app.tryloopy.qubit.desktop, so the dock shows Qubit's icon.
+            app_id: Some("app.tryloopy.qubit".into()),
             ..Default::default()
         };
 
@@ -126,4 +153,40 @@ fn main() {
             cx.activate(true);
         }
     });
+}
+
+/// Run from an AppImage, Qubit puts itself in the app launcher: a desktop entry pointing at the
+/// AppImage (rewritten when it moves) and its icon, both under `~/.local/share`. A `.deb` install
+/// already has its own entry, so this does nothing there.
+#[cfg(target_os = "linux")]
+fn appimage_integration() {
+    const ID: &str = "app.tryloopy.qubit";
+    let (Some(image), Some(appdir)) = (std::env::var_os("APPIMAGE"), std::env::var_os("APPDIR")) else { return };
+    if std::path::Path::new(&format!("/usr/share/applications/{ID}.desktop")).exists() {
+        return;
+    }
+    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else { return };
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .filter(|d| !d.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".local/share"));
+    let image = std::path::PathBuf::from(image);
+    let quoted = format!("\"{}\"", image.display().to_string().replace('\\', "\\\\").replace('"', "\\\""));
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName=Qubit\nComment=Kubernetes and SSH in one native app\nExec={quoted} %U\n\
+         Icon={ID}\nTerminal=false\nCategories=Development;Network;System;\nStartupWMClass={ID}\nTryExec={}\n",
+        image.display()
+    );
+    let apps = data.join("applications");
+    let path = apps.join(format!("{ID}.desktop"));
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(entry.as_str()) {
+        let _ = std::fs::create_dir_all(&apps);
+        let _ = std::fs::write(&path, entry);
+    }
+    let icon_dir = data.join("icons/hicolor/256x256/apps");
+    let icon = icon_dir.join(format!("{ID}.png"));
+    if !icon.exists() {
+        let _ = std::fs::create_dir_all(&icon_dir);
+        let _ = std::fs::copy(std::path::Path::new(&appdir).join(format!("{ID}.png")), &icon);
+    }
 }

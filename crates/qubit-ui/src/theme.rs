@@ -25,8 +25,14 @@ use gpui::{App, BoxShadow, Global, Hsla, Rems, Rgba, WindowAppearance, rems};
 pub const FONT_SANS: &str = "Suisse Intl";
 
 /// The system monospace face for code and terminals: Menlo on macOS, Consolas on Windows (every
-/// version has it).
-pub const FONT_MONO: &str = if cfg!(windows) { "Consolas" } else { "Menlo" };
+/// version has it), DejaVu Sans Mono on Linux (Ubuntu's default; Menlo is drawn from it).
+pub const FONT_MONO: &str = if cfg!(windows) {
+    "Consolas"
+} else if cfg!(target_os = "macos") {
+    "Menlo"
+} else {
+    "DejaVu Sans Mono"
+};
 
 /// Macintosh Skeletal Filled — cursive "hello" script wordmark typeface.
 pub const FONT_BRAND: &str = "Macintosh Skeletal Filled";

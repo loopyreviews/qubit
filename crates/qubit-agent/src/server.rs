@@ -173,7 +173,6 @@ pub async fn start(path: PathBuf, backend: Arc<dyn Backend>) -> Result<Running> 
 mod unix {
     use super::{Backend, serve_one};
     use anyhow::{Context, Result};
-    use std::os::unix::io::AsRawFd;
     use std::path::Path;
     use std::sync::Arc;
     use tokio::net::{UnixListener, UnixStream};
@@ -199,11 +198,8 @@ mod unix {
 
     /// The uid of the process at the other end.
     pub fn peer_uid(stream: &UnixStream) -> Option<u32> {
-        let mut uid: libc::uid_t = 0;
-        let mut gid: libc::gid_t = 0;
-        // SAFETY: a connected socket's fd and two valid out-parameters.
-        let rc = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
-        (rc == 0).then_some(uid)
+        // getpeereid on macOS, SO_PEERCRED on Linux.
+        stream.peer_cred().ok().map(|c| c.uid())
     }
 
     pub fn my_uid() -> u32 {

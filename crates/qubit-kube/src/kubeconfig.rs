@@ -29,6 +29,9 @@ pub fn ensure_cli_path() {
         "/bin",
         "/usr/sbin",
         "/sbin",
+        // Linux: snaps (kubectl, helm, doctl…) and Linuxbrew.
+        "/snap/bin",
+        "/home/linuxbrew/.linuxbrew/bin",
     ];
     let home = std::env::var("HOME").unwrap_or_default();
     let home_bins = [

@@ -10,6 +10,7 @@ pub fn capture_window(window: &Window, path: &Path) -> Result<()> {
     imp::capture_window(window, path)
 }
 
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 fn save_rgba(path: &Path, rgba: &[u8], w: u32, h: u32) -> Result<()> {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);

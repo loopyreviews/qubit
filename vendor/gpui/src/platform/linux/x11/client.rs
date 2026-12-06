@@ -355,7 +355,9 @@ impl X11Client {
         let compositor_present = check_compositor_present(&xcb_connection, root);
         let gtk_frame_extents_supported =
             check_gtk_frame_extents_supported(&xcb_connection, &atoms, root);
-        let client_side_decorations_supported = compositor_present && gtk_frame_extents_supported;
+        // Qubit: client-side decorations need the transparent visual (rounded corners, shadow), which
+        // Qubit doesn't use on X11 (window.rs), so the window manager draws the frame.
+        let client_side_decorations_supported = false;
         log::info!(
             "x11: compositor present: {}, gtk_frame_extents_supported: {}",
             compositor_present,

@@ -119,7 +119,7 @@ fn cli_paths() -> (Option<PathBuf>, PathBuf) {
     let link = std::env::var_os("QUBIT_CLI_LINK")
         .filter(|p| !p.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(cli_link::STANDARD_LINK));
+        .unwrap_or_else(cli_link::standard_link);
     if let Some(c) = std::env::var_os("QUBIT_CLI_COMMAND").filter(|p| !p.is_empty()) {
         return (Some(PathBuf::from(c)), link);
     }

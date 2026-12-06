@@ -6,6 +6,11 @@
 //!
 //! On Windows there is no link: the app's `bin` folder goes on the user's `PATH` (the registry's
 //! `HKCU\Environment`), and "the link" is whichever `qubit.exe` that `PATH` finds first.
+//!
+//! On Linux the install folder (`/opt/qubit`: `Qubit`, `bin/qubit`, `agents/`, `VERSION`) is the
+//! bundle. The `.deb` ships `/usr/bin/qubit` itself; otherwise the link is `~/.local/bin/qubit`,
+//! which needs no administrator. An AppImage's files vanish when it exits, so its command and
+//! agents are mirrored into `~/.local/share/qubit/appimage` and linked from there.
 
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
@@ -13,13 +18,33 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 
-#[cfg(not(windows))]
-pub const STANDARD_LINK: &str = "/usr/local/bin/qubit";
-/// On Windows, the name `PATH` is searched for.
-#[cfg(windows)]
-pub const STANDARD_LINK: &str = "qubit";
+/// Where the link goes (on Windows, the name `PATH` is searched for).
+pub fn standard_link() -> PathBuf {
+    if cfg!(windows) {
+        return PathBuf::from("qubit");
+    }
+    if cfg!(target_os = "macos") {
+        return PathBuf::from("/usr/local/bin/qubit");
+    }
+    // The package's own link, when this machine has it.
+    let packaged = Path::new("/usr/bin/qubit");
+    if std::fs::symlink_metadata(packaged).is_ok() {
+        return packaged.to_path_buf();
+    }
+    home().join(".local/bin/qubit")
+}
 
-const OS: &str = if cfg!(windows) { "Windows" } else { "macOS" };
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
+}
+
+const OS: &str = if cfg!(windows) {
+    "Windows"
+} else if cfg!(target_os = "macos") {
+    "macOS"
+} else {
+    "Linux"
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkState {
@@ -79,6 +104,9 @@ pub fn location_problem(bundle: &Path) -> Option<LocationProblem> {
     if cfg!(windows) {
         return None;
     }
+    if !cfg!(target_os = "macos") {
+        return (!bundle.join("VERSION").is_file()).then_some(LocationProblem::NotAppBundle);
+    }
     if bundle.extension().and_then(|e| e.to_str()) != Some("app") {
         return Some(LocationProblem::NotAppBundle);
     }
@@ -107,10 +135,22 @@ fn is_read_only_volume(_: &Path) -> bool {
 }
 
 /// The `.app` folder around a running executable, if it runs from one. On Windows, the install
-/// folder holding `Qubit.exe`.
+/// folder holding `Qubit.exe`; on Linux, the one holding `Qubit` and `VERSION` (for an AppImage,
+/// its stable mirror).
 pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
     if cfg!(windows) {
         return exe.parent().map(Path::to_path_buf);
+    }
+    if !cfg!(target_os = "macos") {
+        let dir = exe.parent()?;
+        if !dir.join("VERSION").is_file() {
+            return None;
+        }
+        let appdir = std::env::var_os("APPDIR").filter(|d| !d.is_empty()).map(PathBuf::from);
+        if appdir.is_some_and(|a| dir.starts_with(a)) {
+            return appimage_mirror(dir).ok();
+        }
+        return Some(dir.to_path_buf());
     }
     exe.ancestors().find(|p| p.extension().and_then(|e| e.to_str()) == Some("app")).map(Path::to_path_buf)
 }
@@ -120,15 +160,65 @@ pub fn command_in(bundle: &Path) -> PathBuf {
     if cfg!(windows) {
         return bundle.join("bin").join("qubit.exe");
     }
+    if !cfg!(target_os = "macos") {
+        return bundle.join("bin/qubit");
+    }
     bundle.join("Contents/Resources/bin/qubit")
 }
 
 /// The folder of things a bundle ships beside the app (`agents`, `bin`).
 pub fn resources_in(bundle: &Path) -> PathBuf {
-    if cfg!(windows) {
+    if !cfg!(target_os = "macos") {
         return bundle.to_path_buf();
     }
     bundle.join("Contents/Resources")
+}
+
+/// Copies an AppImage's `bin/qubit`, `agents` and `VERSION` to `~/.local/share/qubit/appimage`
+/// (again whenever the version changes) and notes the AppImage's path in `APPIMAGE` there, so
+/// the command can start the app. Answers the mirror.
+pub fn appimage_mirror(dir: &Path) -> std::io::Result<PathBuf> {
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".local/share"));
+    let mirror = data.join("qubit").join("appimage");
+    let version = std::fs::read_to_string(dir.join("VERSION"))?;
+    let current = std::fs::read_to_string(mirror.join("VERSION")).unwrap_or_default();
+    if current != version || !mirror.join("bin/qubit").is_file() {
+        let fresh = data.join("qubit").join(format!(".appimage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&fresh);
+        copy_tree(dir.join("bin"), &fresh.join("bin"))?;
+        if dir.join("agents").is_dir() {
+            copy_tree(dir.join("agents"), &fresh.join("agents"))?;
+        }
+        std::fs::write(fresh.join("VERSION"), &version)?;
+        let _ = std::fs::remove_dir_all(&mirror);
+        std::fs::rename(&fresh, &mirror)?;
+    }
+    if let Some(image) = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()) {
+        let noted = mirror.join("APPIMAGE");
+        let image = image.to_string_lossy().into_owned();
+        if std::fs::read_to_string(&noted).ok().as_deref() != Some(image.as_str()) {
+            std::fs::write(noted, image)?;
+        }
+    }
+    Ok(mirror)
+}
+
+fn copy_tree(from: PathBuf, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(&from)? {
+        let entry = entry?;
+        let dest = to.join(entry.file_name());
+        // Follows links: the mirror must not point back into the AppImage.
+        if std::fs::metadata(entry.path())?.is_dir() {
+            copy_tree(entry.path(), &dest)?;
+        } else {
+            std::fs::copy(entry.path(), &dest)?;
+        }
+    }
+    Ok(())
 }
 
 pub struct CommandLineTool<'a> {
@@ -176,9 +266,11 @@ impl<'a> CommandLineTool<'a> {
     pub fn install(&self) -> InstallResult {
         match self.state() {
             LinkState::Installed => InstallResult::Installed,
-            LinkState::Unavailable => InstallResult::Refused(
-                "This copy of Qubit has no command to install. Move Qubit to Applications first.".into(),
-            ),
+            LinkState::Unavailable => InstallResult::Refused(if cfg!(target_os = "macos") {
+                "This copy of Qubit has no command to install. Move Qubit to Applications first.".into()
+            } else {
+                "This copy of Qubit has no command to install. Install Qubit first.".into()
+            }),
             LinkState::Taken => InstallResult::Refused(format!(
                 "{} is another program. Remove it, then install again.",
                 self.link.display()
@@ -205,7 +297,7 @@ fn normal(p: &Path) -> PathBuf {
 }
 
 /// What `osascript` says when the owner closes the password prompt.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const CANCELLED_MARKER: &str = "(-128)";
 /// How the script ends when something appeared at the link's path since it was checked.
 #[cfg_attr(windows, allow(dead_code))]
@@ -213,14 +305,14 @@ const TAKEN_STATUS: i32 = 73;
 
 /// An AppleScript string literal. The shell's own quoting is AppleScript's `quoted form of`, so a
 /// path with a space or a quote stays one argument.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn literal(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// The AppleScript that makes the link as an administrator. The path is checked again as root:
 /// the prompt can wait minutes, and `ln -f` would replace a program installed meanwhile.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn administrator_script(link: &Path, target: &Path) -> String {
     let link_s = link.to_string_lossy();
     let folder = link.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| "/".into());
@@ -240,7 +332,7 @@ pub fn administrator_script(link: &Path, target: &Path) -> String {
     )
 }
 
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn administrator_outcome(code: Option<i32>, stderr: &str) -> Result<(), LinkError> {
     if code == Some(0) {
         return Ok(());
@@ -282,6 +374,25 @@ impl Links for SystemLinks {
         std::os::unix::fs::symlink(target, path).map_err(map)
     }
 
+    #[cfg(not(target_os = "macos"))]
+    fn link_as_administrator(&self, path: &Path, target: &Path) -> Result<(), LinkError> {
+        let folder = path.parent().unwrap_or(Path::new("/"));
+        let out = Command::new("pkexec")
+            .args(["/bin/sh", "-c", &format!(r#"if [ -e "$1" ]; then exit {TAKEN_STATUS}; fi; mkdir -p "$2" && ln -sfn "$3" "$1""#), "sh"])
+            .arg(path)
+            .arg(folder)
+            .arg(target)
+            .output()
+            .map_err(|e| LinkError::Failed(e.to_string()))?;
+        match out.status.code() {
+            Some(0) => Ok(()),
+            Some(126) | Some(127) => Err(LinkError::Cancelled),
+            Some(TAKEN_STATUS) => Err(LinkError::Failed("Another program is there now. Remove it, then install again.".into())),
+            _ => Err(LinkError::Failed(String::from_utf8_lossy(&out.stderr).trim().to_string())),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
     fn link_as_administrator(&self, path: &Path, target: &Path) -> Result<(), LinkError> {
         let out = Command::new("/usr/bin/osascript")
             .args(["-e", &administrator_script(path, target)])
@@ -465,7 +576,22 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn linux_bundle_is_the_folder_with_version() {
+        let dir = std::env::temp_dir().join(format!("qubit-bundle-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        assert_eq!(location_problem(&dir), Some(LocationProblem::NotAppBundle));
+        assert_eq!(bundle_of(&dir.join("Qubit")), None);
+        std::fs::write(dir.join("VERSION"), "1.0.0").unwrap();
+        assert_eq!(location_problem(&dir), None);
+        assert_eq!(bundle_of(&dir.join("Qubit")), Some(dir.clone()));
+        assert_eq!(command_in(&dir), dir.join("bin/qubit"));
+        assert_eq!(resources_in(&dir), dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
     fn bundle_locations() {
         assert_eq!(location_problem(Path::new("/x/target/debug")), Some(LocationProblem::NotAppBundle));
         assert_eq!(

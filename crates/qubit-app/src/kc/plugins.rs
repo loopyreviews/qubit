@@ -120,7 +120,7 @@ fn plugin_path() -> OsString {
     #[cfg(not(windows))]
     let cur = std::env::var_os("PATH").unwrap_or_default();
     let mut parts: Vec<std::path::PathBuf> = std::env::split_paths(&cur).collect();
-    let extras: &[&str] = if cfg!(windows) { &[] } else { &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"] };
+    let extras: &[&str] = if cfg!(windows) { &[] } else { &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/snap/bin"] };
     for extra in extras {
         let p = std::path::PathBuf::from(extra);
         if !parts.contains(&p) {

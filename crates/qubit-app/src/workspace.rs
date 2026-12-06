@@ -2831,6 +2831,8 @@ impl Render for Workspace {
                         ),
                 )
             })
+            // Linux without server decorations: the frame's resize edges, above everything.
+            .children(crate::views::topbar::linux_resize_handles(window))
             .into_any_element()
     }
 }

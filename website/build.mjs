@@ -10,6 +10,7 @@ import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/pro
 import { extname, join } from "node:path";
 import { buildBlog } from "./blog/render.mjs";
 import { writeLlmsFull } from "./pages/llms-full.mjs";
+import { buildDownload } from "./pages/download.mjs";
 import { buildPages, writeLlms } from "./pages/render.mjs";
 
 const root = new URL(".", import.meta.url).pathname;
@@ -57,7 +58,8 @@ await cp(join(app, "dist", "app-assets"), join(out, "app-assets"), { recursive: 
 // The landing pages (pages/render.mjs), then the blog's pages, the home page's post cards and the
 // sitemap with both (blog/render.mjs), then llms.txt and llms-full.txt with both.
 const pages = await buildPages({ root, out });
-const posts = await buildBlog({ root, out, pages });
+const download = await buildDownload({ out });
+const posts = await buildBlog({ root, out, pages, extra: [download] });
 await writeLlms({ out, pages, posts });
 await writeLlmsFull({ root, out, pages, posts });
 

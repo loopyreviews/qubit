@@ -402,13 +402,11 @@ impl X11WindowState {
 
         let visual_set = find_visuals(xcb, x_screen_index);
 
-        let visual = match visual_set.transparent {
-            Some(visual) => visual,
-            None => {
-                log::warn!("Unable to find a transparent visual",);
-                visual_set.inherit
-            }
-        };
+        // Qubit: always the screen's own (opaque) visual. Mesa's software Vulkan (llvmpipe: VMs,
+        // machines without GPU drivers) shows nothing at all in a 32-bit ARGB window, and Qubit
+        // never draws a transparent window. See vendor/gpui/QUBIT.md.
+        let _ = visual_set.transparent;
+        let visual = visual_set.inherit;
         log::info!("Using {:?}", visual);
 
         let colormap = if visual.colormap != 0 {

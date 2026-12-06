@@ -289,7 +289,7 @@ impl Workspace {
             }
             Some(setup) => {
                 let setup = setup.clone();
-                let link = std::env::var("QUBIT_CLI_LINK").unwrap_or_else(|_| qubit_agent::cli_link::STANDARD_LINK.into());
+                let link = std::env::var("QUBIT_CLI_LINK").unwrap_or_else(|_| qubit_agent::cli_link::standard_link().display().to_string());
                 let (sub, right): (String, AnyElement) = match setup.cli {
                     LinkState::Installed => (
                         link.clone(),

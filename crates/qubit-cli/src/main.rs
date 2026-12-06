@@ -118,6 +118,35 @@ fn launch_app() -> Result<(), Failure> {
                 .map(|_| ())
                 .map_err(|e| unavailable(format!("couldn't start {}: {e}", app.display())));
         }
+        // Linux: `Qubit` beside this command's `bin` folder, or the AppImage it was mirrored from.
+        None if !cfg!(target_os = "macos") => {
+            let bundle = std::env::current_exe()
+                .ok()
+                .and_then(|e| e.canonicalize().ok())
+                .and_then(|e| Some(e.parent()?.parent()?.to_path_buf()));
+            let app = bundle
+                .as_ref()
+                .map(|b| b.join("Qubit"))
+                .filter(|p| p.is_file())
+                .or_else(|| {
+                    let noted = std::fs::read_to_string(bundle.as_ref()?.join("APPIMAGE")).ok()?;
+                    Some(std::path::PathBuf::from(noted.trim())).filter(|p| p.is_file())
+                })
+                .ok_or_else(|| unavailable("Qubit isn't installed. Get it from https://usequbit.app, then try again.".into()))?;
+            let mut cmd = std::process::Command::new(&app);
+            cmd.stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                cmd.process_group(0);
+            }
+            return cmd
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| unavailable(format!("couldn't start {}: {e}", app.display())));
+        }
         None => std::process::Command::new("/usr/bin/open")
             .args(["-g", "-b", proto::APP_BUNDLE_ID])
             .stdout(std::process::Stdio::null())

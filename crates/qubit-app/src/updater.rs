@@ -10,6 +10,10 @@
 //! (`Qubit.exe`, `bin\qubit.exe`, `VERSION`). It installs only if its size and SHA-256 match the
 //! feed and its `VERSION` is the feed's; when the release is Authenticode-signed, Windows must also
 //! accept `Qubit.exe`'s signature. A detached PowerShell script swaps the folder after Qubit exits.
+//!
+//! On Linux only the AppImage updates itself: the feed is `linux/latest-<arch>.json` and the
+//! download the new AppImage, installed over the old file if its size and SHA-256 match the feed and
+//! the `VERSION` inside it is the feed's. A `.deb` install belongs to the package manager.
 
 use crate::workspace::{Workspace, tokio_rt};
 use gpui::{Context, Window};
@@ -19,15 +23,26 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/latest.json";
 #[cfg(windows)]
 const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/windows/latest.json";
-const OS_NAME: &str = if cfg!(windows) { "Windows" } else { "macOS" };
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/linux/latest-aarch64.json";
+#[cfg(all(target_os = "linux", not(target_arch = "aarch64")))]
+const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/linux/latest-x86_64.json";
+const OS_NAME: &str = if cfg!(windows) {
+    "Windows"
+} else if cfg!(target_os = "macos") {
+    "macOS"
+} else {
+    "Linux"
+};
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const BUNDLE_ID: &str = "app.tryloopy.qubit";
 /// The designated requirement of a release build: this bundle id, a Developer ID certificate,
 /// issued to Loopy's team (A8X2693XRP).
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 const REQUIREMENT: &str = "identifier \"app.tryloopy.qubit\" and anchor apple generic \
     and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] \
     and certificate leaf[subject.OU] = \"A8X2693XRP\"";
@@ -331,7 +346,7 @@ fn launch_installer(dir: &Path, bundle: &Path, staged: &Path, relaunch: bool) ->
 }
 
 /// `install.sh <pid> <current app> <new app> <relaunch 0|1> <log>`
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 const INSTALL_SCRIPT: &str = r#"#!/bin/sh
 pid="$1"; current="$2"; new="$3"; relaunch="$4"; log="$5"
 exec >>"$log" 2>&1
@@ -349,6 +364,27 @@ else
   mv "$old" "$current"
 fi
 if [ "$relaunch" = 1 ]; then open "$current"; fi
+"#;
+
+/// `install.sh <pid> <current AppImage> <new AppImage> <relaunch 0|1> <log>`
+#[cfg(all(unix, not(target_os = "macos")))]
+const INSTALL_SCRIPT: &str = r#"#!/bin/sh
+pid="$1"; current="$2"; new="$3"; relaunch="$4"; log="$5"
+exec >>"$log" 2>&1
+echo "$(date) installing $new over $current"
+i=0
+while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+chmod 755 "$new"
+# Copy next to the old file first, so the final rename is atomic even across file systems.
+next="$current.qubit-new"
+if cp "$new" "$next" && mv -f "$next" "$current"; then
+  rm -f "$new"
+  echo "installed"
+else
+  rm -f "$next"
+  echo "could not replace $current"
+fi
+if [ "$relaunch" = 1 ]; then setsid "$current" >/dev/null 2>&1 < /dev/null & fi
 "#;
 
 /// The install folder this process runs from (the one holding `Qubit.exe`), if it can replace
@@ -374,8 +410,33 @@ fn running_bundle() -> Result<PathBuf, String> {
     }
 }
 
+/// The AppImage this process runs from (`$APPIMAGE`), if it can replace it.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn running_bundle() -> Result<PathBuf, String> {
+    let Some(image) = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()).map(PathBuf::from) else {
+        let exe = std::env::current_exe().map_err(|e| format!("finding Qubit: {e}"))?;
+        return Err(if exe.parent().is_some_and(|d| d.join("VERSION").is_file()) {
+            "Install the new .deb from usequbit.app/download to update".into()
+        } else {
+            "Updates install into an installed Qubit; this is a development build".into()
+        });
+    };
+    let parent = image.parent().ok_or("The AppImage has no folder")?;
+    let probe = parent.join(format!(".qubit-update-{}", std::process::id()));
+    match std::fs::write(&probe, b"") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+            Ok(image)
+        }
+        Err(_) => Err(format!(
+            "Qubit can't replace itself in {}. Download the new version from usequbit.app.",
+            parent.display()
+        )),
+    }
+}
+
 /// The Qubit.app this process runs from, if it can replace itself there.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn running_bundle() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| format!("finding Qubit.app: {e}"))?;
     let exe = exe.canonicalize().unwrap_or(exe);
@@ -420,7 +481,15 @@ fn updates_dir() -> PathBuf {
         return local.join("Qubit").join("Updates");
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    home.join("Library/Caches").join(BUNDLE_ID).join("Updates")
+    if cfg!(target_os = "macos") {
+        return home.join("Library/Caches").join(BUNDLE_ID).join("Updates");
+    }
+    std::env::var_os("XDG_CACHE_HOME")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".cache"))
+        .join("qubit")
+        .join("updates")
 }
 
 async fn fetch_and_stage(
@@ -539,8 +608,38 @@ fn verify(dir: &Path, zip: &Path, version: &str, skip_signature: bool) -> anyhow
     Ok(app)
 }
 
+/// Checks the downloaded AppImage: the `VERSION` packed inside it must be the feed's.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn verify(dir: &Path, zip: &Path, version: &str, _skip_signature: bool) -> anyhow::Result<PathBuf> {
+    use anyhow::{Context as _, bail};
+    use std::os::unix::fs::PermissionsExt;
+
+    let unpacked = dir.join("unpacked");
+    std::fs::create_dir_all(&unpacked)?;
+    let image = unpacked.join("Qubit.AppImage");
+    std::fs::rename(zip, &image).context("saving the update")?;
+    std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o755))?;
+    // The AppImage runtime unpacks matching files into ./squashfs-root without starting Qubit
+    // (and without FUSE). Its size and SHA-256 already matched the feed.
+    let out = Command::new(&image)
+        .args(["--appimage-extract", "usr/lib/qubit/VERSION"])
+        .current_dir(dir)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .context("reading the update's version")?;
+    let version_file = dir.join("squashfs-root/usr/lib/qubit/VERSION");
+    let shipped = std::fs::read_to_string(&version_file).context("reading the update's version");
+    let _ = std::fs::remove_dir_all(dir.join("squashfs-root"));
+    let shipped = shipped?;
+    if !out.success() || shipped.trim() != version {
+        bail!("the update is version {}, not {version}", shipped.trim());
+    }
+    Ok(image)
+}
+
 /// Unpacks the zip and checks the app inside before anything is allowed to run it.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn verify(dir: &Path, zip: &Path, version: &str, skip_signature: bool) -> anyhow::Result<PathBuf> {
     use anyhow::{Context as _, bail};
 
@@ -574,6 +673,7 @@ fn verify(dir: &Path, zip: &Path, version: &str, skip_signature: bool) -> anyhow
     Ok(app)
 }
 
+#[cfg(any(target_os = "macos", windows))]
 fn run(cmd: &str, args: &[&str]) -> anyhow::Result<String> {
     let mut command = Command::new(cmd);
     command.args(args);

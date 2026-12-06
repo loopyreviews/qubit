@@ -10,7 +10,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export const ORIGIN = "https://usequbit.app";
-const DOWNLOAD = "https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg";
+// The download page, which starts the visitor's download (pages/download.mjs).
+const DOWNLOAD = "/download?auto";
 const DOCS = "https://docs.usequbit.app";
 // Every blog screenshot is a 1600x1013 window capture (tools/blog-images.py checks).
 const SHOT_W = 1600;
@@ -110,7 +111,7 @@ export function cta() {
       <p class="lede">Free for one person. $60 a month for a team on Qubit Cloud, and free on your own server.</p>
     </div>
     <div class="cta">
-      <a class="btn btn-sm btn-light" href="${DOWNLOAD}"><svg class="ico ico-line ico-down" aria-hidden="true"><use href="#i-down"/></svg>Download for macOS</a>
+      <a class="btn btn-sm btn-light" href="${DOWNLOAD}"><svg class="ico ico-line ico-down" aria-hidden="true"><use href="#i-down"/></svg>Download</a>
       <a class="btn btn-sm btn-ghost" href="${DOCS}/quickstart">Quickstart<svg class="ico ico-line" aria-hidden="true"><use href="#i-arrow"/></svg></a>
     </div>
   </section>`;
@@ -131,8 +132,9 @@ export function chrome(home) {
   return { sprite, header, tail };
 }
 
-/** Renders the blog; `pages` (from pages/render.mjs) join the sitemap. Returns the posts. */
-export async function buildBlog({ root, out, pages = [] }) {
+/** Renders the blog; `pages` (from pages/render.mjs) and `extra` ({ path, date }) join the sitemap.
+ * Returns the posts. */
+export async function buildBlog({ root, out, pages = [], extra = [] }) {
   const posts = JSON.parse(await readFile(join(root, "blog", "posts.json"), "utf8"));
   const home = await readFile(join(out, "index.html"), "utf8");
   const { sprite, header, tail } = chrome(home);
@@ -221,7 +223,7 @@ ${header}
 <main>
   <section class="tile blog-head" aria-labelledby="blog-title">
     <h1 id="blog-title">Blog</h1>
-    <p class="lede">How Qubit compares with Termius, Lens, Infisical, Teleport, k9s and Headlamp, and what's new in Qubit. Qubit is a native Mac app for SSH hosts, terminals and Kubernetes, with an end-to-end encrypted vault you can share with your team.</p>
+    <p class="lede">How Qubit compares with Termius, Lens, Infisical, Teleport, k9s and Headlamp, and what's new in Qubit. Qubit is a native app for SSH hosts, terminals and Kubernetes on Mac, Windows and Linux, with an end-to-end encrypted vault you can share with your team.</p>
   </section>
   <section class="post-grid post-grid-index${indexLead(posts.length)}" aria-label="Posts">
 ${posts.map((p, i) => card(p, { level: "h2", lazy: i > 2 })).join("\n")}
@@ -241,6 +243,7 @@ ${tail}`;
     ["/", latest],
     ["/blog", latest],
     ...pages.map((p) => [p.path, p.updated ?? p.date]),
+    ...extra.map((p) => [p.path, p.date ?? latest]),
     ...posts.map((p) => [`/blog/${p.slug}`, p.updated ?? p.date]),
   ];
   await writeFile(

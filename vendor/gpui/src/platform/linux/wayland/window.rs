@@ -1070,7 +1070,9 @@ impl PlatformWindow for WaylandWindow {
 
     fn request_decorations(&self, decorations: WindowDecorations) {
         let mut state = self.borrow_mut();
-        state.decorations = decorations;
+        // Qubit: without xdg-decoration (GNOME's mutter) nothing draws a server frame, so the
+        // window is client-decorated whatever was asked. See vendor/gpui/QUBIT.md.
+        state.decorations = if state.decoration.is_some() { decorations } else { WindowDecorations::Client };
         if let Some(decoration) = state.decoration.as_ref() {
             decoration.set_mode(decorations.to_xdg());
             update_window(state);

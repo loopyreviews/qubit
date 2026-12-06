@@ -180,7 +180,7 @@ pub fn shells() -> Vec<Option<String>> {
         }
         return out;
     }
-    for s in ["/bin/zsh", "/bin/bash", "/opt/homebrew/bin/fish", "/usr/local/bin/fish", "/opt/homebrew/bin/nu", "/usr/local/bin/nu"] {
+    for s in ["/bin/zsh", "/bin/bash", "/opt/homebrew/bin/fish", "/usr/local/bin/fish", "/usr/bin/fish", "/opt/homebrew/bin/nu", "/usr/local/bin/nu"] {
         if std::path::Path::new(s).exists() {
             out.push(Some(s.to_string()));
         }
