@@ -338,6 +338,11 @@ impl SshWorkspace {
                 (up.done, up.total, up.finished, up.dest) = (2_048_000, 2_048_000, true, "/home/deploy".into());
                 self.transfers.push(up);
                 self.set_view(SshView::Sftp, window, cx);
+                // QUBIT_SFTP_PATH=<text> shows the path bar being typed in.
+                if let Ok(typed) = std::env::var("QUBIT_SFTP_PATH") {
+                    self.sftp_begin_path_edit(window, cx);
+                    self.set_val(super::F::SftpPath, &typed, cx);
+                }
             }
             "editor" => {
                 self.set_view(SshView::Hosts, window, cx);

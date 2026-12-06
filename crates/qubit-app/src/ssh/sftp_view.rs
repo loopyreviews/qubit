@@ -165,8 +165,13 @@ fn demo_text(name: &str) -> &'static str {
 impl SshWorkspace {
     /// Open a file of the current folder in the split pane, or bring its tab forward.
     pub(crate) fn sftp_open_file(&mut self, e: &RemoteEntry, cx: &mut Context<Self>) {
+        let Some(cwd) = self.sftp.as_ref().map(|st| st.cwd.clone()) else { return };
+        self.sftp_open_path(join(&cwd, &e.name), e, cx);
+    }
+
+    /// Open the file at `path` (described by `e`) in the split pane, or bring its tab forward.
+    pub(crate) fn sftp_open_path(&mut self, path: String, e: &RemoteEntry, cx: &mut Context<Self>) {
         let Some(st) = self.sftp.as_mut() else { return };
-        let path = join(&st.cwd, &e.name);
         if let Some(ix) = st.files.iter().position(|f| f.path == path) {
             st.active = ix;
             cx.notify();

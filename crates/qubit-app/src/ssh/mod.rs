@@ -211,10 +211,12 @@ pub enum F {
     Prompt1,
     Prompt2,
     Prompt3,
+    // SFTP
+    SftpPath,
 }
 
 impl F {
-    const ALL: [F; 46] = [
+    const ALL: [F; 47] = [
         F::Filter,
         F::PickerQuery,
         F::ObName,
@@ -261,6 +263,7 @@ impl F {
         F::Prompt1,
         F::Prompt2,
         F::Prompt3,
+        F::SftpPath,
     ];
 
     fn placeholder(self) -> &'static str {
@@ -308,6 +311,7 @@ impl F {
             F::PTtl => "8",
             F::TotpCode => "123456",
             F::Prompt0 | F::Prompt1 | F::Prompt2 | F::Prompt3 => "Answer",
+            F::SftpPath => "/path/to/folder or file",
         }
     }
 
@@ -331,7 +335,7 @@ impl F {
     fn mono(self) -> bool {
         matches!(
             self,
-            F::KPrivate | F::SScript | F::RecoverKey | F::ObTotp | F::TotpCode | F::PPrincipals | F::PHosts
+            F::KPrivate | F::SScript | F::RecoverKey | F::ObTotp | F::TotpCode | F::PPrincipals | F::PHosts | F::SftpPath
         )
     }
 
@@ -991,12 +995,15 @@ impl SshWorkspace {
             F::UnlockPassword => self.submit_unlock(cx),
             F::RecoverKey | F::RecoverPassword => self.submit_recover(cx),
             f if f.is_host_editor() => self.flush_autosave(cx),
+            F::SftpPath => self.sftp_submit_path(window, cx),
             _ => self.modal_submit(window, cx),
         }
     }
 
     fn on_input_escaped(&mut self, f: F, window: &mut Window, cx: &mut Context<Self>) {
-        if f == F::Filter {
+        if f == F::SftpPath {
+            self.sftp_end_path_edit(window, cx);
+        } else if f == F::Filter {
             if self.filter.is_empty() {
                 window.blur();
             }

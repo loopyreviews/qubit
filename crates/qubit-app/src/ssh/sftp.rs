@@ -62,6 +62,11 @@ pub struct SftpState {
     /// Width of the file pane, and the pointer x and width a resize started from.
     pub split_w: f32,
     pub split_drag: Option<(f32, f32)>,
+    /// The path bar is a text field (double-clicked), and whether it has had focus yet.
+    pub path_edit: bool,
+    path_focused: bool,
+    /// Remote home, for paths starting with `~`.
+    pub home: String,
 }
 
 impl SftpState {
@@ -90,6 +95,9 @@ impl SftpState {
             next_file: 0,
             split_w: 560.0,
             split_drag: None,
+            path_edit: false,
+            path_focused: false,
+            home: String::new(),
         }
     }
 
@@ -184,6 +192,7 @@ impl SshWorkspace {
                     if let Some(st) = s.sftp.as_mut().filter(|st| st.tab_id == tab_id) {
                         st.session = Some(session);
                         st.cwd = home.clone();
+                        st.home = home.clone();
                     }
                     s.sftp_list(home, cx);
                 }
@@ -526,6 +535,80 @@ impl SshWorkspace {
         .detach();
     }
 
+    // -----------------------------------------------------------------------------------
+    // Typed paths
+    // -----------------------------------------------------------------------------------
+
+    pub(crate) fn sftp_begin_path_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(st) = self.sftp.as_mut() else { return };
+        let dir = st.pending.clone().unwrap_or_else(|| st.cwd.clone());
+        st.path_edit = true;
+        st.path_focused = false;
+        st.menu = None;
+        self.set_val(F::SftpPath, &dir, cx);
+        self.inputs[&F::SftpPath].update(cx, |i, cx| i.select_everything(cx));
+        self.focus(F::SftpPath, window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn sftp_end_path_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(st) = self.sftp.as_mut() {
+            st.path_edit = false;
+        }
+        window.blur();
+        cx.notify();
+    }
+
+    /// Go to the typed path: a folder opens in the list, a file opens its folder and then the
+    /// file in the pane (archives extract).
+    pub(crate) fn sftp_submit_path(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.val(F::SftpPath, cx);
+        let Some(st) = self.sftp.as_ref() else { return };
+        let path = resolve_path(&typed, &st.cwd, &st.home);
+        self.sftp_end_path_edit(window, cx);
+        let Some(st) = self.sftp.as_ref() else { return };
+        if path == st.cwd {
+            return;
+        }
+        let Some(session) = st.session.clone() else {
+            // Demo: everything is a folder.
+            self.sftp_list(path, cx);
+            return;
+        };
+        let p = path.clone();
+        self.spawn_tokio(
+            cx,
+            async move {
+                match session.list_dir(&p).await {
+                    Ok(_) => Ok(None),
+                    Err(e) => {
+                        let name = p.rsplit('/').next().unwrap_or_default().to_string();
+                        let file = session.list_dir(&parent(&p)).await.ok().and_then(|es| es.into_iter().find(|x| x.name == name && !x.is_dir));
+                        file.map(Some).ok_or(e)
+                    }
+                }
+            },
+            move |s, res, cx| match res {
+                Ok(None) => s.sftp_list(path, cx),
+                Ok(Some(file)) => {
+                    let dir = parent(&path);
+                    if s.sftp.as_ref().is_some_and(|st| st.cwd != dir) {
+                        s.sftp_list(dir, cx);
+                    }
+                    if let Some(st) = s.sftp.as_mut() {
+                        st.selected = HashSet::from([file.name.clone()]);
+                    }
+                    if archive_of(&file.name).is_some() {
+                        s.toast(format!("{} is an archive: double-click it to extract", file.name), cx);
+                    } else {
+                        s.sftp_open_path(path, &file, cx);
+                    }
+                }
+                Err(e) => s.toast(format!("Can't open {path}: {e:#}"), cx),
+            },
+        );
+    }
+
     fn sftp_open_entry(&mut self, e: &RemoteEntry, cx: &mut Context<Self>) {
         let Some(st) = self.sftp.as_ref() else { return };
         let base = st.pending.clone().unwrap_or_else(|| st.cwd.clone());
@@ -592,6 +675,15 @@ impl SshWorkspace {
         let scroll = st.scroll.clone();
         let multi = st.selected.len();
 
+        // Clicking away from the path field puts the breadcrumb back.
+        let focused = self.is_focused(F::SftpPath, window, cx);
+        let path_edit = st.path_edit && !(st.path_focused && !focused);
+        let st = self.sftp.as_mut().expect("checked above");
+        if st.path_edit && !path_edit {
+            st.path_edit = false;
+        } else if path_edit && focused {
+            st.path_focused = true;
+        }
         // Breadcrumb: each segment navigates.
         let mut crumbs: Vec<AnyElement> = Vec::new();
         let mut acc = String::new();
@@ -605,6 +697,42 @@ impl SshWorkspace {
             }
             crumbs.push(crumb(SharedString::from(format!("sftp-crumb-{i}")), seg.clone(), last, acc.clone(), &t, cx));
         }
+
+        // Double-click the breadcrumb (or the space after it) to type a path instead.
+        let path_bar: AnyElement = if path_edit {
+            div()
+                .flex_1()
+                .min_w_0()
+                .h(px(28.0))
+                .px(px(10.0))
+                .flex()
+                .items_center()
+                .gap(px(7.0))
+                .rounded(px(999.0))
+                .bg(t.card)
+                .border_1()
+                .border_color(t.rule_strong)
+                .child(qubit_icon("folder", 13.0, t.muted))
+                .child(div().flex_1().min_w_0().child(self.input(F::SftpPath).clone()))
+                .into_any_element()
+        } else {
+            div()
+                .id("sftp-crumbs")
+                .flex()
+                .items_center()
+                .gap(px(2.0))
+                .min_w_0()
+                .flex_1()
+                .h(px(26.0))
+                .overflow_hidden()
+                .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| {
+                    if ev.click_count() >= 2 {
+                        this.sftp_begin_path_edit(window, cx);
+                    }
+                }))
+                .children(crumbs)
+                .into_any_element()
+        };
 
         let header = page_header(
             title,
@@ -642,7 +770,7 @@ impl SshWorkspace {
                 })),
             )
             .child(icon_btn("sftp-refresh", "refresh", &t).on_click(cx.listener(|this, _, _, cx| this.sftp_refresh(cx))))
-            .child(div().flex().items_center().gap(px(2.0)).min_w_0().flex_1().overflow_hidden().children(crumbs))
+            .child(path_bar)
             .when(loading && !navigating && count > 0, |d| d.child(qubit_spinner(13.0, t.muted, window, cx)));
 
         // While a folder opens: the old listing dims and a spinner sits over it. Eased in, so
@@ -1169,9 +1297,41 @@ fn crumb(id: impl Into<gpui::ElementId>, label: String, last: bool, path: String
         .text_color(if last { t.ink } else { t.muted })
         .cursor_pointer()
         .hover(|s| s.bg(t.hover))
-        .on_click(cx.listener(move |this, _, _, cx| this.sftp_list(path.clone(), cx)))
+        .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+            if ev.click_count() == 1 {
+                this.sftp_list(path.clone(), cx);
+            }
+        }))
         .child(label)
         .into_any_element()
+}
+
+/// An absolute, normalised remote path from what was typed: `~` is the home folder, a relative
+/// path is taken from `cwd`, and `.` / `..` are resolved.
+pub fn resolve_path(typed: &str, cwd: &str, home: &str) -> String {
+    let typed = typed.trim();
+    let full = if typed.is_empty() {
+        cwd.to_string()
+    } else if typed == "~" {
+        home.to_string()
+    } else if let Some(rest) = typed.strip_prefix("~/") {
+        join(home, rest)
+    } else if typed.starts_with('/') {
+        typed.to_string()
+    } else {
+        join(cwd, typed)
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in full.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    format!("/{}", parts.join("/"))
 }
 
 fn unique_download_path(name: &str) -> PathBuf {
@@ -1187,4 +1347,21 @@ fn unique_download_path(name: &str) -> PathBuf {
         n += 1;
     }
     p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_path;
+
+    #[test]
+    fn typed_paths() {
+        let (cwd, home) = ("/home/deploy/app", "/home/deploy");
+        assert_eq!(resolve_path("/etc/nginx/", cwd, home), "/etc/nginx");
+        assert_eq!(resolve_path("~", cwd, home), "/home/deploy");
+        assert_eq!(resolve_path("~/logs", cwd, home), "/home/deploy/logs");
+        assert_eq!(resolve_path("../backups/./x", cwd, home), "/home/deploy/backups/x");
+        assert_eq!(resolve_path("src", cwd, home), "/home/deploy/app/src");
+        assert_eq!(resolve_path("/../..", cwd, home), "/");
+        assert_eq!(resolve_path("  ", cwd, home), "/home/deploy/app");
+    }
 }
