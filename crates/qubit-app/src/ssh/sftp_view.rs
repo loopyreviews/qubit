@@ -13,7 +13,7 @@ use gpui::{
     MouseMoveEvent, ObjectFit, SharedString, Subscription, Window, div, img, prelude::*,
 };
 use qubit_model::RemoteEntry;
-use qubit_ui::{FONT_MONO, FONT_SANS, QubitTheme, Spring, alpha, qubit_icon, qubit_spinner, spring, spring_from, spx as px};
+use qubit_ui::{FONT_MONO, FONT_SANS, QubitTheme, Spring, alpha, qubit_icon, spring, spring_from, spx as px};
 use std::sync::Arc;
 
 /// Text past this size isn't opened (offered as a download instead).
@@ -693,9 +693,12 @@ impl SshWorkspace {
                 .into_any_element()
         };
         let content: AnyElement = match &f.body {
-            FileBody::Loading => {
-                div().flex_1().flex().items_center().justify_center().child(qubit_spinner(18.0, t.obsidian_muted, window, cx)).into_any_element()
-            }
+            FileBody::Loading => div()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .child(qubit_ui::skeleton(window, cx).child(qubit_ui::skeleton_lines(28, true, qubit_ui::obsidian_bone_color(&t))))
+                .into_any_element(),
             FileBody::Text { editor, .. } => div().flex_1().min_h_0().child(editor.clone()).into_any_element(),
             FileBody::Image(image) => div()
                 .flex_1()

@@ -46,7 +46,7 @@ impl Workspace {
 
         let header = widgets::page_header(
             "API Resources",
-            Some(count),
+            (!(self.kb.kinds.is_empty() && self.kb.discovering)).then_some(count),
             enter_p,
             self.kb_ns_chip(cx)
                 .into_iter()
@@ -102,10 +102,41 @@ impl Workspace {
             );
         }
 
-        let body = if empty {
-            let (icon, title, line): (&str, &str, Option<String>) = if self.kb.discovering {
-                ("loader-2", "Discovering API resources…", None)
-            } else if let Some(e) = &self.kb.discovery_error {
+        let header_row = || {
+            div()
+                .flex()
+                .items_center()
+                .h(px(36.0))
+                .mx(px(8.0))
+                .mt(px(8.0))
+                .mb(px(4.0))
+                .px(px(14.0))
+                .rounded(px(999.0))
+                .bg(t.pane)
+                .gap(px(10.0))
+                .text_size(px(11.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.muted)
+                .child(div().flex_1().child("KIND"))
+                .child(div().w(px(COL_RESOURCE)).child("RESOURCE"))
+                .child(div().w(px(COL_SHORT)).child("SHORT NAMES"))
+                .child(div().w(px(COL_SCOPE)).child("SCOPE"))
+        };
+        let body = if empty && self.kb.discovering {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(header_row())
+                .child(super::table::table_skeleton(
+                    &[(0, "", COL_RESOURCE), (1, "", COL_SHORT), (2, "", COL_SCOPE)],
+                    window,
+                    cx,
+                ))
+                .into_any_element()
+        } else if empty {
+            let (icon, title, line): (&str, &str, Option<String>) = if let Some(e) = &self.kb.discovery_error {
                 ("alert-triangle", "Discovery failed", Some(e.clone()))
             } else {
                 ("search", "No kinds match", None)
@@ -118,26 +149,7 @@ impl Workspace {
                 .flex_1()
                 .min_h_0()
                 // Column header, styled like the resource table's.
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .h(px(36.0))
-                        .mx(px(8.0))
-                        .mt(px(8.0))
-                        .mb(px(4.0))
-                        .px(px(14.0))
-                        .rounded(px(999.0))
-                        .bg(t.pane)
-                        .gap(px(10.0))
-                        .text_size(px(11.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.muted)
-                        .child(div().flex_1().child("KIND"))
-                        .child(div().w(px(COL_RESOURCE)).child("RESOURCE"))
-                        .child(div().w(px(COL_SHORT)).child("SHORT NAMES"))
-                        .child(div().w(px(COL_SCOPE)).child("SCOPE")),
-                )
+                .child(header_row())
                 .when(!self.kb.warnings.is_empty(), |d| {
                     d.child(
                         div()

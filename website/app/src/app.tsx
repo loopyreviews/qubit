@@ -9,8 +9,8 @@ import { AuditPage } from "./pages/audit.tsx";
 import { BillingPage } from "./pages/billing.tsx";
 import { MagicPage } from "./pages/magic.tsx";
 import { MembersPage } from "./pages/members.tsx";
-import { SetupPage } from "./pages/setup.tsx";
-import { SignInPage } from "./pages/signin.tsx";
+import { SetupPage, SetupSkeleton } from "./pages/setup.tsx";
+import { SignInPage, SignInSkeleton } from "./pages/signin.tsx";
 import { navigate, orgPath, parseRoute, safeNext, signinPath, useLocation } from "./router.ts";
 import { useSession } from "./session.tsx";
 import { Shell } from "./shell/shell.tsx";
@@ -39,12 +39,7 @@ export function App() {
     }
   }, [route, session.orgs]);
 
-  if (session.status === "loading" || redirect) {
-    return route.name === "signin" || route.name === "magic" || route.name === "setup" ? null : <LoadingShell />;
-  }
-  if (route.name === "setup") {
-    return <SetupPage />;
-  }
+  // An email link works on its own; everything else waits for the session, in the shape it'll take.
   if (route.name === "magic") {
     return (
       <MagicPage
@@ -53,6 +48,13 @@ export function App() {
         }}
       />
     );
+  }
+  if (session.status === "loading" || redirect) {
+    const next = redirect ? parseRoute(new URL(redirect, location.origin).pathname).name : route.name;
+    return next === "setup" ? <SetupSkeleton /> : next === "signin" ? <SignInSkeleton /> : <LoadingShell />;
+  }
+  if (route.name === "setup") {
+    return <SetupPage />;
   }
   if (session.status === "error") {
     return (
@@ -165,28 +167,54 @@ function useRedirect(route: ReturnType<typeof parseRoute>, url: URL, session: Re
   return null;
 }
 
+/** The dashboard's frame in bones while the session loads: top bar, sidebar groups, a page of rows. */
 function LoadingShell() {
+  const groups = [
+    { title: 96, rows: [64, 52, 70] },
+    { title: 58, rows: [54] },
+  ];
   return (
-    <div className="app">
+    <div className="app" aria-busy="true" aria-label="Loading">
       <header className="topbar">
         <div className="topbar-left">
-          <Lockup height={22} />
+          <span className="brand">
+            <Lockup height={22} />
+          </span>
+          <Bone w={132} h={30} round />
+        </div>
+        <div className="topbar-right">
+          <span className="mobile-only">
+            <Bone w={28} h={28} round />
+          </span>
+          <Bone w={28} h={28} round />
+          <Bone w={28} h={28} round />
         </div>
       </header>
       <div className="bento">
         <nav className="sidebar pane" aria-hidden="true">
-          <div className="nav-group">
-            <Bone w={90} h={12} />
-            <Bone w={140} h={10} />
-            <Bone w={120} h={10} />
-          </div>
+          {groups.map((g, gi) => (
+            <div key={gi} className="nav-group">
+              <span className="nav-group-title">
+                <Bone w={g.title} h={11} />
+              </span>
+              <div className="nav-rows">
+                {g.rows.map((w, i) => (
+                  <span key={i} className="nav-row">
+                    <Bone w={13} h={13} />
+                    <Bone w={w} h={9} />
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
         </nav>
         <main className="content pane">
           <header className="page-header">
             <Bone w={140} h={22} />
+            <Bone w={84} h={30} round />
           </header>
           <Card>
-            <RowsSkeleton rows={4} />
+            <RowsSkeleton rows={5} />
           </Card>
         </main>
       </div>

@@ -13,7 +13,7 @@ use qubit_kube::helm_ops::{self, HelmOpError, HelmRevision};
 use qubit_kube::ResourceRow;
 use qubit_ui::{
     FONT_MONO, FONT_SANS, QubitTheme, alpha, hex, qubit_obsidian_pane, qubit_obsidian_pill,
-    qubit_spinner, selectable_highlighted_text, spx as px, yaml_document_highlights,
+    selectable_highlighted_text, spx as px, yaml_document_highlights,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -310,7 +310,11 @@ impl Workspace {
         };
 
         let body: AnyElement = if h.loading {
-            muted("Loading release".into()).child(qubit_spinner(12.0, t.obsidian_muted, window, cx)).into_any_element()
+            qubit_ui::skeleton(window, cx)
+                .size_full()
+                .overflow_hidden()
+                .child(qubit_ui::skeleton_lines(18, true, qubit_ui::obsidian_bone_color(&t)))
+                .into_any_element()
         } else if let Some(err) = &h.error {
             div()
                 .p(px(14.0))

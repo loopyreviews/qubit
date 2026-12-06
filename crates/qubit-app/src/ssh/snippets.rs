@@ -152,6 +152,9 @@ impl SshWorkspace {
             ],
             &t,
         );
+        if total == 0 && self.first_sync_pending() {
+            return list_page(header, self.sync_skeleton(qubit_ui::SkelRow::LIST, window, cx), &t);
+        }
         if total == 0 {
             return list_page(
                 header,

@@ -24,6 +24,9 @@ pub struct OrgData {
     pub ca_key: Option<String>,
     pub ca_error: Option<String>,
     pub loaded_for: Option<OrgId>,
+    /// A fetch of the org list, or of the active org's members/policies/audit, is in flight.
+    pub orgs_loading: bool,
+    pub details_loading: bool,
 }
 
 const INVITE_ROLES: [(Role, &str); 3] = [
@@ -41,8 +44,23 @@ impl SshWorkspace {
         self.active_org().map(|o| o.my_role).unwrap_or(Role::ReadOnly)
     }
 
+    /// The active org's details haven't arrived yet: its pages draw skeletons, not "No events yet".
+    fn org_details_pending(&self) -> bool {
+        self.org.details_loading && self.org.loaded_for != self.org.active
+    }
+
     pub fn load_orgs(&mut self, cx: &mut Context<Self>) {
-        self.vault_op(cx, "Loading organizations", |v| async move { v.orgs().await }, |s, orgs, cx| {
+        self.org.orgs_loading = true;
+        self.with_vault(cx, |v| async move { v.orgs().await }, |s, res, cx| {
+            s.org.orgs_loading = false;
+            let orgs = match res {
+                Ok(orgs) => orgs,
+                Err(e) => {
+                    s.toast(format!("Loading organizations failed: {e:#}"), cx);
+                    cx.notify();
+                    return;
+                }
+            };
             s.org.orgs = orgs;
             if s.org.active.is_none_or(|a| !s.org.orgs.iter().any(|o| o.id == a)) {
                 s.org.active = s.org.orgs.first().map(|o| o.id);
@@ -59,9 +77,9 @@ impl SshWorkspace {
         if self.demo && self.org.loaded_for == Some(org) {
             return;
         }
-        self.vault_op(
+        self.org.details_loading = true;
+        self.with_vault(
             cx,
-            "Loading the organization",
             move |v| async move {
                 let members = v.members(org).await?;
                 let invites = v.pending_invites(org).await.unwrap_or_default();
@@ -69,10 +87,19 @@ impl SshWorkspace {
                 let audit = v.audit_log(org).await.unwrap_or_default();
                 Ok((members, invites, policies, audit))
             },
-            move |s, (members, invites, policies, audit), cx| {
+            move |s, res, cx| {
                 if s.org.active != Some(org) {
                     return;
                 }
+                s.org.details_loading = false;
+                let (members, invites, policies, audit) = match res {
+                    Ok(v) => v,
+                    Err(e) => {
+                        s.toast(format!("Loading the organization failed: {e:#}"), cx);
+                        cx.notify();
+                        return;
+                    }
+                };
                 s.org.members = members;
                 s.org.invites = invites;
                 s.org.policies = policies;
@@ -510,6 +537,11 @@ impl SshWorkspace {
 
     pub(crate) fn render_org(&mut self, enter: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
+        if self.org.orgs.is_empty() && self.org.orgs_loading {
+            let header = page_header(self.view.label(), None, enter, vec![], &t);
+            let body = qubit_ui::skeleton(window, cx).child(qubit_ui::skeleton_list(8, qubit_ui::SkelRow::PERSON, qubit_ui::bone_color(&t)));
+            return list_page(header, body, &t).into_any_element();
+        }
         if self.org.orgs.is_empty() {
             let header = page_header(self.view.label(), None, enter, vec![], &t);
             return list_page(
@@ -571,7 +603,7 @@ impl SshWorkspace {
         let picker = self.org_picker(window, cx);
         let header = page_header(
             "Members",
-            Some(self.org.members.len().to_string()),
+            (!self.org_details_pending()).then(|| self.org.members.len().to_string()),
             enter,
             vec![
                 picker,
@@ -681,6 +713,10 @@ impl SshWorkspace {
             );
         }
 
+        if self.org_details_pending() {
+            let body = qubit_ui::skeleton(window, cx).child(qubit_ui::skeleton_list(8, qubit_ui::SkelRow::PERSON, qubit_ui::bone_color(&t)));
+            return list_page(header, body, &t);
+        }
         let body = div()
             .id("mem-scroll")
             .size_full()
@@ -819,7 +855,11 @@ impl SshWorkspace {
                 row_settle(row, ix, settle).into_any_element()
             })
             .collect();
-        let body = if rows.is_empty() {
+        let body = if rows.is_empty() && self.org_details_pending() {
+            qubit_ui::skeleton(window, cx)
+                .child(qubit_ui::skeleton_list(6, qubit_ui::SkelRow { height: 44.0, lead: Some((15.0, false)), sub: false, trailing: &[60.0, 60.0] }, qubit_ui::bone_color(&t)))
+                .into_any_element()
+        } else if rows.is_empty() {
             empty_state(
                 "shield-check",
                 "No policies",
@@ -877,7 +917,35 @@ impl SshWorkspace {
                     .into_any_element()
             }
             (None, Some(e)) => empty_state("certificate", "Certificate authority unavailable", Some(e.clone().into()), None, &t).into_any_element(),
-            (None, None) => empty_state("certificate", "Loading…", None, None, &t).into_any_element(),
+            // The two sections to come: a title and a dark code block each.
+            (None, None) => {
+                let (c, oc) = (qubit_ui::bone_color(&t), qubit_ui::obsidian_bone_color(&t));
+                let section = |lines: usize| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.0))
+                        .child(qubit_ui::bone(110.0, 10.0, c))
+                        .child(
+                            div()
+                                .rounded(px(10.0))
+                                .bg(t.obsidian)
+                                .p(px(12.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(9.0))
+                                .children((0..lines).map(move |i| qubit_ui::bone_rel(0.45 + 0.5 * qubit_ui::bone_width(i + lines), 8.0, oc))),
+                        )
+                };
+                qubit_ui::skeleton(window, cx)
+                    .p(px(16.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(18.0))
+                    .child(section(2))
+                    .child(section(3))
+                    .into_any_element()
+            }
         };
         list_page(header, body, &t)
     }
@@ -896,7 +964,7 @@ impl SshWorkspace {
         let picker = self.org_picker(window, cx);
         let header = page_header(
             "Audit log",
-            Some(self.org.audit.len().to_string()),
+            (!self.org_details_pending()).then(|| self.org.audit.len().to_string()),
             enter,
             vec![picker, search_field(self.input(F::Filter), 200.0, &t).into_any_element()],
             &t,
@@ -916,7 +984,11 @@ impl SshWorkspace {
                 row_settle(row, ix, settle).into_any_element()
             })
             .collect();
-        let body = if rows.is_empty() {
+        let body = if rows.is_empty() && self.org_details_pending() {
+            qubit_ui::skeleton(window, cx)
+                .child(qubit_ui::skeleton_list(12, qubit_ui::SkelRow { height: 40.0, lead: Some((22.0, true)), sub: false, trailing: &[86.0, 40.0] }, qubit_ui::bone_color(&t)))
+                .into_any_element()
+        } else if rows.is_empty() {
             empty_state("history", if q.is_empty() { "No events yet" } else { "No events match" }, None, None, &t).into_any_element()
         } else {
             div().id("audit-scroll").size_full().overflow_y_scroll().py(px(6.0)).children(rows).into_any_element()

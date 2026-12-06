@@ -455,7 +455,9 @@ impl Workspace {
                     .min_h_0()
                     .mt(px(6.0))
                     .when(loading, |d| {
-                        d.flex().items_center().justify_center().child(qubit_spinner(16.0, t.obsidian_muted, window, cx))
+                        d.overflow_hidden().child(
+                            qubit_ui::skeleton(window, cx).child(qubit_ui::skeleton_lines(24, true, qubit_ui::obsidian_bone_color(&t))),
+                        )
                     })
                     .when(!loading, |d| d.child(editor)),
             )

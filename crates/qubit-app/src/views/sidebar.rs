@@ -11,6 +11,8 @@ use qubit_ui::{
 
 impl Workspace {
     pub(crate) fn render_sidebar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let bone_c = qubit_ui::bone_color(&QubitTheme::of(cx));
+        let pulse = if self.loading || self.fetching { qubit_ui::skeleton_pulse(window, cx) } else { 1.0 };
         let t = QubitTheme::of(cx);
         let ns_filter = self.selected_namespace.as_deref();
 
@@ -154,6 +156,7 @@ impl Workspace {
                                         })
                                         .children(group.kinds().iter().copied().map(|kind| {
                                             let active = self.kb_sidebar_kind() == kind;
+                                            let pending = self.kind_pending(kind);
                                             let count = match kind {
                                                 ResourceKind::PortForwards => self.ka.forwards.len(),
                                                 ResourceKind::Forwards => self.forwards.list.len(),
@@ -205,7 +208,8 @@ impl Workspace {
                                                         .font_family(FONT_SANS)
                                                         .text_size(px(11.5))
                                                         .text_color(if is_warn { t.warn } else { t.muted })
-                                                        .child(count.to_string()),
+                                                        .when(pending, |d| d.opacity(pulse).child(qubit_ui::bone(14.0, 7.0, bone_c)))
+                                                        .when(!pending, |d| d.child(count.to_string())),
                                                 )
                                             })
                                         })),

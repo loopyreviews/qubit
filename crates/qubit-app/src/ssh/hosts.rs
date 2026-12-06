@@ -533,7 +533,9 @@ impl SshWorkspace {
 
         let status = self.host_session_status();
         let selected = self.selected_host;
-        let body = if total == 0 {
+        let body = if total == 0 && self.first_sync_pending() {
+            self.sync_skeleton(qubit_ui::SkelRow { height: 52.0, lead: Some((28.0, false)), sub: true, trailing: &[] }, window, cx).into_any_element()
+        } else if total == 0 {
             empty_state(
                 "server",
                 "No hosts yet",

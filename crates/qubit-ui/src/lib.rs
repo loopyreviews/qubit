@@ -7,6 +7,7 @@ pub mod file_icons;
 pub mod input;
 pub mod motion;
 pub mod selectable;
+pub mod skeleton;
 pub mod syntax;
 pub mod terminal;
 pub mod theme;
@@ -23,6 +24,10 @@ pub use selectable::{
     GlobalTextSelection, SelectableText, active_selected_text, clear_active_selection,
     register_selection_focus, select_all_active_text, selectable_highlighted_text,
     selectable_line, selectable_text,
+};
+pub use skeleton::{
+    SkelRow, bone, bone_color, bone_rel, bone_round, bone_width, obsidian_bone_color, row_fade, skeleton, skeleton_lines,
+    skeleton_list, skeleton_pulse,
 };
 pub use syntax::{
     cli_command_highlights, highlight_cli_command, highlight_log_line, highlight_yaml_line,

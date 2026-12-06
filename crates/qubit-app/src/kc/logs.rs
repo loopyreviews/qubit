@@ -24,7 +24,7 @@ use qubit_ui::{
 use std::collections::{HashSet, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Lines kept in memory; older lines are dropped from the front.
 pub const MAX_LINES: usize = 200_000;
@@ -178,6 +178,9 @@ pub struct LogView {
     containers_seen: HashSet<Arc<str>>,
     pub error: Option<String>,
     pub generation: u64,
+    /// When the current stream opened. The tail arrives within moments; until then (or a few
+    /// seconds of silence) the pane shows a skeleton rather than "Waiting for logs".
+    pub opened_at: Option<Instant>,
 }
 
 impl LogView {
@@ -204,6 +207,7 @@ impl LogView {
             containers_seen: HashSet::new(),
             error: None,
             generation: 0,
+            opened_at: None,
         }
     }
 
@@ -537,6 +541,7 @@ impl Workspace {
             }
         });
         self.log_streaming = true;
+        self.kc.logs.opened_at = Some(Instant::now());
         cx.notify();
 
         self.log_task = Some(cx.spawn(async move |this, cx| {
@@ -1024,6 +1029,15 @@ impl Workspace {
                 .line_height(px(18.0))
                 .text_color(t.code_err())
                 .child(err)
+                .into_any_element()
+        } else if self.log_streaming
+            && lv.lines.is_empty()
+            && lv.opened_at.is_some_and(|t0| t0.elapsed() < Duration::from_secs(3))
+        {
+            qubit_ui::skeleton(window, cx)
+                .size_full()
+                .overflow_hidden()
+                .child(qubit_ui::skeleton_lines(22, false, qubit_ui::obsidian_bone_color(&t)))
                 .into_any_element()
         } else if count == 0 {
             let waiting = self.log_streaming && lv.lines.is_empty();

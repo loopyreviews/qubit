@@ -8,7 +8,7 @@ import { deriveInWorker } from "../auth/kdf.ts";
 import { Button, DownloadButton } from "../components/controls.tsx";
 import { PasswordField, TextField } from "../components/fields.tsx";
 import { Icon, Lockup } from "../components/icon.tsx";
-import { ErrorLine } from "../components/page.tsx";
+import { Bone, ErrorLine } from "../components/page.tsx";
 import { emailError, passwordError, totpError } from "../lib/validation.ts";
 import { useTheme } from "../lib/theme.ts";
 import { IconButton } from "../components/controls.tsx";
@@ -247,6 +247,39 @@ export function SignInPage({ onSignedIn, magicLink = false }: { onSignedIn: () =
         )}
         <div className="signin-download">
           <DownloadButton block />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The sign-in card's shape while the session loads (a signed-in visitor is sent on instead). */
+export function SignInSkeleton() {
+  const [theme, toggleTheme] = useTheme();
+  return (
+    <div className="signin">
+      <div className="signin-corner">
+        <IconButton icon={theme === "dark" ? "sun" : "moon"} label={theme === "dark" ? "Light mode" : "Dark mode"} onClick={toggleTheme} />
+      </div>
+      <div className="signin-card" aria-busy="true" aria-label="Loading">
+        <div className="signin-brand">
+          <Lockup height={30} />
+        </div>
+        <div className="signin-form signin-skeleton">
+          <Bone w={96} h={20} />
+          {[64, 118].map((w) => (
+            <div key={w} className="field">
+              <span className="field-label">
+                <Bone w={w} h={9} />
+              </span>
+              <Bone w="100%" h={36} round />
+            </div>
+          ))}
+          <Bone w="100%" h={40} round />
+          <Bone w="72%" h={10} />
+        </div>
+        <div className="signin-download">
+          <Bone w="100%" h={40} round />
         </div>
       </div>
     </div>

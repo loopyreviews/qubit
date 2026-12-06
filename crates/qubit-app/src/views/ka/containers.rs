@@ -147,6 +147,7 @@ impl Workspace {
         // Live per-container usage from Prometheus or VictoriaMetrics (views/usage), for pods.
         let usage = if is_pod { self.usage_for(row) } else { None };
         let range_switch = usage.is_some().then(|| self.usage_range_switch(&t, cx));
+        let usage_pending = is_pod && self.usage_pending(row);
         let cards = details.into_iter().enumerate().map(|(i, c)| {
             let fwd_ports = is_pod && !c.ports.is_empty() && !c.init;
             let running = c.state.as_deref() == Some("Running");
@@ -168,7 +169,7 @@ impl Workspace {
                 .map(|(u, s)| crate::views::usage::container_usage(s, u, row, &t));
             let mut chips: Vec<String> = c.ports.clone();
             // With live usage the bars carry request and limit.
-            if live.is_none() {
+            if live.is_none() && !usage_pending {
                 chips.extend(c.resources.iter().cloned());
             }
             let name = c.name.clone();
@@ -258,6 +259,7 @@ impl Workspace {
                     c.image.clone(),
                     alpha(t.accent, 0.28),
                 )))
+                .when(usage_pending && !c.init, |d| d.child(crate::views::usage::usage_skeleton(&t)))
                 .when_some(live, |d, l| d.child(l))
                 .when(!chips.is_empty(), |d| {
                     d.child(div().flex().items_center().flex_wrap().gap(px(4.0)).children(chips.into_iter().map(|c| qubit_tag_pill(c, &t))))

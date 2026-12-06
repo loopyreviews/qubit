@@ -113,7 +113,7 @@ export function MembersPage({ org }: { org: Org }) {
       </PageHeader>
 
       <Card>
-        {members.loading ? (
+        {members.loading || (manage && invites.loading) ? (
           <RowsSkeleton rows={4} />
         ) : members.error ? (
           <ErrorLine>{errorMessage(members.error)}</ErrorLine>

@@ -10,7 +10,7 @@ import { createAccountInWorker, type CreatedAccount } from "../auth/account.ts";
 import { Button, DownloadButton, Spinner } from "../components/controls.tsx";
 import { CheckRow, PasswordField, TextField } from "../components/fields.tsx";
 import { Icon, Lockup } from "../components/icon.tsx";
-import { ErrorLine } from "../components/page.tsx";
+import { Bone, ErrorLine } from "../components/page.tsx";
 import { confirmError, emailError, nameError, newPasswordError, setupTokenError } from "../lib/validation.ts";
 import { navigate } from "../router.ts";
 import { useSession } from "../session.tsx";
@@ -36,6 +36,38 @@ export function SetupPage() {
     <div className="setup">
       <FauxShell />
       <div className="setup-backdrop">{needed ? <Wizard /> : <AlreadySetUp />}</div>
+    </div>
+  );
+}
+
+/** The setup modal's shape while the server says whether it still needs setting up. */
+export function SetupSkeleton() {
+  return (
+    <div className="setup">
+      <FauxShell />
+      <div className="setup-backdrop">
+        <div className="setup-modal" aria-busy="true" aria-label="Loading">
+          <div className="setup-copy">
+            <div className="setup-top">
+              <Bone w={92} h={8} />
+            </div>
+            <div className="setup-step">
+              <div className="setup-head">
+                <Bone w="62%" h={28} />
+                <Bone w="84%" h={12} />
+              </div>
+              <div className="setup-form">
+                <Bone w="100%" h={36} round />
+                <Bone w="100%" h={36} round />
+              </div>
+              <div className="setup-buttons">
+                <Bone w={120} h={40} round />
+              </div>
+            </div>
+          </div>
+          <span className="art bone" style={{ background: "var(--skeleton)" }} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -500,8 +532,16 @@ function EmailStep({
     <Frame step="email" art={{ kind: "email", provider: fromEnv ? (view?.provider ?? "smtp") : form.choice }}>
       <Head title="Email" line="Sends sign-in links and invitations." />
       {!loaded ? (
-        <div className="setup-working">
-          <Spinner size={16} />
+        <div className="setup-form" aria-busy="true" aria-label="Loading">
+          <Bone w="100%" h={36} round />
+          <div className="form-grid">
+            <Bone w="100%" h={36} round />
+            <Bone w="100%" h={36} round />
+          </div>
+          <Bone w="100%" h={36} round />
+          <div className="setup-buttons">
+            <Bone w={96} h={40} round />
+          </div>
         </div>
       ) : fromEnv && view ? (
         <div className="setup-form">

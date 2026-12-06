@@ -798,6 +798,8 @@ impl Workspace {
                 _ => InspectorTab::Overview,
             };
             let open_pal = std::env::var("QUBIT_PALETTE").ok().as_deref() == Some("1");
+            // Capture loading states: shoot at the delay whether or not the data has arrived.
+            let shoot_loading = std::env::var_os("QUBIT_SNAPSHOT_LOADING").is_some();
             let wait_ms: u64 = std::env::var("QUBIT_SNAPSHOT_DELAY_MS")
                 .ok()
                 .and_then(|s| s.parse().ok())
@@ -833,7 +835,7 @@ impl Workspace {
                         })
                         .unwrap_or(true);
                     let elapsed_ms = started.elapsed().as_millis() as u64;
-                    if (ready && elapsed_ms >= wait_ms) || elapsed_ms >= wait_ms.max(9_000) {
+                    if ((ready || shoot_loading) && elapsed_ms >= wait_ms) || elapsed_ms >= wait_ms.max(9_000) {
                         break;
                     }
                 }
@@ -974,7 +976,18 @@ impl Workspace {
         self.telemetry_history.clear();
         self.log_task = None;
         self.stop_exec_session();
+        // The last cluster's rows would show under the new context's name until its first
+        // listing lands; start empty so every view draws its skeleton instead.
+        if self.contexts.get(idx).is_some_and(|c| c.name != self.snapshot.overview.context_name) {
+            self.snapshot = ClusterSnapshot::default();
+            self.snapshot_gen = self.snapshot_gen.wrapping_add(1);
+        }
         self.refresh_cluster(cx);
+    }
+
+    /// Nothing from the current cluster has arrived yet and a load is under way.
+    pub(crate) fn cluster_cold_loading(&self) -> bool {
+        self.loading && self.snapshot.rows(ResourceKind::Nodes).is_empty() && self.snapshot.rows(ResourceKind::Pods).is_empty()
     }
 
     pub fn refresh_cluster(&mut self, cx: &mut Context<Self>) {

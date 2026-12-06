@@ -85,7 +85,7 @@ impl Workspace {
 
         let header = widgets::page_header(
             "Checks",
-            Some(format!("{scanned} resources")),
+            (!self.cluster_cold_loading()).then(|| format!("{scanned} resources")),
             enter_p,
             [
                 self.kb_ns_chip(cx),
@@ -107,6 +107,33 @@ impl Workspace {
             .collect(),
             &t,
         );
+
+        // Until the cluster's rows arrive there is nothing to grade: no "A, score 100".
+        if self.cluster_cold_loading() {
+            let c = qubit_ui::bone_color(&t);
+            let body = qubit_ui::skeleton(window, cx)
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(14.0))
+                        .px(px(16.0))
+                        .py(px(12.0))
+                        .child(qubit_ui::bone(42.0, 42.0, c).rounded(px(10.0)))
+                        .child(div().flex().flex_col().gap(px(9.0)).child(qubit_ui::bone(96.0, 11.0, c)).child(qubit_ui::bone(230.0, 8.0, c))),
+                )
+                .child(widgets::hairline(&t))
+                .child(qubit_ui::skeleton_list(
+                    9,
+                    qubit_ui::SkelRow { height: 52.0, lead: Some((15.0, false)), sub: true, trailing: &[58.0] },
+                    c,
+                ));
+            return widgets::list_page(header, body, &t);
+        }
 
         let (g_bg, g_fg) = grade_colors(report.grade());
         let counts = [

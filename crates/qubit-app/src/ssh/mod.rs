@@ -878,6 +878,18 @@ impl SshWorkspace {
         });
     }
 
+    /// The vault's first sync on this device is still running, so an empty list means "not here
+    /// yet", not "none": lists draw skeletons instead of their empty states.
+    pub(crate) fn first_sync_pending(&self) -> bool {
+        self.syncing && self.last_sync.is_none()
+    }
+
+    /// Skeleton rows for a list page while the first sync runs.
+    pub(crate) fn sync_skeleton(&self, row: qubit_ui::SkelRow, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
+        let c = qubit_ui::bone_color(&QubitTheme::of(cx));
+        qubit_ui::skeleton(window, cx).child(qubit_ui::skeleton_list(10, row, c))
+    }
+
     pub fn toast(&mut self, msg: String, cx: &mut Context<Self>) {
         cx.emit(SshToast(msg));
     }

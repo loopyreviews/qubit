@@ -152,6 +152,38 @@ impl Workspace {
             &t,
         );
 
+        // Roles and bindings come with the second stage of a cluster load.
+        if !self.snapshot.resources.contains_key(&ResourceKind::ClusterRoleBindings) && (self.loading || self.fetching) {
+            let c = qubit_ui::bone_color(&t);
+            let body = qubit_ui::skeleton(window, cx)
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    div()
+                        .w(px(LIST_W))
+                        .flex_shrink_0()
+                        .h_full()
+                        .border_r_1()
+                        .border_color(t.rule)
+                        .child(qubit_ui::skeleton_list(12, qubit_ui::SkelRow { height: 44.0, lead: Some((15.0, false)), sub: true, trailing: &[] }, c)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .p(px(18.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.0))
+                        .child(qubit_ui::bone(180.0, 14.0, c))
+                        .child(qubit_ui::bone(260.0, 8.0, c))
+                        .child(div().h(px(8.0)))
+                        .child(qubit_ui::skeleton_list(7, qubit_ui::SkelRow { height: 40.0, lead: None, sub: false, trailing: &[64.0, 64.0] }, c).mx(px(-16.0))),
+                );
+            return widgets::list_page(header, body, &t);
+        }
+
         let body = div()
             .flex()
             .flex_1()

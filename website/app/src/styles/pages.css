@@ -43,6 +43,18 @@
 .signin-form .btn {
   margin-top: 4px;
 }
+.signin-skeleton {
+  align-items: center;
+}
+.signin-skeleton .field {
+  align-self: stretch;
+}
+.signin-skeleton > .bone:first-child {
+  margin: 3px 0 5px;
+}
+.signin-skeleton > .bone:nth-last-child(2) {
+  margin-top: 4px;
+}
 .signin-note {
   color: var(--muted);
   font-size: 12px;

@@ -50,6 +50,8 @@ impl Workspace {
     pub(crate) fn render_argo(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let all = self.snapshot.rows(ResourceKind::ArgoApps);
+        // The apps arrive with the second stage of a cluster load.
+        let pending = !self.snapshot.resources.contains_key(&ResourceKind::ArgoApps) && (self.loading || self.fetching);
         let ns = self.selected_namespace.as_deref();
         let apps: Vec<ArgoApp> = all
             .iter()
@@ -91,7 +93,7 @@ impl Workspace {
                             .text_color(t.ink)
                             .child(ResourceKind::ArgoApps.label()),
                     )
-                    .child(
+                    .when(!pending, |d| d.child(
                         div()
                             .font_family(FONT_SANS)
                             .text_size(px(12.5))
@@ -101,7 +103,7 @@ impl Workspace {
                             } else {
                                 format!("{shown} / {}", all.len())
                             }),
-                    )
+                    ))
                     .children(summary.into_iter().filter(|(n, _, _)| *n > 0).map(
                         |(n, label, color)| {
                             div()
@@ -169,12 +171,55 @@ impl Workspace {
                     }),
             );
 
-        let body = if graph.groups.is_empty() {
-            // The apps arrive with the second stage of a cluster load.
-            let loaded = self.snapshot.resources.contains_key(&ResourceKind::ArgoApps);
-            let (title, line) = if !loaded {
-                ("Loading apps", "")
-            } else if all.is_empty() {
+        let body = if graph.groups.is_empty() && pending {
+            // Groups of app blocks, like the graph that's coming.
+            let c = qubit_ui::bone_color(&t);
+            let group = |n: usize, seed: usize| {
+                div()
+                    .w(px(280.0))
+                    .flex_shrink_0()
+                    .p(px(14.0))
+                    .rounded(px(24.0))
+                    .bg(alpha(t.ink, if t.is_dark() { 0.035 } else { 0.025 }))
+                    .border_1()
+                    .border_color(t.rule)
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .child(div().h(px(22.0)).flex().items_center().gap(px(7.0)).child(qubit_ui::bone(13.0, 13.0, c).rounded(px(4.0))).child(qubit_ui::bone(110.0, 9.0, c)))
+                    .children((0..n).map(move |i| {
+                        div()
+                            .h(px(62.0))
+                            .px(px(14.0))
+                            .rounded(px(20.0))
+                            .bg(t.card)
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(qubit_ui::bone(22.0, 22.0, c).rounded(px(6.0)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(7.0))
+                                    .child(qubit_ui::bone_rel(qubit_ui::bone_width(seed + i) * 0.9, 9.0, c))
+                                    .child(qubit_ui::bone_rel(0.35, 7.0, c)),
+                            )
+                    }))
+            };
+            qubit_ui::skeleton(window, cx)
+                .flex_1()
+                .p(px(18.0))
+                .flex()
+                .items_start()
+                .gap(px(44.0))
+                .child(group(3, 0))
+                .child(group(2, 3))
+                .child(group(4, 5))
+                .into_any_element()
+        } else if graph.groups.is_empty() {
+            let (title, line) = if all.is_empty() {
                 ("No Argo CD apps", "This cluster has no Argo CD Applications.")
             } else {
                 ("No matches", "No app matches this filter.")

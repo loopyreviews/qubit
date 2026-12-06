@@ -791,7 +791,17 @@ impl SshWorkspace {
         let settle = tween_from(("sftp-settle", list_gen), 0.0, 1.0, Transition::ms(130, Ease::OUT), window);
 
         let list: AnyElement = if count == 0 && loading {
-            div().flex_1().flex().items_center().justify_center().child(qubit_spinner(20.0, t.muted, window, cx)).into_any_element()
+            // Rows like the listing's: a file icon, a name, then size and date on the right.
+            qubit_ui::skeleton(window, cx)
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .child(qubit_ui::skeleton_list(
+                    16,
+                    qubit_ui::SkelRow { height: 34.0, lead: Some((16.0, false)), sub: false, trailing: &[44.0, 72.0] },
+                    qubit_ui::bone_color(&t),
+                ))
+                .into_any_element()
         } else if let Some(e) = error.filter(|_| count == 0) {
             empty_state("alert-triangle", "Can't open this folder", Some(e.into()), None, &t).into_any_element()
         } else if count == 0 {

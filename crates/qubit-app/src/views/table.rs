@@ -6,7 +6,7 @@ use crate::workspace::{
     format_count,
 };
 use gpui::{
-    ClipboardItem, Context, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString,
+    AnyElement, App, ClipboardItem, Context, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, SharedString,
     Transformation, Window, div, prelude::*, radians, uniform_list,
 };
 use qubit_kube::{ResourceKind, ResourceRow};
@@ -90,6 +90,16 @@ fn render_motion_blur_label(
 }
 
 impl Workspace {
+    /// A kind's rows haven't arrived yet for this cluster (first load, or the second stage of a
+    /// progressive load), so its count isn't known: draw a bone, not "0".
+    pub(crate) fn kind_pending(&self, kind: ResourceKind) -> bool {
+        (self.loading || self.fetching)
+            && self.error.is_none()
+            && !kind.is_tool_view()
+            && !matches!(kind, ResourceKind::Overview | ResourceKind::PortForwards | ResourceKind::Forwards)
+            && !self.snapshot.resources.contains_key(&kind)
+    }
+
     pub(crate) fn render_resource_table(
         &self,
         window: &mut Window,
@@ -249,7 +259,11 @@ impl Workspace {
                                     .font_family(FONT_SANS)
                                     .text_size(px(12.5))
                                     .text_color(t.muted)
-                                    .child(if shown_count == total_all {
+                                    .when(shown_count == 0 && (self.loading || self.kb_table_loading()), |d| {
+                                        let c = qubit_ui::bone_color(&t);
+                                        d.child(qubit_ui::skeleton(window, cx).child(qubit_ui::bone(22.0, 9.0, c)))
+                                    })
+                                    .when(!(shown_count == 0 && (self.loading || self.kb_table_loading())), |d| d.child(if shown_count == total_all {
                                         format_count(total_all)
                                     } else {
                                         format!(
@@ -257,7 +271,7 @@ impl Workspace {
                                             format_count(shown_count),
                                             format_count(total_all)
                                         )
-                                    }),
+                                    })),
                             )
                             .children(self.kb_table_header_extra(cx))
                             .when_some(self.selected_namespace.clone(), |d, ns| {
@@ -595,7 +609,9 @@ impl Workspace {
                             })),
                     )
                     // Virtualized Uniform List Body (renders only active page; 0 clones on hover/scroll!)
-                    .child(if shown_count == 0 {
+                    .child(if shown_count == 0 && (self.loading || self.kb_table_loading()) {
+                        table_skeleton(&visible_cols, window, cx)
+                    } else if shown_count == 0 {
                         div()
                             .flex_1()
                             .flex()
@@ -609,11 +625,7 @@ impl Workspace {
                                     .text_size(px(14.0))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(t.ink)
-                                    .child(if self.loading || self.kb_table_loading() {
-                                        format!("Loading {}…", self.table_title())
-                                    } else {
-                                        format!("No {} match this view", self.table_title())
-                                    }),
+                                    .child(format!("No {} match this view", self.table_title())),
                             )
                             .child(
                                 div()
@@ -2255,4 +2267,46 @@ fn render_usage_bars(u: qubit_kube::ResourceUsage, t: &QubitTheme) -> impl IntoE
                 .child(pct_lbl(u.disk_pct, disk_col))
                 .child(pct_lbl(u.cpu_pct, cpu_col)),
         )
+}
+
+/// Rows of bones laid out like the table's rows (same insets, the status dot, and one bone under
+/// each visible column header), shown until the first listing arrives.
+pub(crate) fn table_skeleton(cols: &[(usize, &'static str, f32)], window: &mut Window, cx: &mut App) -> AnyElement {
+    let t = QubitTheme::of(cx);
+    let c = qubit_ui::bone_color(&t);
+    const ROWS: usize = 14;
+    qubit_ui::skeleton(window, cx)
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .overflow_hidden()
+        .children((0..ROWS).map(|i| {
+            div()
+                .h(px(40.0))
+                .px(px(8.0))
+                .opacity(qubit_ui::row_fade(i, ROWS))
+                .child(
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .px(px(14.0))
+                        .gap(px(10.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(qubit_ui::bone_round(6.5, c))
+                                .child(qubit_ui::bone_rel(qubit_ui::bone_width(i) * 0.75, 9.0, c)),
+                        )
+                        .children(cols.iter().enumerate().map(|(ci, (_, _, w))| {
+                            let frac = 0.35 + 0.4 * qubit_ui::bone_width(i + ci * 3);
+                            div().w(px(*w)).flex_shrink_0().child(qubit_ui::bone_rel(frac, 8.0, c))
+                        })),
+                )
+        }))
+        .into_any_element()
 }

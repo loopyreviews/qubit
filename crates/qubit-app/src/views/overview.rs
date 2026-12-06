@@ -11,7 +11,7 @@ use qubit_kube::ResourceKind;
 use qubit_ui::{
     ChartSeries, FONT_MONO, FONT_SANS, QubitTheme, alpha, grafana_area_chart,
     grafana_radial_gauge, grafana_sparkline, qubit_card, qubit_icon, qubit_obsidian_pane,
-    qubit_pane, qubit_pill_primary, qubit_pill_secondary, qubit_spinner, qubit_status_pill,
+    qubit_pane, qubit_pill_primary, qubit_pill_secondary, qubit_status_pill,
     selectable_text, spx as px, status_color,
 };
 use std::collections::HashMap;
@@ -133,6 +133,17 @@ impl Workspace {
             }
         };
 
+        // Nothing from this cluster yet: bones while it loads. After a failed load, no made-up
+        // zeros or "All Healthy"; the banner says what went wrong.
+        let cold = nodes.is_empty() && ov.pods_total == 0;
+        let skel = cold && self.loading;
+        let dead = cold && !skel;
+        let bc = qubit_ui::bone_color(&t);
+        let obc = qubit_ui::obsidian_bone_color(&t);
+        let pulse = if skel { qubit_ui::skeleton_pulse(window, cx) } else { 1.0 };
+        let pill_bone = |w: f32| qubit_ui::bone(w, 22.0, bc).rounded(px(999.0)).opacity(pulse);
+        let legend = (!skel).then_some(());
+
         div()
             .id("overview-scroll")
             .size_full()
@@ -251,6 +262,7 @@ impl Workspace {
                                         )),
                                 )
                             })
+                            .when(skel, |d| d.child(qubit_ui::bone(92.0, 10.0, bc).opacity(pulse)))
                             .child(
                                 div()
                                     .flex()
@@ -263,17 +275,21 @@ impl Workspace {
                                     .font_family(FONT_SANS)
                                     .text_size(px(11.5))
                                     .line_height(px(14.0))
-                                    .child(selectable_text(
-                                        "overview-api-srv",
-                                        if ov.api_server.is_empty() {
-                                            "~/.kube/config".to_string()
-                                        } else {
-                                            ov.api_server.clone()
-                                        },
-                                        alpha(t.accent, 0.28),
-                                    )),
+                                    .when(skel, |d| d.py(px(6.5)).child(qubit_ui::bone(150.0, 7.0, bc).opacity(pulse)))
+                                    .when(!skel, |d| {
+                                        d.child(selectable_text(
+                                            "overview-api-srv",
+                                            if ov.api_server.is_empty() {
+                                                "~/.kube/config".to_string()
+                                            } else {
+                                                ov.api_server.clone()
+                                            },
+                                            alpha(t.accent, 0.28),
+                                        ))
+                                    }),
                             )
-                            .child(qubit_status_pill(
+                            .when(skel, |d| d.child(pill_bone(124.0)).child(pill_bone(104.0)))
+                            .when(!cold, |d| d.child(qubit_status_pill(
                                 format!("{}/{} Nodes Ready", ov.nodes_ready, ov.nodes_total),
                                 if ov.nodes_ready == ov.nodes_total && ov.nodes_total > 0 {
                                     t.ok
@@ -281,12 +297,12 @@ impl Workspace {
                                     t.warn
                                 },
                                 &t,
-                            ))
-                            .child(qubit_status_pill(
+                            )))
+                            .when(!cold, |d| d.child(qubit_status_pill(
                                 format!("{} Namespaces", ov.namespaces_total),
                                 t.accent,
                                 &t,
-                            )),
+                            ))),
                     )
                     .child(
                         div()
@@ -388,11 +404,11 @@ impl Workspace {
                                             .flex_1()
                                             .min_w_0()
                                             .h_full()
-                                            .child(grafana_area_chart(
-                                                chart_series,
-                                                t.rule,
-                                                100.0,
-                                            )),
+                                            .child(if skel {
+                                                div().size_full().rounded(px(8.0)).bg(alpha(bc, 0.6)).opacity(pulse).into_any_element()
+                                            } else {
+                                                grafana_area_chart(chart_series, t.rule, 100.0).into_any_element()
+                                            }),
                                     ),
                             )
                             // Bottom Grafana Series Legend
@@ -402,9 +418,9 @@ impl Workspace {
                                     .items_center()
                                     .gap(px(16.0))
                                     .pl(px(38.0))
-                                    .child(legend_item("Memory", format!("{:.1}%", avg_mem_pct), t.accent, &t))
-                                    .child(legend_item("Disk", format!("{:.1}%", avg_disk_pct), t.amber, &t))
-                                    .child(legend_item("CPU", format!("{:.1}%", avg_cpu_pct), t.blue, &t)),
+                                    .child(legend_item("Memory", legend.map(|_| format!("{:.1}%", avg_mem_pct)), pulse, t.accent, &t))
+                                    .child(legend_item("Disk", legend.map(|_| format!("{:.1}%", avg_disk_pct)), pulse, t.amber, &t))
+                                    .child(legend_item("CPU", legend.map(|_| format!("{:.1}%", avg_cpu_pct)), pulse, t.blue, &t)),
                             ),
                     )
                     // Right: 2×2 Grafana Radial Gauges (top) + Sparkline Stat Cards (bottom)
@@ -423,7 +439,7 @@ impl Workspace {
                                     .flex()
                                     .gap(t.pane_gap)
                                     .child(self.render_gauge_panel(
-                                        "gauge-mem",
+                                        "gauge-mem", skel.then_some(pulse),
                                         "Memory",
                                         avg_mem_pct / 100.0,
                                         format!("{:.0}%", avg_mem_pct),
@@ -434,7 +450,7 @@ impl Workspace {
                                         cx,
                                     ))
                                     .child(self.render_gauge_panel(
-                                        "gauge-cpu",
+                                        "gauge-cpu", skel.then_some(pulse),
                                         "CPU",
                                         avg_cpu_pct / 100.0,
                                         format!("{:.0}%", avg_cpu_pct),
@@ -453,7 +469,7 @@ impl Workspace {
                                     .flex()
                                     .gap(t.pane_gap)
                                     .child(self.render_spark_panel(
-                                        "spark-pods",
+                                        "spark-pods", skel.then_some(pulse),
                                         "Pods Running",
                                         format!("{} / {}", ov.pods_running, ov.pods_total),
                                         pods_series,
@@ -463,7 +479,7 @@ impl Workspace {
                                         cx,
                                     ))
                                     .child(self.render_spark_panel(
-                                        "spark-warn",
+                                        "spark-warn", skel.then_some(pulse),
                                         "Warnings",
                                         ov.warning_events.to_string(),
                                         warn_series,
@@ -506,19 +522,12 @@ impl Workspace {
                                         div()
                                             .text_size(px(11.0))
                                             .text_color(t.muted)
-                                            .child(format!("{} nodes · peak mem/cpu", nodes.len())),
+                                            .when(!cold, |d| d.child(format!("{} nodes · peak mem/cpu", nodes.len()))),
                                     ),
                             )
                             .child(if node_bars.is_empty() {
-                                div()
-                                    .flex_1()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_size(px(12.0))
-                                    .text_color(t.muted)
-                                    .child("Waiting for node metrics…")
-                                    .into_any_element()
+                                // No nodes means nothing has loaded (or the load failed).
+                                if skel { bars_skeleton(8, bc, t.card).opacity(pulse).into_any_element() } else { div().into_any_element() }
                             } else {
                                 div()
                                     .flex_1()
@@ -618,10 +627,14 @@ impl Workspace {
                                         div()
                                             .text_size(px(11.0))
                                             .text_color(t.muted)
-                                            .child(format!("{} total pods", ov.pods_total)),
+                                            .when(!cold, |d| d.child(format!("{} total pods", ov.pods_total))),
                                     ),
                             )
-                            .child(if ns_sorted.is_empty() {
+                            .child(if ns_sorted.is_empty() && skel {
+                                bars_skeleton(6, bc, t.card).opacity(pulse).into_any_element()
+                            } else if ns_sorted.is_empty() && dead {
+                                div().into_any_element()
+                            } else if ns_sorted.is_empty() {
                                 div()
                                     .flex_1()
                                     .flex()
@@ -629,7 +642,7 @@ impl Workspace {
                                     .justify_center()
                                     .text_size(px(12.0))
                                     .text_color(t.muted)
-                                    .child("No pod namespaces loaded yet.")
+                                    .child("No pods")
                                     .into_any_element()
                             } else {
                                 let palette = [t.blue, t.accent, t.ok, t.amber, t.sky, t.blue];
@@ -733,42 +746,49 @@ impl Workspace {
                                             .text_color(t.ink)
                                             .child("Workloads Needing Attention"),
                                     )
-                                    .child(qubit_status_pill(
-                                        if self.loading && ov.pods_total == 0 {
-                                            "Syncing…".to_string()
-                                        } else if unhealthy_pods.is_empty() {
-                                            "All Healthy".to_string()
-                                        } else {
-                                            format!("{} Alerts", unhealthy_pods.len())
-                                        },
-                                        if self.loading && ov.pods_total == 0 {
-                                            t.accent
-                                        } else if unhealthy_pods.is_empty() {
-                                            t.ok
-                                        } else {
-                                            t.err
-                                        },
-                                        &t,
-                                    )),
+                                    .when(skel, |d| d.child(pill_bone(84.0)))
+                                    .when(!cold, |d| {
+                                        d.child(qubit_status_pill(
+                                            if unhealthy_pods.is_empty() {
+                                                "All Healthy".to_string()
+                                            } else {
+                                                format!("{} Alerts", unhealthy_pods.len())
+                                            },
+                                            if unhealthy_pods.is_empty() { t.ok } else { t.err },
+                                            &t,
+                                        ))
+                                    }),
                             )
-                            .child(if self.loading && ov.pods_total == 0 {
+                            .child(if skel {
+                                // Shaped like the pod cards below: name, namespace · age, status.
                                 div()
-                                    .flex_1()
                                     .flex()
                                     .flex_col()
-                                    .items_center()
-                                    .justify_center()
                                     .gap(px(6.0))
-                                    .py(px(18.0))
-                                    .child(qubit_spinner(22.0, t.accent, window, cx))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.0))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(t.ink)
-                                            .child(format!("Connecting to `{ctx_name}`…")),
-                                    )
+                                    .opacity(pulse)
+                                    .children((0..4).map(|i| {
+                                        qubit_card(&t)
+                                            .px(px(12.0))
+                                            .h(px(52.0))
+                                            .flex()
+                                            .items_center()
+                                            .justify_between()
+                                            .gap(px(8.0))
+                                            .opacity(qubit_ui::row_fade(i, 4))
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .gap(px(7.0))
+                                                    .child(qubit_ui::bone_rel(qubit_ui::bone_width(i) * 0.7, 9.0, bc))
+                                                    .child(qubit_ui::bone_rel(qubit_ui::bone_width(i + 3) * 0.45, 7.0, bc)),
+                                            )
+                                            .child(qubit_ui::bone(78.0, 20.0, bc).rounded(px(999.0)))
+                                    }))
                                     .into_any_element()
+                            } else if dead {
+                                div().into_any_element()
                             } else if unhealthy_pods.is_empty() {
                                 div()
                                     .flex_1()
@@ -892,6 +912,20 @@ impl Workspace {
                                     .gap(px(4.0))
                                     .flex_1()
                                     .overflow_hidden()
+                                    .when(skel, |d| {
+                                        d.opacity(pulse).children((0..6).map(|i| {
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(8.0))
+                                                .px(px(8.0))
+                                                .h(px(30.0))
+                                                .opacity(qubit_ui::row_fade(i, 6))
+                                                .child(div().w(px(34.0)).flex_shrink_0().child(qubit_ui::bone(22.0, 7.0, obc)))
+                                                .child(div().w(px(58.0)).flex_shrink_0().child(qubit_ui::bone(44.0, 7.0, obc)))
+                                                .child(div().flex_1().min_w_0().child(qubit_ui::bone_rel(qubit_ui::bone_width(i + 2), 7.0, obc)))
+                                        }))
+                                    })
                                     .children(recent_events.into_iter().enumerate().map(
                                         |(i, ev)| {
                                             let is_warn = ev.status == "Warning";
@@ -954,6 +988,7 @@ impl Workspace {
     fn render_gauge_panel(
         &self,
         id: &'static str,
+        skel: Option<f32>,
         title: &'static str,
         ratio: f32,
         value: String,
@@ -983,7 +1018,35 @@ impl Workspace {
                     .text_color(t.muted)
                     .child(title),
             )
-            .child(
+            .when_some(skel, |d, pulse| {
+                let bc = qubit_ui::bone_color(t);
+                d.child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(9.0))
+                        .pt(px(2.0))
+                        .opacity(pulse)
+                        .child(
+                            div()
+                                .size(px(54.0))
+                                .flex_shrink_0()
+                                .rounded(px(999.0))
+                                .border(px(6.0))
+                                .border_color(bc)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(qubit_ui::bone(18.0, 8.0, bc)),
+                        )
+                        .child(qubit_ui::bone(64.0, 7.0, bc)),
+                )
+            })
+            .when(skel.is_none(), |d| d.child(
                 div()
                     .relative()
                     .flex_1()
@@ -1014,8 +1077,8 @@ impl Workspace {
                                     .child(value),
                             ),
                     ),
-            )
-            .child(
+            ))
+            .when(skel.is_none(), |d| d.child(
                 div()
                     .w_full()
                     .flex()
@@ -1029,13 +1092,14 @@ impl Workspace {
                             .truncate()
                             .child(subtitle),
                     ),
-            )
+            ))
     }
 
     #[allow(clippy::too_many_arguments)]
     fn render_spark_panel(
         &self,
         id: &'static str,
+        skel: Option<f32>,
         title: &'static str,
         value: String,
         series: Vec<f32>,
@@ -1059,12 +1123,7 @@ impl Workspace {
                 this.select_kind(target_kind, cx);
             }))
             // Background bottom-anchored sparkline
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .child(grafana_sparkline(series, color)),
-            )
+            .when(skel.is_none(), |d| d.child(div().absolute().inset_0().child(grafana_sparkline(series, color))))
             // Foreground title + big centered readout
             .child(
                 div()
@@ -1088,21 +1147,24 @@ impl Workspace {
                             .items_center()
                             .justify_center()
                             .pb(px(6.0))
-                            .child(
-                                div()
-                                    .font_family(FONT_SANS)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_size(px(21.0))
-                                    .line_height(px(24.0))
-                                    .text_color(color)
-                                    .child(value),
-                            ),
+                            .when_some(skel, |d, pulse| d.child(qubit_ui::bone(56.0, 16.0, qubit_ui::bone_color(t)).opacity(pulse)))
+                            .when(skel.is_none(), |d| {
+                                d.child(
+                                    div()
+                                        .font_family(FONT_SANS)
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_size(px(21.0))
+                                        .line_height(px(24.0))
+                                        .text_color(color)
+                                        .child(value),
+                                )
+                            }),
                     ),
             )
     }
 }
 
-fn legend_item(label: &'static str, val: String, color: Hsla, t: &QubitTheme) -> impl IntoElement {
+fn legend_item(label: &'static str, val: Option<String>, pulse: f32, color: Hsla, t: &QubitTheme) -> impl IntoElement {
     div()
         .flex()
         .items_center()
@@ -1119,7 +1181,8 @@ fn legend_item(label: &'static str, val: String, color: Hsla, t: &QubitTheme) ->
                 .text_size(px(11.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.ink)
-                .child(val),
+                .when_some(val.clone(), |d, v| d.child(v))
+                .when(val.is_none(), |d| d.child(qubit_ui::bone(26.0, 8.0, qubit_ui::bone_color(t)).opacity(pulse))),
         )
 }
 
@@ -1129,3 +1192,33 @@ trait FontSizeExt: Styled {
     }
 }
 impl FontSizeExt for gpui::Stateful<gpui::Div> {}
+
+/// Bars of a bar-gauge panel while it loads: a track per bar with a bone filling part of it, and
+/// bones for its value and label.
+fn bars_skeleton(n: usize, c: Hsla, track: Hsla) -> gpui::Div {
+    const H: [f32; 8] = [0.46, 0.72, 0.34, 0.58, 0.81, 0.4, 0.64, 0.28];
+    div().flex_1().min_h_0().flex().gap(px(10.0)).children((0..n).map(|i| {
+        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(5.0))
+            .child(qubit_ui::bone(26.0, 10.0, c))
+            .child(
+                div()
+                    .flex_1()
+                    .w_full()
+                    .rounded(px(6.0))
+                    .bg(track)
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .child(div().w_full().h(gpui::relative(H[i % H.len()])).bg(c)),
+            )
+            .child(qubit_ui::bone(40.0, 7.0, c))
+    }))
+}

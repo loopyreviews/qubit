@@ -230,7 +230,7 @@ impl Workspace {
                             self.render_inspector_exec(row, window, cx).into_any_element()
                         }
                         InspectorTab::CrdInstances => {
-                            self.render_inspector_crd_instances(row, cx).into_any_element()
+                            self.render_inspector_crd_instances(row, window, cx).into_any_element()
                         }
                         InspectorTab::Events => {
                             self.render_inspector_events(row, cx).into_any_element()
@@ -1214,6 +1214,7 @@ impl Workspace {
     fn render_inspector_crd_instances(
         &self,
         _row: &ResourceRow,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
@@ -1225,10 +1226,39 @@ impl Workspace {
             .flex_col()
             .gap(px(8.0))
             .child(if self.crd_loading {
-                qubit_card(&t)
-                    .p(px(18.0))
-                    .text_color(t.muted)
-                    .child("Fetching live Custom Resource instances…")
+                // Instance cards: name, namespace and age, then a block of YAML.
+                let c = qubit_ui::bone_color(&t);
+                let c_code = alpha(c, 0.8);
+                qubit_ui::skeleton(window, cx)
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .children((0..3).map(|i| {
+                        qubit_card(&t)
+                            .p(px(12.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(10.0))
+                            .opacity(qubit_ui::row_fade(i, 3))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(qubit_ui::bone(120.0 + 60.0 * qubit_ui::bone_width(i), 10.0, c))
+                                    .child(div().flex().gap(px(6.0)).child(qubit_ui::bone(64.0, 18.0, c).rounded(px(999.0))).child(qubit_ui::bone(24.0, 8.0, c))),
+                            )
+                            .child(
+                                div()
+                                    .rounded(px(9.0))
+                                    .bg(t.pane)
+                                    .p(px(10.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(8.0))
+                                    .children((0..4).map(move |j| qubit_ui::bone_rel(0.3 + 0.5 * qubit_ui::bone_width(i + j), 7.0, c_code))),
+                            )
+                    }))
                     .into_any_element()
             } else if self.crd_instances.is_empty() {
                 qubit_card(&t)

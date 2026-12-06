@@ -99,6 +99,14 @@ impl Workspace {
             .map(|(_, _, _, u)| u)
     }
 
+    /// This pod's first usage fetch is in flight on a cluster known to report usage, so its
+    /// containers hold a place for the bars instead of growing them in a moment later.
+    pub(crate) fn usage_pending(&self, row: &ResourceRow) -> bool {
+        self.usage_for(row).is_none()
+            && self.usage.inflight.as_ref().is_some_and(|(uid, _)| *uid == row.uid)
+            && self.usage.sources.get(&self.active_context_name()).is_some_and(|s| s.is_some())
+    }
+
     /// The 1h / 6h / 24h switch beside the Containers title.
     pub(crate) fn usage_range_switch(&self, t: &QubitTheme, cx: &mut Context<Self>) -> AnyElement {
         let current = self.usage.range;
@@ -135,6 +143,29 @@ impl Workspace {
 }
 
 /// CPU, memory and disk for one container, each against its request and limit.
+/// CPU and memory meters in outline while their numbers load.
+pub(crate) fn usage_skeleton(t: &QubitTheme) -> AnyElement {
+    let c = qubit_ui::bone_color(t);
+    let meter = |label: &'static str, w: f32| {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .text_size(px(12.0))
+                    .text_color(t.muted)
+                    .child(label)
+                    .child(qubit_ui::bone(w, 8.0, c)),
+            )
+            .child(div().h(px(6.0)).w_full().rounded(px(999.0)).bg(c))
+    };
+    div().flex().flex_col().gap(px(8.0)).pt(px(2.0)).child(meter("CPU", 84.0)).child(meter("Memory", 104.0)).into_any_element()
+}
+
 pub(crate) fn container_usage(c: &ContainerSummary, u: &ContainerUsage, row: &ResourceRow, t: &QubitTheme) -> AnyElement {
     let spec = container_spec(row, &c.name);
     let cpu_req = quantity(&c.cpu_req).map(parse_cpu_cores).filter(|v| *v > 0.0);

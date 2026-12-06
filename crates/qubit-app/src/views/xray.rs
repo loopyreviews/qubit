@@ -136,7 +136,7 @@ impl Workspace {
             .gap(px(10.0))
             .child(widgets::page_header(
                 "Xray",
-                Some(count),
+                (!self.cluster_cold_loading()).then_some(count),
                 enter_p,
                 [
                     (issues > 0).then(|| {
@@ -167,7 +167,31 @@ impl Workspace {
                 cx,
             )));
 
-        let body = if flat.is_empty() {
+        let body = if flat.is_empty() && self.cluster_cold_loading() {
+            // A tree in outline: owners, then what they own, indented like the real rows.
+            const DEPTH: [usize; 14] = [0, 1, 2, 2, 1, 2, 0, 1, 2, 0, 1, 2, 2, 0];
+            let c = qubit_ui::bone_color(&t);
+            qubit_ui::skeleton(window, cx)
+                .flex()
+                .flex_col()
+                .py(px(6.0))
+                .children(DEPTH.iter().enumerate().map(|(i, d)| {
+                    div()
+                        .h(px(32.0))
+                        .mx(px(6.0))
+                        .pl(px(10.0 + 20.0 * *d as f32))
+                        .pr(px(10.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .opacity(qubit_ui::row_fade(i, DEPTH.len()))
+                        .child(qubit_ui::bone(14.0, 14.0, c).rounded(px(4.0)))
+                        .child(qubit_ui::bone(160.0 * qubit_ui::bone_width(i) + 60.0, 9.0, c))
+                        .child(div().flex_1())
+                        .child(qubit_ui::bone(54.0, 16.0, c).rounded(px(999.0)))
+                }))
+                .into_any_element()
+        } else if flat.is_empty() {
             let title = if forest.is_empty() {
                 format!("No {}", self.kb.xray_root.label())
             } else {
