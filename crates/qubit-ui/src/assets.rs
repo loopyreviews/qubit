@@ -218,5 +218,11 @@ pub fn fonts() -> Vec<Cow<'static, [u8]>> {
         Cow::Borrowed(include_bytes!("../assets/fonts/SuisseIntl-Regular.ttf").as_slice()),
         Cow::Borrowed(include_bytes!("../assets/fonts/SuisseIntl-Medium.ttf").as_slice()),
         Cow::Borrowed(include_bytes!("../assets/fonts/MacintoshSkeletalFilled.otf").as_slice()),
+        // File and folder icons (file_icons.rs).
+        Cow::Borrowed(include_bytes!("../assets/fonts/file-icons/file-icons.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/file-icons/fontawesome.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/file-icons/mfizz.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/file-icons/devopicons.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../assets/fonts/file-icons/octicons.ttf").as_slice()),
     ]
 }

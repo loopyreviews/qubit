@@ -5,11 +5,11 @@
 use super::SshWorkspace;
 use super::modal::Modal;
 use super::sftp::{join, parent};
-use super::terminal::{TAB_GAP, TAB_H, obsidian_icon, obsidian_pill, raised, tab_icon, tab_well, tab_width};
+use super::terminal::{TAB_GAP, TAB_H, obsidian_icon, obsidian_pill, raised, tab_well, tab_width};
 use super::widgets::{bytes, empty_state};
 use crate::views::ka::code_editor::{CodeEditor, CodeEditorEvent};
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, ImageFormat, MouseButton, MouseDownEvent,
+    AnyElement, App, Hsla, Context, Entity, FontWeight, ImageFormat, MouseButton, MouseDownEvent,
     MouseMoveEvent, ObjectFit, SharedString, Subscription, Window, div, img, prelude::*,
 };
 use qubit_model::RemoteEntry;
@@ -77,20 +77,39 @@ fn image_format(name: &str) -> Option<ImageFormat> {
     })
 }
 
-fn file_icon(name: &str) -> &'static str {
-    if image_format(name).is_some() {
-        return "eye";
-    }
-    if archive_of(name).is_some() {
-        return "package";
-    }
-    match ext(name).as_str() {
-        "rs" | "go" | "py" | "js" | "ts" | "tsx" | "jsx" | "rb" | "sh" | "bash" | "zsh" | "c" | "h" | "cpp" | "java"
-        | "kt" | "swift" | "php" | "lua" | "json" | "toml" | "yml" | "yaml" | "xml" | "html" | "css" | "sql" => {
-            "file-code"
-        }
-        _ => "file-text",
-    }
+/// A file's tab icon: its file-icons glyph (in Atom's colour for a dark theme, since the pane is
+/// always dark) on the tab's grey squircle, with the unsaved dot on its corner.
+fn file_tab_icon(name: &str, path: &str, dot: Option<Hsla>, t: &QubitTheme) -> gpui::Div {
+    let dark = QubitTheme { mode: qubit_ui::Mode::Dark, ..*t };
+    let glyph = qubit_ui::file_icons::file_glyph(name, path, false, 14.0, t.obsidian_ink, &dark)
+        .map(IntoElement::into_any_element)
+        .unwrap_or_else(|| qubit_icon("file-text", 12.0, t.obsidian_ink).into_any_element());
+    div()
+        .relative()
+        .flex_shrink_0()
+        .child(
+            div()
+                .size(px(20.0))
+                .rounded(px(6.0))
+                .bg(alpha(t.obsidian_ink, 0.13))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(glyph),
+        )
+        .when_some(dot, |d, c| {
+            d.child(
+                div()
+                    .absolute()
+                    .right(px(-2.5))
+                    .bottom(px(-2.5))
+                    .size(px(9.0))
+                    .rounded(px(999.0))
+                    .border_2()
+                    .border_color(qubit_ui::hex(0x1b1b1e))
+                    .bg(c),
+            )
+        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -497,7 +516,7 @@ impl SshWorkspace {
                             .items_center()
                             .gap(px(7.0))
                             .px(px(5.0))
-                            .child(tab_icon(file_icon(&c.name), None, None, &t))
+                            .child(file_tab_icon(&c.name, &c.name, None, &t))
                             .child(div().flex_1().min_w_0().truncate().font_family(FONT_SANS).text_size(px(12.0)).text_color(t.obsidian_muted).child(c.name.clone())),
                     )
                     .into_any_element(),
@@ -543,7 +562,7 @@ impl SshWorkspace {
                             .items_center()
                             .gap(px(7.0))
                             .px(px(5.0))
-                            .child(tab_icon(file_icon(&f.name), None, dirty, &t))
+                            .child(file_tab_icon(&f.name, &f.path, dirty, &t))
                             .child(
                                 div()
                                     .flex_1()

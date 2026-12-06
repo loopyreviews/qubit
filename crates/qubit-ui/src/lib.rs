@@ -3,6 +3,7 @@
 pub mod assets;
 pub mod charts;
 pub mod components;
+pub mod file_icons;
 pub mod input;
 pub mod motion;
 pub mod selectable;
@@ -44,6 +45,7 @@ pub fn init(cx: &mut App, mode: Mode) {
     cx.text_system()
         .add_fonts(assets::fonts())
         .expect("Qubit UI embedded fonts should load");
+    file_icons::warm();
     input::bind_keys(cx);
     selectable::init_selection(cx);
     cx.set_global(QubitTheme::new(mode));

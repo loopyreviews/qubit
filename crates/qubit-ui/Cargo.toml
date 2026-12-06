@@ -8,6 +8,7 @@ description = "1:1 Qubit design system website design system and component kit f
 
 [dependencies]
 anyhow.workspace = true
+fancy-regex = "0.14"
 ghostty-vt.workspace = true
 gpui.workspace = true
 unicode-segmentation.workspace = true

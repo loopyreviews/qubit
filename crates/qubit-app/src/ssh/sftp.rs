@@ -986,7 +986,19 @@ impl SshWorkspace {
                         st.menu = Some((f32::from(ev.position.x), f32::from(ev.position.y)));
                         cx.notify();
                     }))
-                    .child(qubit_icon(if e.is_dir { "folder" } else { "file" }, 15.0, if e.is_dir { t.blue } else { t.ink_soft }))
+                    .child(
+                        qubit_ui::file_icons::file_glyph(&e.name, &join(&st.cwd, &e.name), e.is_dir, 16.0, t.ink_soft, &t)
+                            .map(IntoElement::into_any_element)
+                            .unwrap_or_else(|| {
+                                div()
+                                    .size(px(16.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(qubit_icon(if e.is_dir { "folder" } else { "file" }, 15.0, if e.is_dir { t.blue } else { t.ink_soft }))
+                                    .into_any_element()
+                            }),
+                    )
                     .child(
                         div()
                             .flex_1()
