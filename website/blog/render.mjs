@@ -44,6 +44,15 @@ function expand(body) {
     .replaceAll("[n]", '<span class="no" role="img" aria-label="No">–</span>');
 }
 
+/** Cards for a three-column grid: whole rows only, at most two, newest first (posts.json's order). */
+export function fullRows(posts, columns = 3, rows = 2) {
+  const count = Math.min(posts.length - (posts.length % columns), columns * rows);
+  return posts.slice(0, Math.max(count, Math.min(posts.length, columns)));
+}
+
+/** The index's lead card spans two columns only where it still leaves every row full. */
+const indexLead = (count) => `${count % 3 === 2 ? " lead-3" : ""}${count % 2 === 1 ? " lead-2" : ""}`;
+
 /** A post's card: its cover (a screenshot on the post's gradient), title, summary and date. */
 export function card(post, { level = "h3", lazy = true } = {}) {
   return `<a class="post-card" href="/blog/${post.slug}">
@@ -180,7 +189,7 @@ ${body}
   <section class="tile more" aria-labelledby="more-title">
     <h2 class="title" id="more-title">More comparisons</h2>
     <div class="post-grid">
-${others.map((p) => card(p)).join("\n")}
+${fullRows(others).map((p) => card(p)).join("\n")}
     </div>
   </section>
 </main>
@@ -191,7 +200,7 @@ ${tail}`;
 
   const index = `${head({
     title: "Blog · Qubit",
-    description: "How Qubit compares with Termius, Lens, Infisical, Teleport and k9s, and what's new in Qubit.",
+    description: "How Qubit compares with Termius, Lens, Infisical, Teleport, k9s and Headlamp, and what's new in Qubit.",
     path: "/blog",
     image: "/assets/og.jpg",
     imageAlt: "Qubit's cluster overview on a pastel blue gradient.",
@@ -212,9 +221,9 @@ ${header}
 <main>
   <section class="tile blog-head" aria-labelledby="blog-title">
     <h1 id="blog-title">Blog</h1>
-    <p class="lede">How Qubit compares with Termius, Lens, Infisical, Teleport and k9s, and what's new in Qubit. Qubit is a native Mac app for SSH hosts, terminals and Kubernetes, with an end-to-end encrypted vault you can share with your team.</p>
+    <p class="lede">How Qubit compares with Termius, Lens, Infisical, Teleport, k9s and Headlamp, and what's new in Qubit. Qubit is a native Mac app for SSH hosts, terminals and Kubernetes, with an end-to-end encrypted vault you can share with your team.</p>
   </section>
-  <section class="post-grid post-grid-index" aria-label="Posts">
+  <section class="post-grid post-grid-index${indexLead(posts.length)}" aria-label="Posts">
 ${posts.map((p, i) => card(p, { level: "h2", lazy: i > 2 })).join("\n")}
   </section>
   ${cta()}
@@ -225,7 +234,7 @@ ${tail}`;
 
   // The home page's "Compare" row.
   if (!home.includes("<!-- blog:cards -->")) throw new Error("blog: no <!-- blog:cards --> in index.html");
-  await writeFile(join(out, "index.html"), home.replace("<!-- blog:cards -->", posts.map((p) => card(p)).join("\n")));
+  await writeFile(join(out, "index.html"), home.replace("<!-- blog:cards -->", fullRows(posts).map((p) => card(p)).join("\n")));
 
   const latest = posts.map((p) => p.updated ?? p.date).sort().at(-1);
   const urls = [
