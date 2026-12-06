@@ -326,14 +326,7 @@ impl Workspace {
                     .right(px(20.0))
                     .opacity(p)
                     .w(px(236.0))
-                    .bg(t.popover)
-                    .border_1()
-                    .border_color(t.rule)
-                    .rounded(t.pane_radius)
-                    .p(px(6.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
+                    .map(|d| qubit_ui::qubit_menu_style(d, &t))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(|_, _, cx| cx.stop_propagation())
@@ -370,7 +363,7 @@ impl Workspace {
                                 .justify_between()
                                 .h(px(32.0))
                                 .px(px(10.0))
-                                .rounded(px(8.0))
+                                .rounded(px(qubit_ui::MENU_ROW_RADIUS))
                                 .child(
                                     div()
                                         .flex()
@@ -1423,7 +1416,7 @@ fn action_menu_row(
 ) -> gpui::Stateful<gpui::Div> {
     let fg = if danger { t.err } else { t.ink };
     let icon_col = if danger { t.err } else { t.muted };
-    let hover_bg = if danger { alpha(t.err, 0.12) } else { t.hover };
+    let hover_bg = if danger { alpha(t.err, 0.12) } else { qubit_ui::menu_hover(&t) };
     div()
         .id(id)
         .flex()
@@ -1431,7 +1424,7 @@ fn action_menu_row(
         .gap(px(9.0))
         .h(px(32.0))
         .px(px(10.0))
-        .rounded(px(8.0))
+        .rounded(px(qubit_ui::MENU_ROW_RADIUS))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
         .child(qubit_icon(icon, 14.0, icon_col))

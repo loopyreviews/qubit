@@ -100,8 +100,8 @@ impl Workspace {
                 .gap(px(10.0))
                 .h(px(34.0))
                 .px(px(10.0))
-                .rounded(px(9.0))
-                .when(!forced, |d| d.cursor_pointer().hover(|s| s.bg(t.hover)))
+                .rounded(px(qubit_ui::MENU_ROW_RADIUS))
+                .when(!forced, |d| d.cursor_pointer().hover(|s| s.bg(qubit_ui::menu_hover(&t))))
                 .child(
                     div()
                         .min_w_0()

@@ -121,6 +121,58 @@ pub fn qubit_obsidian_pane(t: &QubitTheme) -> Div {
         .overflow_hidden()
 }
 
+/// Corner radius of a menu, and of the rows inside it (concentric with its 6px inset).
+pub const MENU_RADIUS: f32 = 18.0;
+pub const MENU_ROW_RADIUS: f32 = 12.0;
+
+/// Frosted menu surface for dropdowns and context menus: large round corners, a soft vertical
+/// sheen, a lit hairline edge and a deep soft shadow. GPUI can't blur what's behind an element,
+/// so the fill is opaque: text under an open menu never shows through it.
+pub fn qubit_menu_style<E: Styled>(e: E, t: &QubitTheme) -> E {
+    let (top, bottom, edge, shade) = if t.is_dark() {
+        (crate::hex(0x3a3a3e), crate::hex(0x2a2a2e), crate::hexa(0xffffff, 0.10), 0.55)
+    } else {
+        (crate::hex(0xffffff), crate::hex(0xf1f1f3), crate::hexa(0x000000, 0.08), 0.18)
+    };
+    e.bg(gpui::linear_gradient(180.0, gpui::linear_color_stop(top, 0.0), gpui::linear_color_stop(bottom, 1.0)))
+        .border_1()
+        .border_color(edge)
+        .rounded(px(MENU_RADIUS))
+        .p(px(6.0))
+        .flex()
+        .flex_col()
+        .gap(px(2.0))
+        .shadow(vec![
+            gpui::BoxShadow {
+                color: crate::hexa(0x000000, shade * 0.4),
+                offset: gpui::point(gpui::px(0.0), gpui::px(2.0)),
+                blur_radius: gpui::px(6.0),
+                spread_radius: gpui::px(0.0),
+            },
+            gpui::BoxShadow {
+                color: crate::hexa(0x000000, shade),
+                offset: gpui::point(gpui::px(0.0), gpui::px(18.0)),
+                blur_radius: gpui::px(44.0),
+                spread_radius: gpui::px(-10.0),
+            },
+        ])
+}
+
+/// A new menu surface (see [`qubit_menu_style`]).
+pub fn qubit_menu(t: &QubitTheme) -> Div {
+    qubit_menu_style(div(), t)
+}
+
+/// A menu row under the pointer.
+pub fn menu_hover(t: &QubitTheme) -> Hsla {
+    alpha(t.ink, if t.is_dark() { 0.09 } else { 0.06 })
+}
+
+/// The chosen row in a picker.
+pub fn menu_selected(t: &QubitTheme) -> Hsla {
+    alpha(t.ink, if t.is_dark() { 0.13 } else { 0.08 })
+}
+
 /// Inner dark code block (`.code-block` from RexPage.css, `--pane-round: 8px`).
 pub fn qubit_code_block(t: &QubitTheme) -> Div {
     div()

@@ -334,15 +334,7 @@ pub fn dropdown_trigger(
 
 /// Menu surface matching Qubit's popovers.
 pub fn menu_panel(t: &QubitTheme) -> Div {
-    div()
-        .bg(t.popover)
-        .border_1()
-        .border_color(t.rule)
-        .rounded(t.pane_radius)
-        .p(px(6.0))
-        .flex()
-        .flex_col()
-        .gap(px(2.0))
+    qubit_ui::qubit_menu(t)
 }
 
 /// Menu option: icon, title, one-line description, check when selected.
@@ -362,10 +354,10 @@ pub fn menu_option(
         .gap(px(10.0))
         .px(px(10.0))
         .py(px(6.0))
-        .rounded(px(9.0))
-        .bg(if selected { t.pane } else { gpui::transparent_black() })
+        .rounded(px(qubit_ui::MENU_ROW_RADIUS))
+        .bg(if selected { qubit_ui::menu_selected(t) } else { gpui::transparent_black() })
         .cursor_pointer()
-        .hover(|s| s.bg(t.hover))
+        .hover(|s| s.bg(qubit_ui::menu_hover(t)))
         .child(qubit_icon(icon, 14.0, icon_color.unwrap_or(t.ink_soft)))
         .child(
             div()
@@ -407,16 +399,16 @@ pub fn menu_row(
     let (bg, fg, ic, hover) = if danger {
         (red(), gpui::white(), gpui::white(), alpha(red(), 0.86))
     } else {
-        (gpui::transparent_black(), t.ink, t.muted, t.hover)
+        (gpui::transparent_black(), t.ink, t.muted, qubit_ui::menu_hover(t))
     };
     div()
         .id(id)
         .flex()
         .items_center()
         .gap(px(9.0))
-        .h(px(30.0))
+        .h(px(32.0))
         .px(px(10.0))
-        .rounded(px(8.0))
+        .rounded(px(qubit_ui::MENU_ROW_RADIUS))
         .bg(bg)
         .cursor_pointer()
         .hover(move |s| s.bg(hover))

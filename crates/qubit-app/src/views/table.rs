@@ -1790,14 +1790,7 @@ impl Workspace {
                     .opacity(p)
                     .w(px(216.0))
                     .max_h(px(360.0))
-                    .bg(t.popover)
-                    .border_1()
-                    .border_color(t.rule)
-                    .rounded(t.pane_radius)
-                    .p(px(6.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
+                    .map(|d| qubit_ui::qubit_menu_style(d, &t))
                     .overflow_y_scroll()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1810,7 +1803,7 @@ impl Workspace {
                             .text_size(px(11.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(t.muted)
-                            .child("GROUP ROWS BY"),
+                            .child("Group by"),
                     )
                     .children(options.into_iter().enumerate().map(|(i, opt)| {
                         let selected = opt == active;
@@ -1822,14 +1815,14 @@ impl Workspace {
                             .gap(px(8.0))
                             .px(px(10.0))
                             .py(px(6.5))
-                            .rounded(px(9.0))
+                            .rounded(px(qubit_ui::MENU_ROW_RADIUS))
                             .bg(if selected {
-                                t.pane
+                                qubit_ui::menu_selected(&t)
                             } else {
                                 gpui::transparent_black()
                             })
                             .cursor_pointer()
-                            .hover(|s| s.bg(t.hover))
+                            .hover(|s| s.bg(qubit_ui::menu_hover(&t)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.set_group_by(opt, cx);
                             }))
@@ -1946,7 +1939,7 @@ impl Workspace {
         let menu_row = |id: &'static str, icon: &'static str, label: String, danger: bool| {
             let fg = if danger { t.err } else { t.ink };
             let icon_col = if danger { t.err } else { t.muted };
-            let hover_bg = if danger { alpha(t.err, 0.12) } else { t.hover };
+            let hover_bg = if danger { alpha(t.err, 0.12) } else { qubit_ui::menu_hover(&t) };
             div()
                 .id(id)
                 .flex()
@@ -1954,7 +1947,7 @@ impl Workspace {
                 .gap(px(9.0))
                 .h(px(30.0))
                 .px(px(10.0))
-                .rounded(px(8.0))
+                .rounded(px(qubit_ui::MENU_ROW_RADIUS))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
                 .child(qubit_icon(icon, 13.5, icon_col))
@@ -2008,14 +2001,7 @@ impl Workspace {
                     .top(gpui::px(y))
                     .opacity(p)
                     .w(px(232.0))
-                    .bg(t.popover)
-                    .border_1()
-                    .border_color(t.rule)
-                    .rounded(t.pane_radius)
-                    .p(px(6.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
+                    .map(|d| qubit_ui::qubit_menu_style(d, &t))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())

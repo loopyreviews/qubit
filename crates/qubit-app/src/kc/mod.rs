@@ -271,7 +271,7 @@ impl Workspace {
         let item = |id: SharedString, icon: &'static str, label: String, danger: bool, kbd: Option<String>| {
             let fg = if danger { t.err } else { t.ink };
             let icon_col = if danger { t.err } else { t.muted };
-            let hover_bg = if danger { alpha(t.err, 0.12) } else { t.hover };
+            let hover_bg = if danger { alpha(t.err, 0.12) } else { qubit_ui::menu_hover(&t) };
             div()
                 .id(id)
                 .flex()
@@ -279,7 +279,7 @@ impl Workspace {
                 .gap(px(9.0))
                 .h(px(h))
                 .px(px(10.0))
-                .rounded(px(8.0))
+                .rounded(px(qubit_ui::MENU_ROW_RADIUS))
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover_bg))
                 .child(qubit_icon(icon, 13.5, icon_col))
@@ -599,6 +599,12 @@ impl Workspace {
                     }
                 }
             }
+        }
+        match var("QUBIT_POPOVER").as_deref() {
+            Some("context") => self.popover = ActivePopover::ContextPicker,
+            Some("namespace") => self.popover = ActivePopover::NamespacePicker,
+            Some("group") => self.popover = ActivePopover::GroupByPicker,
+            _ => {}
         }
         if let (Some(_), Some(row)) = (var("QUBIT_KC_ROW_MENU"), self.selected_resource().cloned()) {
             {

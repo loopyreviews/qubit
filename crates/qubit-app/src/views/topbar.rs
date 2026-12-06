@@ -399,14 +399,7 @@ impl Workspace {
                             .opacity(p)
                             .w(px(340.0))
                             .max_h(px(440.0))
-                            .bg(t.popover)
-                            .border_1()
-                            .border_color(t.rule)
-                            .rounded(t.pane_radius)
-                            .p(px(6.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
+                            .map(|d| qubit_ui::qubit_menu_style(d, &t))
                             .overflow_y_scroll()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -434,10 +427,10 @@ impl Workspace {
                                     .gap(px(8.0))
                                     .px(px(10.0))
                                     .py(px(7.0))
-                                    .rounded(px(9.0))
-                                    .bg(if selected { t.pane } else { gpui::transparent_black() })
+                                    .rounded(px(qubit_ui::MENU_ROW_RADIUS))
+                                    .bg(if selected { qubit_ui::menu_selected(&t) } else { gpui::transparent_black() })
                                     .cursor_pointer()
-                                    .hover(|s| s.bg(t.hover))
+                                    .hover(|s| s.bg(qubit_ui::menu_hover(&t)))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.popover = ActivePopover::None;
                                         this.switch_context(idx, cx);
@@ -514,14 +507,7 @@ impl Workspace {
                             .opacity(p)
                             .w(px(240.0))
                             .max_h(px(400.0))
-                            .bg(t.popover)
-                            .border_1()
-                            .border_color(t.rule)
-                            .rounded(t.pane_radius)
-                            .p(px(6.0))
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
+                            .map(|d| qubit_ui::qubit_menu_style(d, &t))
                             .overflow_y_scroll()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -534,14 +520,14 @@ impl Workspace {
                                     .justify_between()
                                     .px(px(10.0))
                                     .py(px(6.5))
-                                    .rounded(px(9.0))
+                                    .rounded(px(qubit_ui::MENU_ROW_RADIUS))
                                     .bg(if current_ns.is_none() {
-                                        t.pane
+                                        qubit_ui::menu_selected(&t)
                                     } else {
                                         gpui::transparent_black()
                                     })
                                     .cursor_pointer()
-                                    .hover(|s| s.bg(t.hover))
+                                    .hover(|s| s.bg(qubit_ui::menu_hover(&t)))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.selected_namespace = None;
                                         this.popover = ActivePopover::None;
@@ -566,10 +552,10 @@ impl Workspace {
                                     .justify_between()
                                     .px(px(10.0))
                                     .py(px(6.5))
-                                    .rounded(px(9.0))
-                                    .bg(if selected { t.pane } else { gpui::transparent_black() })
+                                    .rounded(px(qubit_ui::MENU_ROW_RADIUS))
+                                    .bg(if selected { qubit_ui::menu_selected(&t) } else { gpui::transparent_black() })
                                     .cursor_pointer()
-                                    .hover(|s| s.bg(t.hover))
+                                    .hover(|s| s.bg(qubit_ui::menu_hover(&t)))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.selected_namespace = Some(ns_click.clone());
                                         this.popover = ActivePopover::None;

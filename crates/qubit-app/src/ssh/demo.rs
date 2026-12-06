@@ -331,6 +331,9 @@ impl SshWorkspace {
         if let Ok(m) = std::env::var("QUBIT_SSH_MODAL") {
             self.demo_modal(&m, window, cx);
         }
+        if std::env::var("QUBIT_SSH_DROPDOWN").as_deref() == Ok("vaults") {
+            self.dropdown = Some(super::Dropdown::VaultPicker);
+        }
         let settle = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(400)).await;
             let _ = this.update(cx, |s, cx| {
