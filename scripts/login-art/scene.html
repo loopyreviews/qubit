@@ -1,0 +1,218 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; overflow: hidden; background: #111; }
+  canvas { display: block; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<script type="module">
+// Glass tiles with dot-matrix LED icons, scattered on a matte floor. Query string: ?mode=dark|light&seed=N.
+import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+const q = new URLSearchParams(location.search);
+const dark = q.get("mode") !== "light";
+let seed = Number(q.get("seed") ?? 11);
+const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+const W = Number(q.get("w") ?? 760), H = Number(q.get("h") ?? 960);
+
+// Tile tints and the icon each one shows (Qubit's own icon set, plus the Qubit mark).
+const TILES = [
+  ["#ff4a2e", "terminal"], ["#6fd01f", "rocket"], ["#2f5bff", "key"], ["#6a3dff", "qubit"],
+  ["#12b5ae", "server"], ["#ff8a12", "lock"], ["#2f8fff", "helm"], ["#ff3d8b", "shield"],
+  ["#22c96a", "database"], ["#8c5cff", "fingerprint"], ["#1f7dff", "cube"], ["#ffb012", "network"],
+  ["#ff4a2e", "folder"], ["#3f5bff", "terminal"], ["#12b5ae", "lock"], ["#ff3d8b", "key"],
+];
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(2);
+renderer.setSize(W, H);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = dark ? 0.9 : 0.85;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const floorColor = dark ? 0x0e0e10 : 0xd6d6dc;
+scene.background = new THREE.Color(floorColor);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = dark ? 0.45 : 0.5;
+
+const camera = new THREE.PerspectiveCamera(31, W / H, 0.1, 100);
+camera.position.set(0, 12.5, 10.5);
+camera.lookAt(0, 0, 0.4);
+
+// Floor
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60),
+  new THREE.MeshStandardMaterial({ color: floorColor, roughness: 0.92, metalness: 0 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// Key light from the top left, a cool fill from the right.
+const key = new THREE.DirectionalLight(0xffffff, dark ? 1.6 : 2.4);
+key.position.set(-6, 12, -4);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.radius = 14;
+key.shadow.blurSamples = 24;
+key.shadow.bias = -0.0004;
+Object.assign(key.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 40 });
+scene.add(key);
+const fill = new THREE.DirectionalLight(0x9db8ff, dark ? 0.6 : 0.8);
+fill.position.set(8, 6, 6);
+scene.add(fill);
+// Coloured rims, for the iridescent edges.
+for (const [c, x, z] of [[0xff4fd8, 9, -2], [0x3fe0ff, -9, 4], [0xffb04f, 0, 10]]) {
+  const l = new THREE.DirectionalLight(c, dark ? 1.4 : 0.9);
+  l.position.set(x, 1.6, z);
+  scene.add(l);
+}
+
+// Icons: draw each SVG small, read it back as a dot grid.
+const GRID_X = 30, GRID_Y = 24, ICON = 17;
+async function iconDots(name) {
+  const url = name === "qubit" ? "../../assets/brand/mark-light.svg" : `../../crates/qubit-ui/assets/icons/${name}.svg`;
+  let svg = await (await fetch(url)).text();
+  svg = svg.replace(/currentColor/g, "#000").replace(/stroke-width="[\d.]+"/, 'stroke-width="2.3"');
+  const img = new Image();
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  await img.decode();
+  const c = document.createElement("canvas");
+  c.width = GRID_X; c.height = GRID_Y;
+  const g = c.getContext("2d");
+  g.drawImage(img, (GRID_X - ICON) / 2, (GRID_Y - ICON) / 2, ICON, ICON);
+  const a = g.getImageData(0, 0, GRID_X, GRID_Y).data;
+  const on = [];
+  for (let y = 0; y < GRID_Y; y++) for (let x = 0; x < GRID_X; x++) on.push(a[(y * GRID_X + x) * 4 + 3] / 255);
+  return on;
+}
+
+// Face texture: a recessed screen with a dim dot grid, and the icon's dots lit.
+function faceTexture(on, tint) {
+  const TW = 640, TH = 500, c = document.createElement("canvas");
+  c.width = TW; c.height = TH;
+  const g = c.getContext("2d");
+  const pad = 46, r = 70;
+  g.beginPath();
+  g.roundRect(pad, pad, TW - pad * 2, TH - pad * 2, r);
+  g.fillStyle = "rgba(0,0,0,0.30)";
+  g.fill();
+  g.lineWidth = 3;
+  g.strokeStyle = "rgba(255,255,255,0.22)";
+  g.stroke();
+  const sx = (TW - pad * 2 - 40) / GRID_X, sy = (TH - pad * 2 - 40) / GRID_Y;
+  for (let y = 0; y < GRID_Y; y++) for (let x = 0; x < GRID_X; x++) {
+    const v = on[y * GRID_X + x];
+    const cx = pad + 20 + (x + 0.5) * sx, cy = pad + 20 + (y + 0.5) * sy;
+    g.beginPath();
+    if (v > 0.3) {
+      g.arc(cx, cy, sx * 0.36, 0, Math.PI * 2);
+      g.fillStyle = "#ffffff";
+      g.shadowColor = "rgba(255,255,255,0.9)";
+      g.shadowBlur = 8;
+    } else {
+      g.arc(cx, cy, sx * 0.16, 0, Math.PI * 2);
+      g.fillStyle = "rgba(255,255,255,0.20)";
+      g.shadowBlur = 0;
+    }
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+// Emission mask: only the lit dots glow (so bloom picks out the LEDs, not the whole face).
+function glowTexture(on) {
+  const TW = 640, TH = 500, c = document.createElement("canvas");
+  c.width = TW; c.height = TH;
+  const g = c.getContext("2d");
+  g.fillStyle = "#000"; g.fillRect(0, 0, TW, TH);
+  const pad = 46, sx = (TW - pad * 2 - 40) / GRID_X, sy = (TH - pad * 2 - 40) / GRID_Y;
+  for (let y = 0; y < GRID_Y; y++) for (let x = 0; x < GRID_X; x++) {
+    if (on[y * GRID_X + x] <= 0.3) continue;
+    g.beginPath();
+    g.arc(pad + 20 + (x + 0.5) * sx, pad + 20 + (y + 0.5) * sy, sx * 0.36, 0, Math.PI * 2);
+    g.fillStyle = "#fff"; g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const TW = 2.0, TD = 1.56, TH_ = 0.6;
+const body = new RoundedBoxGeometry(TW, TH_, TD, 10, 0.28);
+const faceGeo = new THREE.PlaneGeometry(TW * 0.96, TD * 0.96);
+
+function tile(tint, on) {
+  const grp = new THREE.Group();
+  const col = new THREE.Color(tint);
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: col, roughness: 0.16, metalness: 0.0,
+    clearcoat: 1, clearcoatRoughness: 0.08,
+    iridescence: 1, iridescenceIOR: 1.8, iridescenceThicknessRange: [300, 1100],
+    transmission: 0.5, thickness: 1.6, ior: 1.45, attenuationColor: col, attenuationDistance: 0.6,
+    specularIntensity: 1, specularColor: new THREE.Color(0xffffff),
+    emissive: col, emissiveIntensity: dark ? 0.05 : 0.02,
+  });
+  const m = new THREE.Mesh(body, mat);
+  m.castShadow = true;
+  grp.add(m);
+  const face = new THREE.Mesh(faceGeo, new THREE.MeshStandardMaterial({
+    map: faceTexture(on, tint), transparent: true, roughness: 0.35,
+    emissive: 0xffffff, emissiveMap: glowTexture(on), emissiveIntensity: dark ? 3.2 : 2.2,
+  }));
+  face.rotation.x = -Math.PI / 2;
+  face.position.y = TH_ / 2 + 0.002;
+  grp.add(face);
+  return grp;
+}
+
+// Scatter on a jittered grid, tilted and turned a little, some cut off at the edges.
+const dots = {};
+for (const [, n] of TILES) dots[n] ??= await iconDots(n);
+const cols = 4, rows = 6, cellX = 2.85, cellZ = 2.3;
+let i = Math.floor(rand() * TILES.length);
+for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+  if (rand() < 0.06) continue;
+  const [tint, name] = TILES[i++ % TILES.length];
+  const t = tile(tint, dots[name]);
+  const x = (c - (cols - 1) / 2) * cellX + (r % 2 ? cellX * 0.45 : -cellX * 0.1) + (rand() - 0.5) * 0.7;
+  const z = (r - (rows - 1) / 2) * cellZ + (rand() - 0.5) * 0.5;
+  t.position.set(x, TH_ / 2 + 0.01, z);
+  t.rotation.set((rand() - 0.5) * 0.12, (rand() - 0.5) * 1.1, (rand() - 0.5) * 0.12);
+  t.position.y += 0.06;
+  scene.add(t);
+}
+
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(2);
+composer.setSize(W, H);
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), dark ? 0.32 : 0.2, 0.12, 0.95));
+composer.addPass(new BokehPass(scene, camera, { focus: camera.position.length() - 0.6, aperture: 0.0016, maxblur: 0.006 }));
+composer.addPass(new OutputPass());
+composer.render();
+document.title = "done";
+</script>
+</body>
+</html>

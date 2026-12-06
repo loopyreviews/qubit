@@ -59,6 +59,35 @@
   padding-top: 20px;
   border-top: 1px solid var(--rule);
 }
+/* Wide screens split: the form on the left, the sign-in art inset on the right (scripts/login-art.py). */
+@media (min-width: 960px) {
+  .signin {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    place-items: center;
+    padding: 8px;
+  }
+  .signin::after {
+    content: "";
+    align-self: stretch;
+    justify-self: stretch;
+    border-radius: 16px;
+    background: url("../assets/login-art-light.jpg") center / cover no-repeat;
+  }
+  .signin-corner {
+    right: calc(50% + 8px);
+  }
+}
+@media (min-width: 960px) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .signin::after {
+    background-image: url("../assets/login-art-dark.jpg");
+  }
+}
+@media (min-width: 960px) {
+  :root[data-theme="dark"] .signin::after {
+    background-image: url("../assets/login-art-dark.jpg");
+  }
+}
 .field-code input {
   font-family: var(--font-mono);
   font-size: 16px;
