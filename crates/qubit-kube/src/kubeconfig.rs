@@ -129,7 +129,80 @@ pub fn load_kubeconfig() -> anyhow::Result<Kubeconfig> {
             Err(e) => last_err = Some(anyhow::anyhow!("{}: {e}", path.display())),
         }
     }
+    if merged.is_none() && last_err.is_none() {
+        // No kubeconfig file at all: in a pod, the pod's ServiceAccount, as kubectl does.
+        if let Some(cfg) = in_cluster_kubeconfig() {
+            return Ok(cfg);
+        }
+    }
     merged.ok_or_else(|| last_err.unwrap_or_else(|| anyhow::anyhow!("no kubeconfig found (~/.kube/config)")))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// The context [`in_cluster_kubeconfig`] names.
+pub const IN_CLUSTER_CONTEXT: &str = "in-cluster";
+
+#[cfg(not(target_arch = "wasm32"))]
+const SERVICE_ACCOUNT_DIR: &str = "/var/run/secrets/kubernetes.io/serviceaccount";
+
+#[cfg(not(target_arch = "wasm32"))]
+/// Inside a pod (`KUBERNETES_SERVICE_HOST`/`_PORT` and a mounted ServiceAccount token): a
+/// kubeconfig with one `in-cluster` context for the pod's own cluster, as that ServiceAccount.
+/// The token is read from its file, so kube re-reads it as the kubelet rotates it.
+pub fn in_cluster_kubeconfig() -> Option<Kubeconfig> {
+    let host = std::env::var("KUBERNETES_SERVICE_HOST").ok()?;
+    let port = std::env::var("KUBERNETES_SERVICE_PORT").ok()?;
+    in_cluster_kubeconfig_from(&host, &port, std::path::Path::new(SERVICE_ACCOUNT_DIR))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn in_cluster_kubeconfig_from(host: &str, port: &str, dir: &std::path::Path) -> Option<Kubeconfig> {
+    use kube::config::{AuthInfo, Cluster, Context, NamedAuthInfo, NamedCluster, NamedContext};
+    let (host, port) = (host.trim(), port.trim());
+    if host.is_empty() || port.parse::<u16>().is_err() {
+        return None;
+    }
+    let (token, ca) = (dir.join("token"), dir.join("ca.crt"));
+    if !token.is_file() || !ca.is_file() {
+        return None;
+    }
+    let host = match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(ip)) => format!("[{ip}]"),
+        _ => host.to_string(),
+    };
+    let namespace = std::fs::read_to_string(dir.join("namespace"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let name = IN_CLUSTER_CONTEXT.to_string();
+    Some(Kubeconfig {
+        clusters: vec![NamedCluster {
+            name: name.clone(),
+            cluster: Some(Cluster {
+                server: Some(format!("https://{host}:{port}")),
+                certificate_authority: Some(ca.to_string_lossy().into_owned()),
+                ..Default::default()
+            }),
+        }],
+        auth_infos: vec![NamedAuthInfo {
+            name: name.clone(),
+            auth_info: Some(AuthInfo {
+                token_file: Some(token.to_string_lossy().into_owned()),
+                ..Default::default()
+            }),
+        }],
+        contexts: vec![NamedContext {
+            name: name.clone(),
+            context: Some(Context {
+                cluster: name.clone(),
+                user: Some(name.clone()),
+                namespace,
+                ..Default::default()
+            }),
+        }],
+        current_context: Some(name),
+        ..Default::default()
+    })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -208,4 +281,37 @@ pub fn default_kubeconfig_path() -> PathBuf {
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
     PathBuf::from(home).join(".kube").join("config")
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn in_cluster_from_service_account() {
+        let dir = std::env::temp_dir().join(format!("qubit-sa-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Nothing mounted yet: no in-cluster context.
+        assert!(in_cluster_kubeconfig_from("10.0.0.1", "443", &dir).is_none());
+        std::fs::write(dir.join("token"), "t").unwrap();
+        std::fs::write(dir.join("ca.crt"), "c").unwrap();
+        std::fs::write(dir.join("namespace"), "qubit\n").unwrap();
+
+        let cfg = in_cluster_kubeconfig_from("10.0.0.1", "443", &dir).unwrap();
+        assert_eq!(cfg.current_context.as_deref(), Some(IN_CLUSTER_CONTEXT));
+        let cluster = cfg.clusters[0].cluster.as_ref().unwrap();
+        assert_eq!(cluster.server.as_deref(), Some("https://10.0.0.1:443"));
+        assert!(cluster.certificate_authority.as_deref().unwrap().ends_with("ca.crt"));
+        let user = cfg.auth_infos[0].auth_info.as_ref().unwrap();
+        assert!(user.token_file.as_deref().unwrap().ends_with("token"));
+        assert!(user.token.is_none());
+        let ctx = cfg.contexts[0].context.as_ref().unwrap();
+        assert_eq!(ctx.namespace.as_deref(), Some("qubit"));
+
+        let v6 = in_cluster_kubeconfig_from("fd00::1", "6443", &dir).unwrap();
+        assert_eq!(v6.clusters[0].cluster.as_ref().unwrap().server.as_deref(), Some("https://[fd00::1]:6443"));
+        assert!(in_cluster_kubeconfig_from("", "443", &dir).is_none());
+        assert!(in_cluster_kubeconfig_from("10.0.0.1", "https", &dir).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
