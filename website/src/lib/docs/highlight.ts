@@ -15,6 +15,9 @@ function getHighlighter() {
     themes: [import("shiki/themes/github-light-default.mjs"), import("shiki/themes/github-dark-default.mjs")],
     langs: [import("shiki/langs/bash.mjs"), import("shiki/langs/json.mjs"), import("shiki/langs/yaml.mjs")],
     engine: createJavaScriptRegexEngine(),
+  }).catch((error) => {
+    highlighter = undefined;
+    throw error;
   });
   return highlighter;
 }

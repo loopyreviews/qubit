@@ -61,6 +61,10 @@ export function getSearchIndex(): Promise<SearchEntry[]> {
       })),
     );
   if (process.env.NODE_ENV !== "production") return build();
-  cache ??= build();
+  // A failed build is not cached, so the next request tries again.
+  cache ??= build().catch((error) => {
+    cache = undefined;
+    throw error;
+  });
   return cache;
 }
