@@ -207,20 +207,35 @@ impl Workspace {
         self.ensure_forward_ticker(cx);
         let is_demo = self.is_demo_active();
         let (tx, rx) = futures::channel::oneshot::channel();
+        // Queued now, so a stop that comes before the task runs is handled after it.
+        let claim = loopback::claim(ip);
         tokio_rt().spawn(async move {
-            // Without its alias the forward falls back to 127.0.0.1 (see `start_forward`).
+            // Without its alias the forward listens on 127.0.0.1 and has no .qubit name.
             #[cfg(target_os = "macos")]
-            match tokio::task::spawn_blocking(move || loopback::claim(ip)).await {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => log::warn!("loopback alias {ip}: {e:#}"),
-                Err(e) => log::warn!("loopback alias {ip}: {e}"),
-            }
-            let _ = tx.send(start_forward(&context, is_demo, plan, ip).await);
+            let ip = match tokio::task::spawn_blocking(move || claim.wait()).await {
+                Ok(Ok(())) => ip,
+                Ok(Err(e)) => {
+                    log::warn!("loopback alias {ip}: {e:#}");
+                    Ipv4Addr::LOCALHOST
+                }
+                Err(e) => {
+                    log::warn!("loopback alias {ip}: {e}");
+                    Ipv4Addr::LOCALHOST
+                }
+            };
+            #[cfg(not(target_os = "macos"))]
+            let _ = claim;
+            let _ = tx.send((ip, start_forward(&context, is_demo, plan, ip).await));
         });
         cx.spawn(async move |this, cx| {
-            let Ok(res) = rx.await else { return };
+            let Ok((ip, res)) = rx.await else { return };
             let _ = this.update(cx, |ws, cx| {
                 let Some(f) = ws.forwards.list.iter_mut().find(|f| f.id == id) else { return };
+                if f.ip != ip {
+                    // Its alias couldn't be added: drop the name, so setup moves it later.
+                    ws.forwards.dns.remove(&f.plan.host());
+                    f.ip = ip;
+                }
                 match res {
                     Ok(h) => {
                         f.handle = Some(h);

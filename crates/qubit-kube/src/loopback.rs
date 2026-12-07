@@ -86,17 +86,25 @@ pub fn ready() -> bool {
 }
 
 /// What launchd runs, as root, for each connection to [`SOCKET`] (stdin and stdout are the
-/// connection). It takes one slot number, 1–254 without leading zeros, so it can only touch
-/// 127.77.0.0/24. No `&`, `<` or `>`: it goes into the plist as is.
+/// connection). `add <n>` and `del <n>` take one slot number, 1–254 without leading zeros;
+/// `clear` removes every 127.77.0.x alias. So it can only touch 127.77.0.0/24. No `&`, `<` or
+/// `>`: it goes into the plist as is. The first line names `ifconfig` so tests can stub it.
 #[cfg(target_os = "macos")]
-const HELPER: &str = r#"read -r op n
+const HELPER: &str = r#"IFC=/sbin/ifconfig
+read -r op n
+case "$op" in
+clear)
+  for a in $($IFC lo0 | awk '$1 == "inet" { print $2 }'); do
+    case "$a" in 127.77.0.*) $IFC lo0 -alias "$a" ;; esac
+  done
+  echo ok
+  exit 0 ;;
+add|del) ;;
+*) exit 1 ;;
+esac
 case "$n" in ""|0*|*[!0-9]*) exit 1 ;; esac
 if [ "$n" -gt 254 ]; then exit 1; fi
-case "$op" in
-add) /sbin/ifconfig lo0 alias 127.77.0.$n up ;;
-del) /sbin/ifconfig lo0 -alias 127.77.0.$n ;;
-*) exit 1 ;;
-esac || exit 1
+if [ "$op" = add ]; then $IFC lo0 alias 127.77.0.$n up; else $IFC lo0 -alias 127.77.0.$n; fi || exit 1
 echo ok
 "#;
 
@@ -148,7 +156,8 @@ fn slot(ip: Ipv4Addr) -> Option<u8> {
 }
 
 /// Requests to the alias daemon go through one thread, in the order they were made, so a
-/// slot released and then claimed again can't have its removal land after its new alias.
+/// slot's removal can't overtake its addition (or the other way round). The thread starts by
+/// clearing aliases a crashed or killed Qubit left behind.
 #[cfg(target_os = "macos")]
 mod aliases {
     use anyhow::{Result, bail};
@@ -160,6 +169,7 @@ mod aliases {
     pub enum Job {
         Add(u8, Sender<Result<()>>),
         Del(u8),
+        Clear(Sender<()>),
     }
 
     pub fn send(job: Job) {
@@ -169,13 +179,18 @@ mod aliases {
             std::thread::Builder::new()
                 .name("qubit-loopback".into())
                 .spawn(move || {
+                    if std::path::Path::new(super::SOCKET).exists() {
+                        logged(request("clear", None));
+                    }
                     for job in rx {
                         match job {
                             Job::Add(n, reply) => {
-                                let _ = reply.send(request("add", n));
+                                let _ = reply.send(request("add", Some(n)));
                             }
-                            Job::Del(n) => {
-                                let _ = request("del", n);
+                            Job::Del(n) => logged(request("del", Some(n))),
+                            Job::Clear(done) => {
+                                logged(request("clear", None));
+                                let _ = done.send(());
                             }
                         }
                     }
@@ -186,29 +201,60 @@ mod aliases {
         let _ = queue.send(job);
     }
 
-    fn request(op: &str, n: u8) -> Result<()> {
+    fn logged(r: Result<()>) {
+        if let Err(e) = r {
+            log::warn!("loopback: {e:#}");
+        }
+    }
+
+    fn request(op: &str, n: Option<u8>) -> Result<()> {
+        let line = match n {
+            Some(n) => format!("{op} {n}\n"),
+            None => format!("{op}\n"),
+        };
         let mut s = std::os::unix::net::UnixStream::connect(super::SOCKET)?;
         s.set_read_timeout(Some(Duration::from_secs(5)))?;
         s.set_write_timeout(Some(Duration::from_secs(5)))?;
-        s.write_all(format!("{op} {n}\n").as_bytes())?;
+        s.write_all(line.as_bytes())?;
         s.shutdown(std::net::Shutdown::Write)?;
         let mut out = String::new();
         s.read_to_string(&mut out)?;
         if out.lines().last() != Some("ok") {
-            bail!("{op} 127.77.0.{n}: {}", out.trim());
+            bail!("{}: {}", line.trim(), out.trim());
         }
         Ok(())
     }
 }
 
-/// Add `ip`'s loopback alias so a forward can listen on it. Blocks for the round trip to the
-/// daemon (a few milliseconds); anything but a 127.77.0.x address needs nothing.
+/// A pending [`claim`]: the request is already queued, [`Claim::wait`] gets its answer.
+pub struct Claim(#[cfg(target_os = "macos")] Option<std::sync::mpsc::Receiver<Result<()>>>);
+
+impl Claim {
+    /// Blocks for the daemon's answer (a few milliseconds, at most about five seconds).
+    #[cfg(target_os = "macos")]
+    pub fn wait(self) -> Result<()> {
+        match self.0 {
+            Some(rx) => rx.recv().map_err(|_| anyhow::anyhow!("loopback helper stopped"))?,
+            None => Ok(()),
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn wait(self) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Add `ip`'s loopback alias so a forward can listen on it. The request is queued before this
+/// returns, so a later [`release`] of the same address is handled after it. Anything but a
+/// 127.77.0.x address needs nothing.
 #[cfg(target_os = "macos")]
-pub fn claim(ip: Ipv4Addr) -> Result<()> {
-    let Some(n) = slot(ip) else { return Ok(()) };
-    let (tx, rx) = std::sync::mpsc::channel();
-    aliases::send(aliases::Job::Add(n, tx));
-    rx.recv().map_err(|_| anyhow::anyhow!("loopback helper stopped"))?
+pub fn claim(ip: Ipv4Addr) -> Claim {
+    Claim(slot(ip).map(|n| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        aliases::send(aliases::Job::Add(n, tx));
+        rx
+    }))
 }
 
 /// Remove `ip`'s alias once nothing listens on it. Doesn't block.
@@ -219,14 +265,28 @@ pub fn release(ip: Ipv4Addr) {
     }
 }
 
+/// Remove every 127.77.0.x alias, for quitting. Waits up to `timeout` for it to finish.
+#[cfg(target_os = "macos")]
+pub fn release_all(timeout: std::time::Duration) {
+    if !std::path::Path::new(SOCKET).exists() {
+        return;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    aliases::send(aliases::Job::Clear(tx));
+    let _ = rx.recv_timeout(timeout);
+}
+
 /// Elsewhere all of 127.0.0.0/8 answers already.
 #[cfg(not(target_os = "macos"))]
-pub fn claim(_ip: Ipv4Addr) -> Result<()> {
-    Ok(())
+pub fn claim(_ip: Ipv4Addr) -> Claim {
+    Claim()
 }
 
 #[cfg(not(target_os = "macos"))]
 pub fn release(_ip: Ipv4Addr) {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn release_all(_timeout: std::time::Duration) {}
 
 #[cfg(target_os = "macos")]
 fn run_as_admin(script: &str, prompt: &str) -> Result<()> {
@@ -408,12 +468,22 @@ mod tests {
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
     }
 
-    /// The daemon's script, with `ifconfig` stubbed out, takes only well-formed slots.
+    /// The daemon's script, with `ifconfig` stubbed out, takes only well-formed slots, and
+    /// `clear` removes exactly the 127.77.0.x aliases.
     #[test]
     #[cfg(target_os = "macos")]
     fn helper_takes_only_slots() {
         use std::io::Write;
-        let script = super::HELPER.replace("/sbin/ifconfig", "echo");
+        let dir = std::env::temp_dir().join(format!("qubit-helper-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stub = dir.join("ifconfig");
+        std::fs::write(
+            &stub,
+            "#!/bin/sh\nif [ \"$#\" = 1 ]; then printf '\\tinet 127.0.0.1 netmask 0xff000000\\n\\tinet 127.77.0.3 netmask 0xff000000\\n\\tinet 127.77.0.12 netmask 0xff000000\\n'; else echo \"$@\"; fi\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&stub, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let script = super::HELPER.replacen("IFC=/sbin/ifconfig", &format!("IFC={}", stub.display()), 1);
         let run = |input: &str| {
             let mut child = std::process::Command::new("/bin/sh")
                 .arg("-c")
@@ -428,8 +498,10 @@ mod tests {
         };
         assert_eq!(run("add 5\n"), "lo0 alias 127.77.0.5 up\nok\n");
         assert_eq!(run("del 254\n"), "lo0 -alias 127.77.0.254\nok\n");
+        assert_eq!(run("clear\n"), "lo0 -alias 127.77.0.3\nlo0 -alias 127.77.0.12\nok\n");
         for bad in ["add 0\n", "add 255\n", "add 010\n", "add 5;reboot\n", "add\n", "up 5\n", "add 1.2\n"] {
             assert_eq!(run(bad), "", "{bad:?}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

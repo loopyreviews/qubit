@@ -625,6 +625,12 @@ impl Workspace {
             this.palette_open = false;
             cx.notify();
         }));
+        subs.push(cx.on_app_quit(|ws, _| {
+            // Stop the forwards, then take their 127.77.0.x addresses off lo0.
+            ws.forwards.list.clear();
+            qubit_kube::loopback::release_all(std::time::Duration::from_secs(2));
+            async {}
+        }));
         subs.push(cx.subscribe(&exec_terminal, |this, _, ev: &TerminalEvent, cx| {
             match ev {
                 TerminalEvent::Input(bytes) => {
