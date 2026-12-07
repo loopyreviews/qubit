@@ -1,0 +1,61 @@
+---
+import { render } from "astro:content";
+import No from "../../components/No.astro";
+import Shot from "../../components/Shot.astro";
+import Yes from "../../components/Yes.astro";
+import Article from "../../layouts/Article.astro";
+import { hasImage, image } from "../../lib/images";
+import { dateLabel, getPosts, readingMinutes, type Post } from "../../lib/posts";
+import { ORIGIN, PUBLISHER } from "../../lib/site";
+
+export async function getStaticPaths() {
+  const posts = await getPosts();
+  return posts.map((post) => ({ params: { slug: post.id }, props: { post, posts } }));
+}
+
+interface Props {
+  post: Post;
+  posts: Post[];
+}
+const { post, posts } = Astro.props;
+const { title, headline, description, date, updated, gradient, cover } = post.data;
+const { Content } = await render(post);
+const path = `/blog/${post.id}`;
+// Its own social card (tools/blog-images.py), or the site's until one is drawn.
+const ownCard = hasImage(`og-${post.id}.jpg`);
+const card = ownCard ? `og-${post.id}.jpg` : "og.jpg";
+---
+<Article
+  meta={{
+    title: `${headline} · Qubit`,
+    description,
+    path,
+    card,
+    cardAlt: ownCard ? `${title}, over Qubit on a gradient.` : undefined,
+    type: "article",
+    jsonld: {
+      "@context": "https://schema.org",
+      "@type": "BlogPosting",
+      headline,
+      description,
+      datePublished: date,
+      dateModified: updated ?? date,
+      image: `${ORIGIN}${image(card).src}`,
+      mainEntityOfPage: `${ORIGIN}${path}`,
+      author: PUBLISHER,
+      publisher: PUBLISHER,
+    },
+  }}
+  hero={{
+    crumb: { label: "Blog", href: "/blog" },
+    headline,
+    description,
+    gradient,
+    cover,
+    coverAlt: `Qubit's ${cover.startsWith("k8s") ? "Kubernetes" : "SSH"} view`,
+  }}
+  more={{ title: "More comparisons", posts: posts.filter((p) => p.id !== post.id) }}
+>
+  <p class="post-meta" slot="byline"><time datetime={date}>{dateLabel(date)}</time> · {readingMinutes(post.body ?? "")} min read</p>
+  <Content components={{ Shot, Yes, No }} />
+</Article>

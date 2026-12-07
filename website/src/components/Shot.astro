@@ -1,0 +1,14 @@
+---
+// A blog screenshot on one of the gradients, with its caption: <Shot name="ssh-hosts" g="mint"
+// alt="…">Caption</Shot> in a post.
+import Picture from "./Picture.astro";
+
+interface Props {
+  name: string;
+  g: string;
+  alt: string;
+}
+const { name, g, alt } = Astro.props;
+const caption = Astro.slots.has("default") ? (await Astro.slots.render("default")).trim() : "";
+---
+<figure class="render"><div class={`render-stage pearl g-${g}`}><Picture name={`blog-${name}`} alt={alt} class="shot" /></div>{caption && <figcaption set:html={caption} />}</figure>

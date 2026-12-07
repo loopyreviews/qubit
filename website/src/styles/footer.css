@@ -1,0 +1,76 @@
+/* The page ends on a pale sky tile: the brand over the link groups, then the
+   fine print, with a hairline grid gathering towards the bottom. */
+.foot {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  margin: 0 var(--gap) var(--gap);
+  border-radius: var(--radius);
+  background: var(--sky);
+  color: var(--sky-ink);
+}
+.foot-grid {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--sky-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--sky-line) 1px, transparent 1px);
+  background-size: 44px 44px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 55%);
+  mask-image: linear-gradient(to bottom, transparent, #000 55%);
+}
+.foot-in {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 64px 32px 32px;
+}
+
+.foot-top {
+  display: grid;
+  gap: 40px;
+}
+.foot .brand { --h: 34px; color: var(--sky-brand); }
+.foot-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 24px;
+}
+.foot-h, .foot-toggle { font-size: 13.5px; font-weight: 600; }
+.foot-h { margin-bottom: 16px; }
+.foot-toggle { display: none; }
+.foot-reveal ul { display: grid; gap: 12px; }
+.foot-reveal a { font-size: 13.5px; line-height: 1.4; opacity: 0.68; transition: opacity 0.15s ease; }
+.foot-reveal a:hover { opacity: 1; }
+
+.foot-bottom {
+  display: grid;
+  gap: 4px;
+  margin-top: 64px;
+  font-size: 13px;
+  opacity: 0.62;
+}
+.foot-bottom address { font-style: normal; }
+.foot-bottom a:hover { text-decoration: underline; }
+
+@media (max-width: 899.98px) {
+  .foot-nav { display: block; border-top: 1px solid var(--sky-rule); }
+  .foot-group { border-bottom: 1px solid var(--sky-rule); }
+  .foot-h { display: none; }
+  .foot-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 52px;
+    font-size: 15px;
+  }
+  .foot-toggle .ico { width: 18px; height: 18px; opacity: 0.6; transform: rotate(90deg); transition: transform 0.22s ease; }
+  .foot-toggle[aria-expanded="true"] .ico { transform: rotate(-90deg); }
+  .foot-reveal { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.22s ease, visibility 0.22s; }
+  .foot-reveal ul { min-height: 0; overflow: hidden; gap: 16px; }
+  .foot-reveal ul::after { content: ""; height: 4px; }
+  .foot-reveal a { font-size: 15px; }
+  .js .foot-toggle[aria-expanded="false"] + .foot-reveal { grid-template-rows: 0fr; visibility: hidden; }
+}

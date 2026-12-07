@@ -1,0 +1,13 @@
+---
+// A file in a Downloads stack, its type on a band.
+interface Props {
+  type: string;
+  name: string;
+}
+const { type, name } = Astro.props;
+---
+<div class="ill ill-file">
+  <span class="ill-tip">Downloads</span>
+  <span class="ill-doc"><span class="ill-band">{type}</span></span>
+  <span class="ill-name dl-file">{name}</span>
+</div>

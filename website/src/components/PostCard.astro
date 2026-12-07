@@ -1,0 +1,22 @@
+---
+// A post's card: its cover (a screenshot on the post's gradient), title, summary and date.
+import type { Post } from "../lib/posts";
+import { dateLabel } from "../lib/posts";
+import Picture from "./Picture.astro";
+
+interface Props {
+  post: Post;
+  level?: "h2" | "h3";
+  eager?: boolean;
+}
+const { post, level: Title = "h3", eager = false } = Astro.props;
+const { title, description, date, gradient, cover } = post.data;
+---
+<a class="post-card" href={`/blog/${post.id}`}>
+  <div class={`cover pearl g-${gradient}`} aria-hidden="true"><Picture name={`blog-${cover}`} alt="" class="shot" eager={eager} /></div>
+  <div class="post-card-body">
+    <Title>{title}</Title>
+    <p>{description}</p>
+    <p class="post-meta"><time datetime={date}>{dateLabel(date)}</time></p>
+  </div>
+</a>

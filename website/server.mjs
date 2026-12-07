@@ -1,6 +1,6 @@
 // usequbit.app's web server: the marketing site and the dashboard from ./dist, with the dashboard's
-// /api/* calls proxied to the Qubit server (src/api-proxy.js). It runs in the cluster behind the
-// gateway, which terminates TLS and redirects plain HTTP; src/worker.js holds every routing,
+// /api/* calls proxied to the Qubit server (server/api-proxy.js). It runs in the cluster behind the
+// gateway, which terminates TLS and redirects plain HTTP; server/worker.js holds every routing,
 // header and caching rule, so this file only adapts Node's HTTP server to it and serves files.
 //
 //   PORT        listen port (8080)
@@ -15,7 +15,7 @@ import { createServer } from "node:http";
 import { dirname, extname, join, normalize } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import site from "./src/worker.js";
+import site from "./server/worker.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIST = process.env.DIST ?? join(HERE, "dist");
@@ -55,7 +55,8 @@ function fileResponse(f, status, method) {
   return new Response(body, { status, headers });
 }
 
-// What Cloudflare's asset binding did: /x serves x, x.html or x/index.html; anything else is the
+// What Cloudflare's asset binding did: /x serves x, x.html or x/index.html, and /x/ serves
+// x/index.html or x.html (Astro writes /blog as blog.html); anything else is the
 // site's 404 page with status 404.
 const ASSETS = {
   async fetch(request) {
@@ -71,7 +72,9 @@ const ASSETS = {
       return fileResponse(await file(join(DIST, "404.html")), 404, request.method);
     }
     const base = join(DIST, rel);
-    const candidates = rel.endsWith("/") ? [join(base, "index.html")] : [base, `${base}.html`, join(base, "index.html")];
+    const candidates = rel.endsWith("/")
+      ? [join(base, "index.html"), `${base.replace(/[/\\]+$/, "")}.html`]
+      : [base, `${base}.html`, join(base, "index.html")];
     for (const c of candidates) {
       const f = await file(c);
       if (f) {

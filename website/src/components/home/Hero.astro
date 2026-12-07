@@ -1,0 +1,26 @@
+---
+import { DOWNLOAD, GITHUB } from "../../lib/site";
+import Icon from "../Icon.astro";
+import Picture from "../Picture.astro";
+---
+<section class="hero" aria-labelledby="hero-title">
+  <div class="tile hero-copy">
+    <h1 id="hero-title">Meet <svg class="hero-mark" role="img" aria-label="Qubit"><use href="#wordmark" /></svg> <span class="muted">Kubernetes and SSH, in one native app.</span></h1>
+    <div class="cta">
+      <a class="btn btn-mac" href={DOWNLOAD}><Icon name="down" class="ico-down" />Download</a>
+      <a class="btn btn-grey" href={GITHUB}>GitHub</a>
+    </div>
+    <p class="hero-note">macOS, Windows and Linux</p>
+  </div>
+  <div class="tile pearl hero-stage">
+    <Picture
+      name="shot-overview"
+      class="shot rise"
+      priority
+      alt="Qubit's cluster overview: memory, disk and CPU over time, node utilization, pods by namespace, workloads needing attention and the live event stream."
+    />
+  </div>
+  <div class="tile pearl warm hero-side">
+    <Picture name="shot-inspector" class="shot rise d1" eager alt="A shell open inside a pod's container, in the pod inspector." />
+  </div>
+</section>

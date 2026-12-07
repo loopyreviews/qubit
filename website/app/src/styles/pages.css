@@ -234,7 +234,7 @@
   font-weight: 500;
 }
 
-/* The website's pricing cards (site/assets/styles.css .plan), at dashboard scale. */
+/* The website's pricing cards (website/src/styles/home.css .plan), at dashboard scale. */
 .plan-cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

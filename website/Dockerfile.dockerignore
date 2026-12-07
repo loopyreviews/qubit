@@ -8,3 +8,4 @@ website/.wrangler
 website/.cloudflare
 website/screenshots
 website/app/screenshots
+website/.astro

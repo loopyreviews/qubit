@@ -1,5 +1,5 @@
 // Mock backend for the dashboard.
-//   node mock/server.mjs             dev: the Worker's own /api proxy (src/api-proxy.js: cookie <->
+//   node mock/server.mjs             dev: the Worker's own /api proxy (server/api-proxy.js: cookie <->
 //                                    bearer, CSRF, blocked paths) in front of the mock API
 //   node mock/server.mjs --upstream  the bare mock API with Bearer auth, as API_ORIGIN for server.mjs
 //   MOCK_FRESH=1                     a brand-new self-hosted server: no accounts, setup_needed, the
@@ -10,7 +10,7 @@
 // Env: MOCK_PORT (8788), MOCK_BILLING=off (a self-hosted server without Stripe), MOCK_SITE_ORIGIN,
 // MOCK_EMAIL=settings|env|none (the email provider the server starts with).
 import { createServer } from "node:http";
-import { proxyApi } from "../../src/api-proxy.js";
+import { proxyApi } from "../../server/api-proxy.js";
 import { createMockApi } from "./api.mjs";
 import { selfHostedApi } from "./self-hosted.mjs";
 

@@ -1,0 +1,13 @@
+.notfound {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  text-align: center;
+}
+.notfound h1 { font-size: 40px; font-weight: 500; letter-spacing: -0.02em; }
+.notfound .muted { color: var(--muted); }
+.notfound .btn { margin-top: 16px; }

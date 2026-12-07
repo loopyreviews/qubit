@@ -1,0 +1,24 @@
+---
+// The floating bar. On the home page it drops in once the hero is scrolled past (scripts/header.js); on every
+// other page it shows from the start. Signed in, Sign in becomes Dashboard and the account's
+// picture opens the account menu (scripts/header.js).
+import { DOCS, DOWNLOAD } from "../lib/site";
+import Brand from "./Brand.astro";
+
+interface Props {
+  home?: boolean;
+}
+const { home = false } = Astro.props;
+---
+<header class:list={["top", { shown: !home }]} id="top">
+  <Brand />
+  <nav class="nav" aria-label="Links">
+    <a class="ext" href={DOCS}>Docs</a>
+    <a href={home ? "#pricing" : "/#pricing"}>Pricing</a>
+    <a href={DOWNLOAD}>Download</a>
+    <a class="btn btn-sm btn-mac nav-cta" href="/signin" data-signed-in-href="/orgs" data-signed-in-label="Dashboard">Sign in</a>
+    <button class="nav-avatar" type="button" aria-label="Account" aria-haspopup="menu" aria-expanded="false" hidden><span class="avatar"></span></button>
+  </nav>
+</header>
+
+<script src="../scripts/header.js"></script>

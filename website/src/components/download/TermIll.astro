@@ -1,0 +1,14 @@
+---
+// A terminal window. Each line is HTML (the prompt and file name are spans).
+interface Props {
+  title: string;
+  lines: string[];
+}
+const { title, lines } = Astro.props;
+---
+<div class="ill ill-term">
+  <div class="ill-term-win">
+    <div class="ill-bar"><i></i><i></i><i></i><span>{title}</span></div>
+    <pre set:html={lines.join("\n")} />
+  </div>
+</div>

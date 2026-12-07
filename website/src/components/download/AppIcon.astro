@@ -1,0 +1,7 @@
+---
+interface Props {
+  class?: string;
+}
+const { class: cls = "ill-app" } = Astro.props;
+---
+<img class={cls} src="/icon.svg" width="64" height="64" alt="" />

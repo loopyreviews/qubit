@@ -1,0 +1,8 @@
+---
+// One install step: its picture in a card (the default slot), the number and caption under it.
+interface Props {
+  n: number;
+}
+const { n } = Astro.props;
+---
+<li class="dl-step"><div class="dl-card"><slot /></div><p><span class="dl-num">{n}</span><slot name="caption" /></p></li>

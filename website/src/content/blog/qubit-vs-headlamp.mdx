@@ -1,0 +1,62 @@
+---
+title: "Qubit vs Headlamp"
+headline: "Qubit vs Headlamp: Kubernetes UIs compared"
+description: "Headlamp is the Kubernetes project's own open source UI, in the cluster or on the desktop. Qubit is a native app for Kubernetes and SSH on macOS, Windows and Linux."
+date: "2026-12-06"
+gradient: "lilac"
+cover: "k8s-exec"
+---
+
+Headlamp is the Kubernetes project's own graphical UI: open source, run in a cluster as a web app or on your machine as a desktop app, and extended with plugins. Qubit is a native app for Kubernetes that also does SSH, on macOS, Windows and Linux. Here is how they compare.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Headlamp</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Platforms</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>macOS, Windows, Linux, or in-cluster in a browser</td></tr>
+    <tr><th scope="row">Built with</th><td>Rust and GPUI, drawn on the GPU</td><td>Electron on the desktop</td></tr>
+    <tr><th scope="row">Clusters from your kubeconfig</th><td><Yes /> Including exec plugins</td><td><Yes /></td></tr>
+    <tr><th scope="row">Logs, a shell in pods and a resource editor</th><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Live metrics</th><td><Yes /> Built in</td><td><Yes /> Through a Prometheus plugin</td></tr>
+    <tr><th scope="row">Helm releases</th><td><Yes /> Rollback and uninstall</td><td>Not in its feature list</td></tr>
+    <tr><th scope="row">Plugins</th><td><Yes /> Reads your k9s plugins</td><td><Yes /> Its own, on Artifact Hub</td></tr>
+    <tr><th scope="row">Shared with a team in a browser</th><td><No /></td><td><Yes /> Deployed in the cluster</td></tr>
+    <tr><th scope="row">SSH hosts, keys and SFTP</th><td><Yes /></td><td><No /></td></tr>
+    <tr><th scope="row">Open source</th><td><Yes /></td><td><Yes /> Apache 2.0, a Kubernetes SIG UI project</td></tr>
+    <tr><th scope="row">Price</th><td>Free for Kubernetes; $60/month per organization for shared SSH vaults</td><td>Free</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">Headlamp details are from headlamp.dev and its GitHub repository in December 2026 (desktop app 0.46.0).</p>
+
+## What both do well
+
+Both read your kubeconfig, so the clusters you already use show up with no setup, and both are free for Kubernetes. In Qubit, exec plugins such as `aws`, `gcloud` and `kubelogin` work as they do in your shell, and nothing about your clusters goes to a Qubit server.
+
+Qubit's sidebar groups 27 kinds of resource, from Pods and Deployments to RBAC, storage and network policies. Click any row for an inspector with its usage, YAML, events and, for pods, live logs and a real shell with tab completion, `vim` and `top`.
+
+<Shot name="k8s-overview" g="lilac" alt="Qubit's cluster overview with memory, disk and CPU charts, node utilization and pods by namespace">The overview: live usage every eight seconds, workloads that need attention and a stream of cluster events.</Shot>
+
+## Where Headlamp is ahead
+
+- **In the cluster, for everyone.** Deploy Headlamp with Helm behind an ingress and your whole team opens it in a browser, with what each person can do following their RBAC permissions.
+- **Its plugin system.** Headlamp is built to be extended and rebranded, with plugins published on Artifact Hub.
+
+## Where Qubit is ahead
+
+- **Native speed.** Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind the Zed editor. Tables filter as you type and everything scrolls at your display's refresh rate, up to 120Hz. Headlamp's desktop app is Electron.
+- **Charts without setup.** Usage charts are built in, where Headlamp shows metrics through a Prometheus plugin.
+- **Helm and Argo CD.** Helm releases are decoded from Helm's own release Secrets, with rollback and uninstall, and an Argo CD view shows every application with its sync and health state.
+- **SSH in the same app.** Hosts, keys, snippets, SFTP and port forwarding on a terminal built on Ghostty's VT engine. `⌘⇧M` switches between Kubernetes and SSH.
+
+<Shot name="k8s-exec" g="lilac" alt="A shell open in a pod's container in Qubit's inspector">A real shell in the container, right beside the table.</Shot>
+
+## Which one to pick
+
+- **Pick Headlamp** if you want one Kubernetes UI the whole team opens in a browser, or want to build your own plugins.
+- **Pick Qubit** if you want a desktop app that feels instant on large clusters, or also manage servers over SSH.
+
+Both read the same kubeconfig, so trying Qubit costs nothing: [install it](https://docs.usequbit.app/app/install) and your clusters are already there.

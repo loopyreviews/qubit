@@ -33,17 +33,19 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,sharing=locked \
     sh website/app/scripts/build-wasm.sh
 
-# The dashboard: app.html, app-assets/ (Vite) and the hashed site assets it links (assets/).
+# The dashboard: app.html and app-assets/ (Vite), plus the site's icons it links from the root.
 FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web
 WORKDIR /src/website
 COPY website/app/package.json website/app/package-lock.json app/
 RUN --mount=type=cache,target=/root/.npm npm ci --prefix app --no-audit --no-fund
-COPY website/ ./
+COPY website/app app
+COPY website/public public
 COPY --from=wasm /src/website/app/src/wasm app/src/wasm
 ENV QUBIT_WASM_PREBUILT=1
-RUN node build.mjs \
+RUN npm run build --prefix app \
  && mkdir -p /out/web \
- && cp -r dist/app.html dist/app-assets dist/assets /out/web/
+ && cp -r app/dist/app.html app/dist/app-assets /out/web/ \
+ && cp public/favicon.ico public/favicon-32.png public/icon.svg public/apple-touch-icon.png /out/web/
 
 FROM rust:${RUST_VERSION}-bookworm AS builder
 WORKDIR /src

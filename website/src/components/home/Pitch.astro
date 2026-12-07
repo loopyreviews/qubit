@@ -1,0 +1,18 @@
+---
+import Feature from "../Feature.astro";
+import Picture from "../Picture.astro";
+---
+<section class="row" id="kubernetes" aria-labelledby="pitch-title">
+  <div class="tile split zoom">
+    <Picture name="shot-palette" alt="The ⌘K command palette, listing every view and a switch to SSH." />
+  </div>
+  <div class="tile split pitch">
+    <h2 class="title" id="pitch-title">Every cluster and every server, one keystroke away.</h2>
+    <p class="lede">Qubit reads your kubeconfig and your vault, so <kbd>⌘K</kbd> reaches any context, namespace, pod or host.</p>
+    <div class="pair">
+      <Feature icon="k8s" solid title="Kubernetes">27 resource views, Helm releases and CRDs, live logs, YAML and exec across every context.</Feature>
+      <Feature icon="terminal" title="SSH" id="ssh">Hosts, keys, snippets, SFTP and port forwarding on a Ghostty-powered terminal.</Feature>
+    </div>
+    <p class="foot-note">Press <kbd>⌘⇧M</kbd> to switch between Kubernetes and SSH.</p>
+  </div>
+</section>

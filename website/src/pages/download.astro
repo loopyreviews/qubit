@@ -1,0 +1,72 @@
+---
+// A platform picker, one Download button and three install steps for the chosen platform, then
+// every build and a few links. download.js picks the visitor's platform and, opened as
+// /download?auto (the site's Download buttons), starts that download. Without JavaScript it is
+// macOS's steps and the full list of links.
+import Icon from "../components/Icon.astro";
+import InstallSteps from "../components/download/InstallSteps.astro";
+import Picker from "../components/download/Picker.astro";
+import Base from "../layouts/Base.astro";
+import { BUILDS, STEPS_KINDS, buildUrl } from "../lib/downloads";
+import { DOCS, GITHUB } from "../lib/site";
+
+const mac = BUILDS[0];
+const links = [
+  { label: "Quickstart", href: `${DOCS}/quickstart`, icon: "rocket", solid: false },
+  { label: "Docs", href: DOCS, icon: "file-code", solid: false },
+  { label: "GitHub", href: GITHUB, icon: "github", solid: true },
+];
+---
+<Base
+  title="Download · Qubit"
+  description="Download Qubit for macOS, Windows and Linux: Kubernetes and SSH in one native app."
+  path="/download"
+  jsonld={{
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "Qubit",
+    applicationCategory: "DeveloperApplication",
+    operatingSystem: "macOS, Windows, Linux",
+    downloadUrl: "https://usequbit.app/download",
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  }}
+>
+  <main class="dl">
+    <section class="tile dl-hero" aria-labelledby="dl-title">
+      <div class="dl-intro">
+        <h1 id="dl-title" data-auto="You’re almost there.">Download Qubit</h1>
+        <p class="dl-line" id="dl-line" hidden>Your download will begin automatically. If it didn’t, <a id="dl-manual" href={buildUrl(mac)}>download Qubit manually</a>.</p>
+        <Picker />
+        <a class="btn btn-mac dl-go" id="dl-go" href={buildUrl(mac)}>Download<Icon name="down" class="ico-down" /></a>
+        <p class="dl-req" id="dl-req">{mac.req}</p>
+      </div>
+      {STEPS_KINDS.map((kind) => <InstallSteps kind={kind} active={kind === "mac"} />)}
+    </section>
+
+    <section class="tile dl-all" aria-labelledby="dl-all-title">
+      <h2 class="title" id="dl-all-title">All downloads</h2>
+      <ul class="dl-rows">
+        {BUILDS.map((b) => (
+          <li>
+            <a class="dl-row" href={buildUrl(b)} data-id={b.id}>
+              <Icon name={b.logo} kind="bare" class="dl-logo" />
+              <span class="dl-row-name"><b>{b.os}</b><span>{b.arch}</span></span>
+              <span class="dl-type">{b.type}</span>
+              <span class="dl-row-go"><Icon name="down" /></span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section class="tile dl-while" aria-labelledby="dl-while-title">
+      <h2 class="dl-while-title" id="dl-while-title">While Qubit installs</h2>
+      <ul class="dl-links">
+        {links.map((l) => (
+          <li><a class="dl-link" href={l.href}><Icon name={l.icon} kind={l.solid ? "solid" : "line"} /><Icon name="arrow" class="dl-ext" /><span>{l.label}</span></a></li>
+        ))}
+      </ul>
+    </section>
+    <script src="../scripts/download.js"></script>
+  </main>
+</Base>

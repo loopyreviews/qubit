@@ -1,4 +1,4 @@
-"""Homepage screenshots: crops and resizes the app's own snapshot PNGs into site/assets/shot-*.webp.
+"""Homepage screenshots: crops and resizes the app's own snapshot PNGs into src/assets/shot-*.webp.
 
 Usage: python3 tools/shots.py <kube-shots dir> <ssh-shots dir>
 
@@ -13,7 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 kube, ssh = Path(sys.argv[1]), Path(sys.argv[2])
-out = Path(__file__).resolve().parent.parent / "site" / "assets"
+out = Path(__file__).resolve().parent.parent / "src" / "assets"
 out.mkdir(parents=True, exist_ok=True)
 
 # name: (source dir, source stem, crop box in 2880x1764 pixels or None, output width)

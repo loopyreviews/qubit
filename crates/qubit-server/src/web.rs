@@ -2,7 +2,7 @@
 //! image), so first-run setup, email sign-in and the admin pages work without anything else.
 //!
 //! On Qubit Cloud the dashboard runs on usequbit.app behind a small Node proxy
-//! (`website/src/api-proxy.js`) that keeps the session in an HttpOnly cookie. Here the server does
+//! (`website/server/api-proxy.js`) that keeps the session in an HttpOnly cookie. Here the server does
 //! the same itself, with the same rules, so the dashboard code is identical in both places:
 //!
 //! - Requests marked `X-Qubit-Web: 1` that sign in (`/auth/login`, `/auth/magic/finish`,

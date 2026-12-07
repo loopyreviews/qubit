@@ -40,7 +40,7 @@ COPY .cargo .cargo
 COPY vendor vendor
 COPY assets assets
 COPY crates crates
-COPY website/site/apple-touch-icon.png website/site/apple-touch-icon.png
+COPY website/public/apple-touch-icon.png website/public/apple-touch-icon.png
 COPY scripts/build-web.sh scripts/build-web.sh
 RUN grep -q "^WASM_BINDGEN_VERSION=${WASM_BINDGEN_VERSION}\$" scripts/build-web.sh \
  || { echo "WASM_BINDGEN_VERSION differs from scripts/build-web.sh" >&2; exit 1; }

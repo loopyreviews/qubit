@@ -1,0 +1,26 @@
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 21px;
+  border-radius: 999px;
+  font-weight: 500;
+  font-size: 19px;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+  transition: opacity 0.15s ease;
+}
+.btn:hover { opacity: 0.84; }
+.btn-sm { height: 40px; padding: 0 18px; font-size: 16px; gap: 6px; }
+.btn-mac { background: var(--mac-bg); color: var(--mac-ink); font-weight: 600; }
+/* The download arrow sits tighter to its edge, like the reference pill. */
+.btn:has(.ico-down) { padding-left: 15px; }
+.btn-grey { background: var(--grey-bg); color: var(--grey-ink); }
+.btn-ghost { background: rgba(255, 255, 255, 0.1); color: var(--obsidian-ink); }
+.btn .ico { width: 17px; height: 17px; margin-top: -2px; }
+.btn-sm .ico { width: 14px; height: 14px; }
+.btn .ico-down { width: 21px; height: 21px; margin: 0; stroke-width: 2.6; }
+.btn-sm .ico-down { width: 18px; height: 18px; }
+.btn-sm:has(.ico-down) { padding-left: 13px; }

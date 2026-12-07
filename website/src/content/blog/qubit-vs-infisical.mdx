@@ -1,0 +1,81 @@
+---
+title: "Qubit vs Infisical"
+headline: "Qubit vs Infisical: SSH access, secrets and where they overlap"
+description: "Infisical manages application secrets and privileged access. Qubit is a desktop app with an encrypted team vault and an SSH certificate authority. Which one do you need?"
+date: "2026-12-05"
+gradient: "lilac"
+cover: "org-authority"
+---
+
+Infisical and Qubit both keep sensitive things for teams and both issue SSH certificates, so they come up in the same searches. They are built for different jobs, though. Infisical is a platform for the secrets your applications and pipelines use. Qubit is the app your engineers open to reach servers and clusters, with an end-to-end encrypted vault behind it. This post covers where they overlap and how to choose.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Infisical</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Built for</th><td>People reaching servers and clusters</td><td>Applications, pipelines and machines that need secrets</td></tr>
+    <tr><th scope="row">Interface</th><td>Native app for macOS, Windows and Linux, plus a web dashboard for accounts</td><td>Web app, CLI, SDKs and a Kubernetes operator</td></tr>
+    <tr><th scope="row">Environment variables and app secrets</th><td><No /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Syncing secrets to clouds and CI</th><td><No /></td><td><Yes /></td></tr>
+    <tr><th scope="row">SSH terminal, SFTP and port forwarding</th><td><Yes /></td><td><No /></td></tr>
+    <tr><th scope="row">Kubernetes browser, logs and exec</th><td><Yes /></td><td><No /></td></tr>
+    <tr><th scope="row">Short-lived SSH certificates</th><td><Yes /> A CA per organization, with access policies</td><td><Yes /> In Privileged Access</td></tr>
+    <tr><th scope="row">Self-hosting</th><td><Yes /> Every feature, free</td><td><Yes /> MIT core free, licensed features through sales</td></tr>
+    <tr><th scope="row">Pricing model</th><td>$60/month per organization</td><td>Per identity or per user, per product</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">Infisical figures are from its pricing page in December 2026.</p>
+
+## What Infisical is for
+
+Infisical stores the secrets your software runs on: database URLs, API keys, signing keys. It hands them to applications through its CLI, SDKs and Kubernetes operator, syncs them to cloud providers and CI systems, and on its higher plans issues dynamic, short-lived credentials. It has grown into four products, each priced on its own: Secrets Management, Privileged Access (PAM), Certificate Management and Agent Vault. The core is open source under the MIT license.
+
+That automation means the Infisical server can decrypt your secrets to deliver them. It's the right trade for machines that need a secret at 3am with nobody around to unlock a vault.
+
+## What Qubit is for
+
+Qubit is where an engineer spends the day: a Kubernetes browser with logs and a shell in any pod, and an SSH client with hosts, keys, snippets, SFTP and port forwarding. The vault behind it is encrypted on your machine with keys derived from your master password, using classical and post-quantum algorithms together. The server syncs and shares ciphertext it can't decrypt. The [what the server sees](https://docs.usequbit.app/security/what-the-server-sees) page lists exactly what it stores.
+
+<Shot name="org-vaults" g="lilac" alt="An organization's shared vaults in Qubit">Shared vaults hold hosts, keys, snippets and tunnels, encrypted end to end.</Shot>
+
+## Where they overlap: SSH certificates
+
+Both can replace long-lived keys in `authorized_keys` with short-lived certificates signed by a CA your servers trust.
+
+In Infisical, SSH certificate authentication is part of Privileged Access, priced at $20 per user per month on Pro for up to 50 resources. In Qubit, every organization gets its own Ed25519 CA on the Business plan, at $60 a month for the whole organization, or free on your own server.
+
+Qubit's [access policies](https://docs.usequbit.app/teams/ssh-certificates) decide which roles may get a certificate, for which logins, on which hosts and for how long, up to seven days. You turn on **Use org certificate** on a host and Qubit fetches a certificate when you connect. Each certificate's key ID is the member's email address, so it shows up in `sshd`'s logs, and every certificate issued or denied is in the audit log.
+
+<Shot name="org-authority" g="lilac" alt="Qubit's certificate authority page with the CA public key and server setup commands">The certificate authority page: the CA's public key and the commands to trust it on a server.</Shot>
+
+One honest caveat: a CA has to sign, so Qubit's server holds each organization's CA private key, encrypted at rest. Whoever runs the server can mint certificates. That is a reason many teams run Qubit's server themselves.
+
+<Shot name="org-policies" g="lilac" alt="Two access policies in Qubit: production on-call and engineers read-only">Policies match roles to logins, host patterns and a maximum lifetime.</Shot>
+
+## Pricing for a team of ten
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col">Need</th><th scope="col">Qubit</th><th scope="col">Infisical</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">SSH certificates for 10 engineers</th><td>$60/month on Qubit Cloud, $0 self-hosted</td><td>$200/month on PAM Pro</td></tr>
+    <tr><th scope="row">App secrets for 10 people and 10 services</th><td>Not what Qubit does</td><td>$400/month on Secrets Pro, billed annually</td></tr>
+    <tr><th scope="row">Self-hosted</th><td>$0, every feature</td><td>MIT core free, licensed features through sales</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">Infisical counts every human and machine identity on Secrets Management: $20 each per month billed annually, $23 monthly. The free tier covers 5 identities.</p>
+
+## Use both
+
+These tools sit side by side well. Keep your applications' secrets in Infisical, where your deploys can reach them. Give your engineers Qubit for the servers and clusters they work on by hand, with a vault the server can't read and certificates that expire on their own.
+
+## Which one to pick
+
+- **Pick Infisical** if the problem is secrets in code, CI and production workloads, or if you need privileged access across databases and other resources.
+- **Pick Qubit** if the problem is people: who can reach which server, where the shared keys and hosts live, and having one fast app for SSH and Kubernetes.

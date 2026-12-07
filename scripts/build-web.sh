@@ -26,7 +26,7 @@ rm -rf "$out"
 mkdir -p "$out"
 wasm-bindgen --target web --no-typescript --out-dir "$out" --out-name qubit \
   "$target/wasm32-unknown-unknown/web/qubit.wasm"
-cp website/site/apple-touch-icon.png "$out/icon.png"
+cp website/public/apple-touch-icon.png "$out/icon.png"
 wasm="$out/qubit_bg.wasm"
 if [ -z "${QUBIT_WEB_FAST:-}" ] && command -v wasm-opt >/dev/null; then
   wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \

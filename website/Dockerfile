@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 #
-# usequbit.app: the marketing site and the dashboard (dist/, built by build.mjs) served by
-# server.mjs, which also proxies the dashboard's /api calls to the Qubit server. Build from the
+# usequbit.app: the marketing site (Astro) and the dashboard (dist/, built by `npm run build`)
+# served by server.mjs, which also proxies the dashboard's /api calls to the Qubit server. Build from the
 # repository root (the dashboard's account creation is the vault's Rust code, compiled to
 # WebAssembly from crates/):
 #
@@ -32,12 +32,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 
 FROM node:24-bookworm-slim AS build
 WORKDIR /src/website
+COPY website/package.json website/package-lock.json ./
 COPY website/app/package.json website/app/package-lock.json app/
-RUN --mount=type=cache,target=/root/.npm npm ci --prefix app --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund && npm ci --prefix app --no-audit --no-fund
 COPY website/ ./
 COPY --from=wasm /src/website/app/src/wasm app/src/wasm
 ENV QUBIT_WASM_PREBUILT=1
-RUN node build.mjs
+RUN npm run build
 
 FROM gcr.io/distroless/nodejs24-debian12:nonroot
 LABEL org.opencontainers.image.title="qubit-web" \
@@ -47,7 +48,7 @@ LABEL org.opencontainers.image.title="qubit-web" \
       org.opencontainers.image.licenses="MIT"
 WORKDIR /srv
 COPY --from=build /src/website/package.json /src/website/server.mjs ./
-COPY --from=build /src/website/src ./src
+COPY --from=build /src/website/server ./server
 COPY --from=build /src/website/dist ./dist
 ENV PORT=8080 NODE_ENV=production
 EXPOSE 8080

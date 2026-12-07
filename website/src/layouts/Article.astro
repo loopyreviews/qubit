@@ -1,0 +1,27 @@
+---
+// A blog post or landing page: its hero, the article, Try Qubit, then more posts.
+import type { ComponentProps } from "astro/types";
+import ArticleHero from "../components/ArticleHero.astro";
+import MorePosts from "../components/MorePosts.astro";
+import TryQubit from "../components/TryQubit.astro";
+import type { Post } from "../lib/posts";
+import Base from "./Base.astro";
+import type { Meta } from "./Document.astro";
+
+interface Props {
+  meta: Meta;
+  hero: ComponentProps<typeof ArticleHero>;
+  more: { title: string; posts: Post[] };
+}
+const { meta, hero, more } = Astro.props;
+---
+<Base {...meta}>
+  <main>
+    <ArticleHero {...hero}><slot name="byline" /></ArticleHero>
+    <article class="tile prose">
+      <slot />
+    </article>
+    <TryQubit />
+    <MorePosts {...more} />
+  </main>
+</Base>

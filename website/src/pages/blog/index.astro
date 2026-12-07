@@ -1,0 +1,35 @@
+---
+import PostCard from "../../components/PostCard.astro";
+import TryQubit from "../../components/TryQubit.astro";
+import Base from "../../layouts/Base.astro";
+import { getPosts } from "../../lib/posts";
+import { ORIGIN, PUBLISHER } from "../../lib/site";
+
+const posts = await getPosts();
+// The lead card spans two columns only where that still leaves every row full.
+const lead = { "lead-3": posts.length % 3 === 2, "lead-2": posts.length % 2 === 1 };
+---
+<Base
+  title="Blog · Qubit"
+  description="How Qubit compares with Termius, Lens, Infisical, Teleport, k9s and Headlamp, and what's new in Qubit."
+  path="/blog"
+  jsonld={{
+    "@context": "https://schema.org",
+    "@type": "Blog",
+    name: "Qubit blog",
+    url: `${ORIGIN}/blog`,
+    publisher: PUBLISHER,
+    blogPost: posts.map((p) => ({ "@type": "BlogPosting", headline: p.data.headline, url: `${ORIGIN}/blog/${p.id}`, datePublished: p.data.date })),
+  }}
+>
+  <main>
+    <section class="tile blog-head" aria-labelledby="blog-title">
+      <h1 id="blog-title">Blog</h1>
+      <p class="lede">How Qubit compares with Termius, Lens, Infisical, Teleport, k9s and Headlamp, and what's new in Qubit. Qubit is a native app for SSH hosts, terminals and Kubernetes on Mac, Windows and Linux, with an end-to-end encrypted vault you can share with your team.</p>
+    </section>
+    <section class:list={["post-grid post-grid-index", lead]} aria-label="Posts">
+      {posts.map((post, i) => <PostCard post={post} level="h2" eager={i <= 2} />)}
+    </section>
+    <TryQubit />
+  </main>
+</Base>

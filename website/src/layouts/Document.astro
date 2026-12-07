@@ -1,0 +1,82 @@
+---
+// <html>, its <head> (title, description, social cards and JSON-LD) and the stylesheet.
+import "../styles/index.css";
+import inter from "../assets/inter.woff2?url";
+import { image } from "../lib/images";
+import { ORIGIN } from "../lib/site";
+
+export interface Meta {
+  title: string;
+  description: string;
+  /** The page's path, for its canonical and og:url. */
+  path: string;
+  /** The social card in src/assets, 1200×630. */
+  card?: string;
+  cardAlt?: string;
+  type?: "website" | "article";
+  jsonld?: object;
+  /** Pictures to start loading before the stylesheet asks for them: themed screenshots by name. */
+  preload?: { light: string; dark: string };
+  noindex?: boolean;
+}
+type Props = Meta & { bodyClass?: string };
+
+const {
+  title,
+  description,
+  path,
+  card = "og.jpg",
+  cardAlt = "Qubit's cluster overview on a pastel blue gradient.",
+  type = "website",
+  jsonld,
+  preload,
+  noindex = false,
+  bodyClass,
+} = Astro.props;
+const url = `${ORIGIN}${path}`;
+const cardUrl = `${ORIGIN}${image(card).src}`;
+const ld = jsonld && JSON.stringify(jsonld).replace(/</g, "\\u003c");
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content={description}>
+{noindex && <meta name="robots" content="noindex">}
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+{!noindex && <link rel="canonical" href={url}>}
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href={inter} as="font" type="font/woff2" crossorigin>
+{preload && <link rel="preload" href={preload.light} as="image" media="(prefers-color-scheme: light)">}
+{preload && <link rel="preload" href={preload.dark} as="image" media="(prefers-color-scheme: dark)">}
+<link rel="alternate" type="application/rss+xml" title="Qubit blog" href="/blog/feed.xml">
+{!noindex && (
+  <>
+    <meta property="og:type" content={type}>
+    <meta property="og:site_name" content="Qubit">
+    <meta property="og:url" content={url}>
+    <meta property="og:title" content={title}>
+    <meta property="og:description" content={description}>
+    <meta property="og:image" content={cardUrl}>
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content={cardAlt}>
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content={title}>
+    <meta name="twitter:description" content={description}>
+    <meta name="twitter:image" content={cardUrl}>
+  </>
+)}
+{ld && <script is:inline type="application/ld+json" set:html={ld} />}
+</head>
+<body class={bodyClass}>
+<slot />
+</body>
+</html>

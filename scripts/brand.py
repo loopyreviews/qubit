@@ -147,8 +147,8 @@ def mark_body(face_fill, sliver_fill):
 
 
 def wordmark_path():
-    site = (ROOT / "website/site/index.html").read_text()
-    sym = re.search(r'<symbol id="wordmark"[^>]*>(.*?)</symbol>', site, re.S).group(1)
+    sprite = (ROOT / "website/src/components/Sprite.astro").read_text()
+    sym = re.search(r'<symbol id="wordmark"[^>]*>(.*?)</symbol>', sprite, re.S).group(1)
     return re.search(r' d="([^"]+)"', sym).group(1)
 
 
@@ -234,30 +234,26 @@ def main():
         subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(ROOT / "assets/Qubit.icns")], check=True)
     print("wrote assets/Qubit.icns")
 
-    # Website.
-    site = ROOT / "website/site"
-    edge_to_edge_png(180).save(site / "apple-touch-icon.png", optimize=True)
-    edge_to_edge_png(32).save(site / "assets/favicon-32.png", optimize=True)
-    edge_to_edge_png(256).save(site / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
-    edge_to_edge_png(192).save(site / "assets/icon.webp", quality=92, method=6)
-    shutil.copy(brand / "icon-edge.svg", site / "assets/icon.svg")
+    # Website: favicons in public/, served from the site's root.
+    public = ROOT / "website/public"
+    edge_to_edge_png(180).save(public / "apple-touch-icon.png", optimize=True)
+    edge_to_edge_png(32).save(public / "favicon-32.png", optimize=True)
+    edge_to_edge_png(256).save(public / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
+    shutil.copy(brand / "icon-edge.svg", public / "icon.svg")
     print("wrote website favicons and icon")
 
-    # The page's <symbol id="mark">: fills come from CSS so each theme picks its sliver.
-    paths = "".join(
-        f'<path style="fill:var(--brand-mark)" d="{path_d(f)}"/><path style="fill:var(--brand-sliver)" d="{path_d(s)}"/>'
-        for f, s in blades()
-    )
+    # The sprite's <symbol id="mark">: fills come from CSS classes (the CSP blocks style attributes)
+    # so each theme picks its sliver.
+    paths = "".join(f'<path class="m-blade" d="{path_d(f)}"/><path class="m-sliver" d="{path_d(s)}"/>' for f, s in blades())
     symbol = f'<symbol id="mark" viewBox="{" ".join(map(str, MARK_BOX))}">{paths}</symbol>'
-    index = site / "index.html"
-    html = index.read_text()
+    sprite = ROOT / "website/src/components/Sprite.astro"
+    html = sprite.read_text()
     if '<symbol id="mark"' in html:
         html = re.sub(r'<symbol id="mark".*?</symbol>', lambda _: symbol, html, flags=re.S)
     else:
         html = html.replace('  <symbol id="wordmark"', f"  {symbol}\n  <symbol id=\"wordmark\"", 1)
-    index.write_text(html)
-    print("wrote website/site/index.html mark symbol")
-
+    sprite.write_text(html)
+    print("wrote website/src/components/Sprite.astro mark symbol")
 
 if __name__ == "__main__":
     main()

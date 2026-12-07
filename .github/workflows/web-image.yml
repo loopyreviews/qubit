@@ -76,8 +76,9 @@ jobs:
       - name: Build the site and run the server's routing, proxy and CSRF checks
         working-directory: website
         run: |
+          npm ci --no-audit --no-fund
           npm ci --prefix app --no-audit --no-fund
-          node build.mjs
+          npm run build
           cd app && node scripts/test-worker.mjs
       - name: Account creation parity (WebAssembly vs the vault and the server's checks)
         run: |

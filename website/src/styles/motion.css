@@ -1,0 +1,16 @@
+@media (prefers-reduced-motion: no-preference) {
+  .rise { animation: rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .hero-stage .rise { animation-name: rise-centered; }
+  .rise.d1 { animation-delay: 0.12s; }
+  .pearl { animation: fade 0.8s ease-out both; }
+}
+
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+@keyframes rise-centered { from { opacity: 0; transform: translateY(calc(-50% + 18px)); } }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .top, .step-body, .step-btn .chev, .foot-reveal, .foot-toggle .ico, .cover .shot { transition: none; }
+  .post-card:hover .cover .shot { transform: none; }
+}

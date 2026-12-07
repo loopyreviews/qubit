@@ -1,4 +1,4 @@
-// Runs the real web server (website/server.mjs, which wraps src/worker.js) against the built dist/
+// Runs the real web server (website/server.mjs, which wraps server/worker.js) against the built dist/
 // and the mock API, and checks routing, headers, the cookie <-> bearer swap and CSRF.
 //   cd website && npm run build && cd app && node scripts/test-worker.mjs
 // A recording relay sits between the Worker and the mock so the test can see exactly what the
