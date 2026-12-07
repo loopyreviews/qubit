@@ -248,9 +248,9 @@ impl Workspace {
         let t = QubitTheme::of(cx);
         let tint = t.tint;
         let theme = self.settings.prefs.theme;
-        let (mw, mh) = (136.0, 88.0);
-        let (aw, ah) = (108.0, 68.0);
-        let modes = div().flex().gap(px(14.0)).children(
+        // Three across on a phone too: smaller tiles.
+        let (mw, mh, aw, ah, gap) = if self.narrow { (88.0, 62.0, 70.0, 45.0, 8.0) } else { (136.0, 88.0, 108.0, 68.0, 14.0) };
+        let modes = div().flex().flex_wrap().gap(px(gap)).children(
             [(ThemePref::System, "Auto"), (ThemePref::Light, "Light"), (ThemePref::Dark, "Dark")].map(|(pref, label)| {
                 let light = QubitTheme::tinted(Mode::Light, tint);
                 let dark = QubitTheme::tinted(Mode::Dark, tint);
@@ -628,9 +628,10 @@ impl Workspace {
         rows
     }
 
-    pub(crate) fn render_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = QubitTheme::of(cx);
         let page = self.settings.page;
+        let narrow = self.narrow;
         let query = self.settings.query.trim().to_lowercase();
         let searching = !query.is_empty();
         let shown = tween_from(("settings-open", self.settings.open_gen), 0.0, 1.0, Transition::ms(220, qubit_ui::Ease::SWIFT), window);
@@ -699,14 +700,14 @@ impl Workspace {
                         .child(div().px(px(4.0)).text_size(px(15.0)).font_weight(FontWeight::MEDIUM).text_color(t.ink).child(title))
                         .child(
                             div().rounded(px(14.0)).bg(card_bg).py(px(4.0)).flex().flex_col().children(
-                                rows.into_iter().map(|r| setting_line(r, &t)),
+                                rows.into_iter().map(|r| setting_line(r, narrow, &t)),
                             ),
                         )
                 }))
                 .into_any_element()
         };
 
-        let restore = (!searching && page != Page::About).then(|| {
+        let mut restore = (!searching && page != Page::About).then(|| {
             div()
                 .id("settings-restore")
                 .flex()
@@ -748,7 +749,8 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(6.0))
-                    .children(restore)
+                    // A phone puts it at the page's foot instead.
+                    .children(if narrow { None } else { restore.take() })
                     .child(
                         div()
                             .id("settings-close")
@@ -769,13 +771,13 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .h(px(30.0))
-            .px(px(10.0))
-            .rounded(px(qubit_ui::MENU_ROW_RADIUS))
+            .h(px(if narrow { 40.0 } else { 30.0 }))
+            .px(px(if narrow { 12.0 } else { 10.0 }))
+            .rounded(px(if narrow { 12.0 } else { qubit_ui::MENU_ROW_RADIUS }))
             .bg(t.pill_secondary)
-            .child(qubit_icon("search", 14.0, t.muted))
-            .child(div().flex_1().min_w_0().text_size(px(13.5)).child(self.settings.search.clone()))
-            .when(!search_focused && !searching, |d| d.child(keycap("/".into(), &t)));
+            .child(qubit_icon("search", if narrow { 16.0 } else { 14.0 }, t.muted))
+            .child(div().flex_1().min_w_0().text_size(px(if narrow { 15.0 } else { 13.5 })).child(self.settings.search.clone()))
+            .when(!search_focused && !searching && !narrow, |d| d.child(keycap("/".into(), &t)));
 
         let nav = div().flex().flex_col().gap(px(1.0)).children(NAV.iter().enumerate().map(|(gi, (label, pages))| {
             div()
@@ -784,31 +786,39 @@ impl Workspace {
                 .gap(px(1.0))
                 .when(gi > 0, |d| d.pt(px(10.0)))
                 .when_some(*label, |d, l| {
-                    d.child(div().px(px(10.0)).pb(px(3.0)).text_size(px(12.5)).text_color(t.muted).child(l))
+                    d.child(div().px(px(10.0)).pb(px(3.0)).text_size(px(if narrow { 13.5 } else { 12.5 })).text_color(t.muted).child(l))
                 })
                 .children(pages.iter().map(|&pg| {
-                    let on = pg == page && !searching;
+                    // A phone's list marks nothing: the page it opens covers it.
+                    let on = pg == page && !searching && !narrow;
                     div()
                         .id(SharedString::from(format!("settings-nav-{}", pg.title())))
                         .flex()
                         .items_center()
-                        .gap(px(9.0))
-                        .h(px(qubit_ui::MENU_ROW_H))
+                        .gap(px(if narrow { 12.0 } else { 9.0 }))
+                        .h(px(if narrow { 46.0 } else { qubit_ui::MENU_ROW_H }))
                         .px(px(10.0))
-                        .rounded(px(qubit_ui::MENU_ROW_RADIUS))
+                        .rounded(px(if narrow { 12.0 } else { qubit_ui::MENU_ROW_RADIUS }))
                         .cursor_pointer()
-                        .text_size(px(13.5))
+                        .text_size(px(if narrow { 15.5 } else { 13.5 }))
                         .text_color(t.ink)
                         .when(on, |d| d.bg(qubit_ui::menu_selected(&t)))
                         .when(!on, |d| d.hover(|s| s.bg(qubit_ui::menu_hover(&t))))
+                        .active(|s| s.bg(qubit_ui::menu_press(&t)))
+                        .child(qubit_ui::press_fill(qubit_ui::menu_press(&t), if narrow { 12.0 } else { qubit_ui::MENU_ROW_RADIUS }))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.settings_go(pg, cx);
                             window.focus(&this.settings.focus, cx);
                         }))
-                        .child(qubit_icon(pg.icon(), 15.0, t.ink))
-                        .child(pg.title())
+                        .child(qubit_icon(pg.icon(), if narrow { 18.0 } else { 15.0 }, t.ink))
+                        .child(div().flex_1().child(pg.title()))
+                        .when(narrow, |d| d.child(qubit_icon("chevron-right", 15.0, t.muted)))
                 }))
         }));
+
+        if narrow {
+            return self.render_settings_phone(shown, enter, searching, body, restore, search, nav, window, cx).into_any_element();
+        }
 
         let sidebar = div()
             .w(px(212.0))
@@ -895,6 +905,129 @@ impl Workspace {
             .opacity(shown)
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_settings(window, cx)))
             .child(modal)
+            .into_any_element()
+    }
+
+    /// Settings on a phone: the whole screen, opening on the list of pages (search on top); a page
+    /// covers the list with a back button, and Restore defaults sits at its foot.
+    #[allow(clippy::too_many_arguments)]
+    fn render_settings_phone(
+        &mut self,
+        shown: f32,
+        enter: f32,
+        searching: bool,
+        body: AnyElement,
+        restore: Option<gpui::Stateful<gpui::Div>>,
+        search: gpui::Div,
+        nav: gpui::Div,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let t = QubitTheme::of(cx);
+        let page = self.settings.page;
+        let on_page = self.settings.page_open && !searching;
+        let round = |id: &'static str, icon: &'static str| {
+            div()
+                .id(id)
+                .size(px(38.0))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(999.0))
+                .cursor_pointer()
+                .hover(|s| s.bg(t.pill_secondary))
+                .active(|s| s.bg(qubit_ui::menu_press(&t)))
+                .child(qubit_ui::press_fill(qubit_ui::menu_press(&t), 19.0))
+                .child(qubit_icon(icon, 18.0, t.ink))
+        };
+        let lead = if on_page {
+            round("settings-back", "chevron-left")
+                .on_click(cx.listener(|this, _, _, cx| this.settings_back(cx)))
+                .into_any_element()
+        } else {
+            div().size(px(38.0)).flex_shrink_0().into_any_element()
+        };
+        let header = div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .h(px(52.0))
+            .flex_shrink_0()
+            .px(px(8.0))
+            .child(lead)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_center()
+                    .text_size(px(16.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(if on_page { page.title() } else { "Settings" }),
+            )
+            .child(round("settings-close", "x").on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx))));
+
+        let pad = |d: gpui::Div| d.px(px(16.0)).pt(px(8.0 + (1.0 - enter) * 6.0)).pb(px(40.0)).opacity(0.4 + 0.6 * enter);
+        let scroll = |id: SharedString, inner: AnyElement| div().id(id).flex_1().min_h_0().overflow_y_scroll().child(inner);
+        let screen = if on_page {
+            let foot = restore.map(|r| div().pt(px(20.0)).flex().justify_center().child(r));
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(header)
+                .child(scroll(
+                    SharedString::from(format!("settings-scroll-{}", page.title())),
+                    pad(div()).child(body).children(foot).into_any_element(),
+                ))
+        } else {
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(header)
+                .child(div().px(px(16.0)).pb(px(10.0)).flex_shrink_0().child(search))
+                .child(if searching {
+                    scroll("settings-results".into(), pad(div()).child(body).into_any_element())
+                } else {
+                    scroll("settings-nav".into(), div().px(px(6.0)).pb(px(40.0)).child(nav).into_any_element())
+                })
+        };
+
+        div()
+            .id("settings")
+            .key_context("QubitSettings")
+            .track_focus(&self.settings.focus)
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                if ev.keystroke.key != "escape" || ev.keystroke.modifiers.modified() {
+                    return;
+                }
+                if this.settings.cluster_edit.is_some() {
+                    this.close_cluster_editor(window, cx);
+                } else if this.settings.dropdown.is_some() {
+                    this.settings.dropdown = None;
+                    cx.notify();
+                } else if this.settings.page_open {
+                    this.settings_back(cx);
+                } else {
+                    this.close_settings(window, cx);
+                }
+                cx.stop_propagation();
+            }))
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .flex_col()
+            .mt(px((1.0 - shown) * 12.0))
+            .opacity(shown)
+            .bg(t.popover)
+            .text_color(t.ink)
+            .font_family(FONT_SANS)
+            .child(screen)
     }
 }
 
@@ -919,7 +1052,9 @@ fn keycap(label: String, t: &QubitTheme) -> gpui::Div {
         .child(label)
 }
 
-fn setting_line(r: Row, t: &QubitTheme) -> gpui::Div {
+/// On a phone the control drops under the name when the two don't fit on one line (a switch
+/// stays beside it; a dropdown goes under).
+fn setting_line(r: Row, narrow: bool, t: &QubitTheme) -> gpui::Div {
     if r.wide {
         return div()
             .flex()
@@ -939,7 +1074,8 @@ fn setting_line(r: Row, t: &QubitTheme) -> gpui::Div {
         .items_center()
         .justify_between()
         .gap(px(20.0))
-        .px(px(18.0))
+        .when(narrow, |d| d.flex_wrap().gap_y(px(10.0)).px(px(16.0)))
+        .when(!narrow, |d| d.px(px(18.0)))
         .py(px(if compact { 6.0 } else { 12.0 }))
         .min_h(px(if compact { 44.0 } else { 54.0 }))
         .child(
@@ -948,6 +1084,7 @@ fn setting_line(r: Row, t: &QubitTheme) -> gpui::Div {
                 .items_center()
                 .gap(px(12.0))
                 .min_w_0()
+                .when(narrow, |d| d.flex_1().min_w(px(160.0)))
                 .children(r.lead)
                 .child(
             div()

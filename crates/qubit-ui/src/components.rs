@@ -194,6 +194,48 @@ pub fn menu_hover(t: &QubitTheme) -> Hsla {
     alpha(t.ink, if t.is_dark() { 0.08 } else { 0.05 })
 }
 
+/// Where a finger is down, if one is. GPUI turns a touch into a click only when it lifts and
+/// draws no hover for touch, so nothing would mark the row under the finger; the workspace keeps
+/// this point and [`press_fill`] draws the row as pressed.
+static TOUCH_PRESS: std::sync::Mutex<Option<(gpui::Point<gpui::Pixels>, Instant)>> = std::sync::Mutex::new(None);
+
+/// How long a press shows without a release (a hold becomes a long press, which releases it).
+pub const TOUCH_PRESS_FOR: Duration = Duration::from_millis(1200);
+
+pub fn set_touch_press(at: Option<gpui::Point<gpui::Pixels>>) {
+    if let Ok(mut p) = TOUCH_PRESS.lock() {
+        *p = at.map(|at| (at, Instant::now()));
+    }
+}
+
+pub fn touch_press() -> Option<gpui::Point<gpui::Pixels>> {
+    let p = *TOUCH_PRESS.lock().ok()?;
+    p.filter(|(_, at)| at.elapsed() < TOUCH_PRESS_FOR).map(|(p, _)| p)
+}
+
+/// Fills its parent with `color` while a finger is down inside it (its parent's `active` style,
+/// for touch). Add it as the parent's first child, so the content draws over it.
+pub fn press_fill(color: Hsla, radius: f32) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            if touch_press().is_some_and(|p| bounds.contains(&p)) {
+                let r = window.rem_size() * (radius / 16.0);
+                window.paint_quad(gpui::fill(bounds, color).corner_radii(r));
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// A row while it's pressed: firmer than hover, so a tap shows where it landed (touch has no hover).
+pub fn menu_press(t: &QubitTheme) -> Hsla {
+    alpha(t.ink, if t.is_dark() { 0.17 } else { 0.12 })
+}
+
 /// The chosen row in a list that keeps a highlight (a sidebar, a rail). Menus mark it with a check.
 pub fn menu_selected(t: &QubitTheme) -> Hsla {
     alpha(t.ink, if t.is_dark() { 0.11 } else { 0.07 })
@@ -303,10 +345,10 @@ impl MenuItem {
 
     pub fn render(self, t: &QubitTheme) -> gpui::Stateful<Div> {
         let red = crate::hex(0xe5484d);
-        let (fg, icon_fg, hover) = if self.danger {
-            (gpui::white(), gpui::white(), alpha(red, 0.88))
+        let (fg, icon_fg, hover, press) = if self.danger {
+            (gpui::white(), gpui::white(), alpha(red, 0.88), crate::mix(red, crate::hex(0x000000), 0.2))
         } else {
-            (t.ink, self.icon_color.unwrap_or(t.ink), menu_hover(t))
+            (t.ink, self.icon_color.unwrap_or(t.ink), menu_hover(t), menu_press(t))
         };
         let muted = if self.danger { alpha(gpui::white(), 0.8) } else { t.muted };
         let faint = if self.danger { alpha(gpui::white(), 0.7) } else { alpha(t.ink, 0.42) };
@@ -324,7 +366,9 @@ impl MenuItem {
             .when(self.danger, |d| d.bg(red))
             .when(self.open && !self.danger, |d| d.bg(hover))
             .when(self.disabled, |d| d.opacity(0.4))
-            .when(!self.disabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
+            .when(!self.disabled, |d| {
+                d.cursor_pointer().hover(move |s| s.bg(hover)).active(move |s| s.bg(press)).child(press_fill(press, MENU_ROW_RADIUS))
+            })
             .when_some(self.lead, |d, l| {
                 d.child(div().flex().items_center().justify_center().size(px(MENU_ICON)).flex_shrink_0().child(l))
             })

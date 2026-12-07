@@ -318,6 +318,8 @@ pub struct SettingsUi {
     pub prefs: AppSettings,
     pub open: bool,
     pub page: Page,
+    /// On a phone, Settings opens on its list of pages and a page covers it: whether one does.
+    pub page_open: bool,
     pub open_gen: u64,
     pub page_gen: u64,
     pub focus: FocusHandle,
@@ -379,6 +381,7 @@ impl SettingsUi {
             prefs: AppSettings::load(),
             open: false,
             page: Page::General,
+            page_open: false,
             open_gen: 0,
             page_gen: 0,
             focus: cx.focus_handle(),
@@ -409,6 +412,7 @@ impl Workspace {
         self.popover = crate::workspace::ActivePopover::None;
         if !self.settings.open {
             self.settings.open_gen += 1;
+            self.settings.page_open = false;
         }
         self.settings.open = true;
         self.refresh_kube_files();
@@ -429,6 +433,7 @@ impl Workspace {
     }
 
     pub(crate) fn settings_go(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.settings.page_open = true;
         if self.settings.page != page {
             self.settings.page = page;
             self.settings.page_gen += 1;
@@ -439,6 +444,15 @@ impl Workspace {
             self.settings.query.clear();
             self.settings.search.update(cx, |i, cx| i.clear(cx));
         }
+        cx.notify();
+    }
+
+    /// Back from a page to the list of pages (the phone layout).
+    pub(crate) fn settings_back(&mut self, cx: &mut Context<Self>) {
+        self.settings.page_open = false;
+        self.settings.dropdown = None;
+        self.settings.page_gen += 1;
+        self.settings_stop_recording(cx);
         cx.notify();
     }
 

@@ -229,6 +229,8 @@ impl Workspace {
                             })
                             .cursor_pointer()
                             .hover(|s| s.bg(t.pill_secondary_hover))
+                            .active(|s| s.bg(qubit_ui::menu_press(&t)))
+                    .child(qubit_ui::press_fill(qubit_ui::menu_press(&t), 15.0))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.popover = if this.popover == ActivePopover::ContextPicker {
                                     ActivePopover::None
@@ -292,6 +294,8 @@ impl Workspace {
                             })
                             .cursor_pointer()
                             .hover(|s| s.bg(t.pill_secondary_hover))
+                            .active(|s| s.bg(qubit_ui::menu_press(&t)))
+                    .child(qubit_ui::press_fill(qubit_ui::menu_press(&t), 15.0))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.popover = if this.popover == ActivePopover::NamespacePicker {
                                     ActivePopover::None
@@ -346,6 +350,8 @@ impl Workspace {
                     .bg(t.pane)
                     .cursor_pointer()
                     .hover(|s| s.bg(t.pill_secondary_hover))
+                    .active(|s| s.bg(qubit_ui::menu_press(&t)))
+                    .child(qubit_ui::press_fill(qubit_ui::menu_press(&t), 15.0))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_palette(window, cx);
                     }))
@@ -448,9 +454,11 @@ impl Workspace {
                             .id("context-popover")
                             .absolute()
                             .top(px(48.0))
-                            .left(px(164.0))
+                            .map(|d| {
+                                let (x, w) = crate::workspace::fit_x(window, 164.0, 340.0);
+                                d.left(px(x)).w(px(w))
+                            })
                             .opacity(p)
-                            .w(px(340.0))
                             .map(|d| qubit_ui::qubit_menu_style(d, &t))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -505,9 +513,11 @@ impl Workspace {
                             .id("ns-popover")
                             .absolute()
                             .top(px(48.0))
-                            .left(px(330.0))
+                            .map(|d| {
+                                let (x, w) = crate::workspace::fit_x(window, 330.0, 240.0);
+                                d.left(px(x)).w(px(w))
+                            })
                             .opacity(p)
-                            .w(px(240.0))
                             .map(|d| qubit_ui::qubit_menu_style(d, &t))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())

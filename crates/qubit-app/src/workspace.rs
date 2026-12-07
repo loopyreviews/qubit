@@ -2729,6 +2729,14 @@ impl Focusable for Workspace {
 }
 
 /// Phone width, in layout units (zoom scales those).
+/// A popover's left edge and width (in `spx`) moved and narrowed to stay 8 inside the window, so a
+/// menu placed for the desktop layout doesn't run off a phone's edge.
+pub(crate) fn fit_x(window: &Window, left: f32, w: f32) -> (f32, f32) {
+    let vw = f32::from(window.viewport_size().width) / (f32::from(window.rem_size()) / 16.0);
+    let w = w.min(vw - 16.0).max(0.0);
+    (left.min(vw - w - 8.0).max(8.0), w)
+}
+
 fn is_narrow(window: &Window) -> bool {
     f32::from(window.viewport_size().width) / (f32::from(window.rem_size()) / 16.0) < 720.0
 }
@@ -3165,6 +3173,50 @@ impl Render for Workspace {
             )
             // Plugin runs (terminals and captured output)
             .when(!ssh_mode, |d| d.child(self.kc_render_dock(window, cx)))
+            // A touch only becomes a click when the finger lifts, and GPUI draws no hover or
+            // active style for touch, so nothing would mark what's under the finger. Keep where
+            // it went down (rows draw themselves pressed there, see `press_fill`) until it lifts
+            // or turns into a scroll.
+            .child(gpui::canvas(
+                |_, _, _| (),
+                |_, _, window, _| {
+                    window.on_mouse_event(|e: &gpui::TouchDragEvent, phase, window, cx| {
+                        if phase == gpui::DispatchPhase::Capture && e.phase == gpui::TouchPhase::Started {
+                            qubit_ui::set_touch_press(Some(e.start_position));
+                            window.refresh();
+                            // A drag that becomes neither a tap nor a scroll sends nothing at the
+                            // end; the press runs out (`touch_press`), so draw once it has.
+                            let handle = window.window_handle();
+                            cx.spawn(async move |cx| {
+                                cx.background_executor().timer(qubit_ui::TOUCH_PRESS_FOR + std::time::Duration::from_millis(20)).await;
+                                handle.update(cx, |_, window, _| window.refresh()).ok();
+                            })
+                            .detach();
+                        }
+                    });
+                    let release = |window: &mut Window| {
+                        if qubit_ui::touch_press().is_some() {
+                            qubit_ui::set_touch_press(None);
+                            window.refresh();
+                        }
+                    };
+                    window.on_mouse_event(move |_: &gpui::MouseUpEvent, phase, window, _| {
+                        if phase == gpui::DispatchPhase::Capture {
+                            release(window);
+                        }
+                    });
+                    window.on_mouse_event(move |_: &gpui::ScrollWheelEvent, phase, window, _| {
+                        if phase == gpui::DispatchPhase::Capture {
+                            release(window);
+                        }
+                    });
+                    window.on_mouse_event(move |e: &gpui::LongPressEvent, phase, window, _| {
+                        if phase == gpui::DispatchPhase::Capture && e.phase != gpui::TouchPhase::Started {
+                            release(window);
+                        }
+                    });
+                },
+            ).absolute().size_0())
             // Dropdown Popovers (Context & Namespace pickers)
             .child(self.render_popovers(window, cx))
             .child(self.kc_render_overlays(window, cx))

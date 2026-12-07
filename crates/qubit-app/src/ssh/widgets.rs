@@ -310,6 +310,8 @@ pub fn dropdown_trigger(
         .bg(if open { t.pill_secondary_hover } else { t.pill_secondary })
         .cursor_pointer()
         .hover(|s| s.bg(t.pill_secondary_hover))
+        .active(|s| s.bg(qubit_ui::menu_press(t)))
+        .child(qubit_ui::press_fill(qubit_ui::menu_press(t), 16.0))
         .child(
             div()
                 .flex()
@@ -372,6 +374,8 @@ pub fn choice_option(
         .bg(if selected { qubit_ui::menu_selected(t) } else { gpui::transparent_black() })
         .cursor_pointer()
         .hover(|s| s.bg(qubit_ui::menu_hover(t)))
+        .active(|s| s.bg(qubit_ui::menu_press(t)))
+        .child(qubit_ui::press_fill(qubit_ui::menu_press(t), qubit_ui::MENU_ROW_RADIUS))
         .child(qubit_ui::qubit_glyph(icon, 15.0, icon_color.unwrap_or(t.ink)))
         .child(
             div()
