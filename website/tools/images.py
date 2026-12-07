@@ -1,4 +1,4 @@
-"""Site icons. Usage (repo root): python3 website/tools/images.py . website/site
+"""Site icons. Usage (repo root): python3 website/tools/images.py . website/public
 
 Favicons come from the edge-to-edge brand squircle (assets/brand/icon-edge.svg), not the app icon,
 whose macOS margin made the mark tiny in a browser tab. The SVG is rasterised once at 1024px by
@@ -41,15 +41,8 @@ edge = render(edge_svg)
 # iOS rounds the corners itself and fills transparency with black, so its icon is a full square.
 square = render(re.sub(r'rx="[0-9.]+"', 'rx="0"', edge_svg, count=1))
 
-down(edge, 32).save(f"{out}/assets/favicon-32.png", optimize=True)
+down(edge, 32).save(f"{out}/favicon-32.png", optimize=True)
 ico = [down(edge, n) for n in (16, 32, 48, 64)]
-touch = down(square, 180).convert("RGB")
-# Each twice: the pages link the copies under assets/, whose names the build hashes, so a browser
-# holding an old favicon fetches the new one; the root copies answer /favicon.ico for everything else.
-for d in (out, f"{out}/assets"):
-    ico[-1].save(f"{d}/favicon.ico", format="ICO", sizes=[i.size for i in ico], append_images=ico[:-1])
-    touch.save(f"{d}/apple-touch-icon.png", optimize=True)
+ico[-1].save(f"{out}/favicon.ico", format="ICO", sizes=[i.size for i in ico], append_images=ico[:-1])
+down(square, 180).convert("RGB").save(f"{out}/apple-touch-icon.png", optimize=True)
 
-# The app icon (with its margin) for the page itself: hero and download row.
-app = Image.open(A + "qubit-icon.png").convert("RGBA")
-app.resize((192, 192), Image.Resampling.LANCZOS).save(f"{out}/assets/icon.webp", quality=90, method=6)

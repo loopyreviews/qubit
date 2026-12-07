@@ -1,0 +1,13 @@
+/* Other pastel sets for .pearl (sky is the default). Blog covers and figures pick one per post;
+   tools/blog-images.py mirrors the light values for the social cards. */
+.g-mint { --g1: #a8ecd0; --g2: #bfe3ff; --g3: #d3f5e4; --g4: #fff0b0; --g-base: #e2f4ec; }
+.g-peach { --g1: #ffc9ad; --g2: #ffe7a0; --g3: #ffd3e0; --g4: #c4d9ff; --g-base: #fbe8de; }
+.g-lilac { --g1: #d4c6ff; --g2: #c3ddff; --g3: #f3d0f2; --g4: #ffe2b8; --g-base: #ebe5fb; }
+.g-dusk { --g1: #a9c4ff; --g2: #ffc6d4; --g3: #c6baff; --g4: #ffdfa3; --g-base: #e4e3f7; }
+
+@media (prefers-color-scheme: dark) {
+  .g-mint { --g1: #2f7a63; --g2: #36668f; --g3: #2c6656; --g4: #857243; --g-base: #1b332e; }
+  .g-peach { --g1: #9a5a42; --g2: #93773a; --g3: #8a4a62; --g4: #3e5d94; --g-base: #33252a; }
+  .g-lilac { --g1: #5b4c9c; --g2: #3a6196; --g3: #804a86; --g4: #8f6f45; --g-base: #262240; }
+  .g-dusk { --g1: #3b5c9e; --g2: #934b62; --g3: #574c97; --g4: #937542; --g-base: #232742; }
+}

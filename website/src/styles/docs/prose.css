@@ -1,0 +1,186 @@
+/* A page: its title, its description and the Markdown. */
+
+.doc { max-width: 740px; margin: 0 auto; }
+
+.doc-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.doc h1 {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.doc-lede {
+  margin-top: 10px;
+  font-size: 17px;
+  line-height: 1.55;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.copy-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 30px;
+  margin-top: 4px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: var(--grey-bg);
+  color: var(--grey-ink);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.copy-page:hover { background: var(--chip-strong); color: var(--ink); }
+.copy-page[data-copied] { color: var(--tip); }
+
+.prose {
+  margin-top: 32px;
+  font-size: 15.5px;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+}
+.prose > :first-child { margin-top: 0; }
+
+.prose p { margin: 14px 0; }
+.prose h2 {
+  margin: 48px 0 12px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.018em;
+}
+.prose h3 {
+  margin: 32px 0 8px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+.prose h2 + p, .prose h3 + p { margin-top: 0; }
+.prose .anchor { color: inherit; text-decoration: none; }
+.prose .anchor:hover::after {
+  content: "#";
+  margin-left: 8px;
+  color: var(--faint);
+  font-weight: 500;
+}
+
+.prose a:not(.anchor):not(.card) {
+  color: var(--link);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s ease;
+}
+.prose a:not(.anchor):not(.card):hover { text-decoration-color: currentColor; }
+
+.prose strong { font-weight: 600; }
+
+.prose ul, .prose ol { margin: 14px 0; padding-left: 1.35em; }
+.prose ul { list-style: disc; }
+.prose ol { list-style: decimal; }
+.prose li { padding-left: 2px; }
+.prose li + li { margin-top: 6px; }
+.prose li::marker { color: var(--faint); }
+.prose li > p { margin: 6px 0; }
+
+.prose :not(pre) > code {
+  padding: 1.5px 5px;
+  border-radius: 5px;
+  background: var(--chip);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
+.prose blockquote {
+  margin: 16px 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--rule);
+  color: var(--muted);
+}
+
+.prose hr { margin: 40px 0; border: 0; border-top: 1px solid var(--rule); }
+
+.table-wrap { margin: 20px 0; overflow-x: auto; }
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.prose th, .prose td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+.prose th:first-child, .prose td:first-child { padding-left: 0; }
+.prose th:last-child, .prose td:last-child { padding-right: 0; }
+.prose th { font-weight: 600; white-space: nowrap; border-bottom-color: var(--chip-strong); }
+.prose th[align="center"], .prose td[align="center"] { text-align: center; }
+.prose th[align="right"], .prose td[align="right"] { text-align: right; }
+.prose th:empty { padding: 0; }
+
+/* Screenshots: the app's own pixels, flat and rounded, with an inset hairline so a light window
+   doesn't melt into a light page. A whole window keeps its own rounded corners (20px on a 1600px
+   render) at any width. Heroes already sit on their colour tile. */
+.pic { display: block; margin: 22px 0; }
+.pic img { width: 100%; height: auto; }
+.pic.shot img { border-radius: 12px; outline: 1px solid var(--shot-ring); outline-offset: -1px; }
+.pic.window { container-type: inline-size; }
+.pic.window img { border-radius: 1.25cqw; }
+.pic.hero img { border-radius: 16px; }
+.pic.phone { max-width: 320px; margin-inline: auto; }
+.prose > .pic.hero:first-child { margin-top: 0; }
+
+/* Role badges, as in the app and the dashboard: solid, white, bold, a touch tighter. */
+.role {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  letter-spacing: -0.01em;
+  color: #fff;
+  white-space: nowrap;
+}
+.role-owner { background: #b3202a; }
+.role-admin { background: #f05462; }
+.role-member { background: #3b6ff5; }
+.role-read { background: #6e736b; }
+
+.doc-missing { padding-top: 48px; }
+.doc-missing .doc-lede { margin-bottom: 24px; }
+.btn-solid {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--mac-bg);
+  color: var(--mac-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.btn-solid:hover { opacity: 0.85; }
+
+@media (max-width: 640px) {
+  .doc h1 { font-size: 27px; }
+  /* The title gets the width; the button keeps only its icon. */
+  .copy-page { width: 32px; height: 32px; padding: 0; justify-content: center; margin-top: 0; }
+  .copy-page span { display: none; }
+  .doc-lede { font-size: 16px; }
+  .prose { margin-top: 26px; font-size: 15.5px; }
+  .prose h2 { margin-top: 40px; font-size: 20px; }
+}

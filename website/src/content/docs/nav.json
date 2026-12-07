@@ -1,0 +1,107 @@
+{
+  "groups": [
+    {
+      "group": "Get started",
+      "icon": "sparkles",
+      "pages": [
+        "index",
+        "quickstart",
+        "how-it-works"
+      ]
+    },
+    {
+      "group": "The app",
+      "icon": "laptop",
+      "pages": [
+        "app/install",
+        "app/account",
+        "app/hosts",
+        "app/terminal",
+        "app/sftp",
+        "app/port-forwarding",
+        "app/snippets",
+        "app/keys",
+        "app/kubernetes",
+        "app/argo-cd",
+        "app/plugins",
+        "app/agents",
+        "app/command-palette",
+        "app/settings",
+        "app/updates",
+        "app/shortcuts"
+      ]
+    },
+    {
+      "group": "Teams",
+      "icon": "users",
+      "pages": [
+        "teams/organizations",
+        "teams/invites",
+        "teams/roles",
+        "teams/confirming-members",
+        "teams/shared-vaults",
+        "teams/ssh-certificates",
+        "teams/audit-log"
+      ]
+    },
+    {
+      "group": "Web dashboard",
+      "icon": "layout-dashboard",
+      "pages": [
+        "dashboard/sign-in",
+        "dashboard/members",
+        "dashboard/billing",
+        "dashboard/audit-log",
+        "dashboard/profile"
+      ]
+    },
+    {
+      "group": "Security",
+      "icon": "shield",
+      "pages": [
+        "security/zero-knowledge",
+        "security/cryptography",
+        "security/recovery-key",
+        "security/two-factor",
+        "security/what-the-server-sees"
+      ]
+    },
+    {
+      "group": "Self-hosting",
+      "icon": "server",
+      "pages": [
+        "self-hosting/overview",
+        "self-hosting/docker",
+        "self-hosting/docker-compose",
+        "self-hosting/kubernetes",
+        "self-hosting/postgresql",
+        "self-hosting/first-run-setup",
+        "self-hosting/email",
+        "self-hosting/amazon-ses",
+        "self-hosting/server-page",
+        "self-hosting/configuration",
+        "self-hosting/cli",
+        "self-hosting/web-app",
+        "self-hosting/backups",
+        "self-hosting/upgrades",
+        "self-hosting/rotating-the-secret-key"
+      ]
+    },
+    {
+      "group": "Qubit Cloud",
+      "icon": "cloud",
+      "pages": [
+        "cloud/plans",
+        "cloud/billing"
+      ]
+    },
+    {
+      "group": "Help",
+      "icon": "life-buoy",
+      "pages": [
+        "help/troubleshooting",
+        "help/faq"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+/* The account menu: dark frosted glass in both themes, under the bar's right edge. */
+.acct-menu {
+  position: fixed;
+  z-index: 60;
+  width: 280px;
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+  border-radius: 22px;
+  background: rgba(44, 44, 46, 0.9);
+  -webkit-backdrop-filter: saturate(1.6) blur(24px);
+  backdrop-filter: saturate(1.6) blur(24px);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 24px 60px -16px rgba(0, 0, 0, 0.5);
+  color: #f2f2f3;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+.acct-menu[hidden] { display: none; }
+.acct-menu.is-open { opacity: 1; transform: none; }
+
+.am-head { display: flex; align-items: center; gap: 12px; padding: 18px 20px 16px; }
+.am-head .avatar { flex: none; width: 40px; height: 40px; font-size: 15px; }
+.am-who { min-width: 0; }
+.am-name { overflow: hidden; font-size: 15.5px; font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.am-email { overflow: hidden; margin-top: 1px; color: #a1a1a6; font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+
+.am-group { padding: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.am-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 14.5px;
+  font-weight: 500;
+  text-align: left;
+  transition: background-color 0.12s ease;
+}
+.am-item:hover, .am-item:focus-visible { background: rgba(255, 255, 255, 0.08); outline: none; }
+.am-item .ico { width: 19px; height: 19px; color: #a1a1a6; }
+.am-signout, .am-signout .ico { color: #ff6961; }
+.am-signout:hover, .am-signout:focus-visible { background: rgba(255, 105, 97, 0.12); }
+.am-signout:disabled { opacity: 0.6; cursor: default; }
+
+@media (prefers-reduced-motion: reduce) {
+  .acct-menu { transition: none; transform: none; }
+}

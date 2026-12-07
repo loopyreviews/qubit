@@ -1,0 +1,66 @@
+---
+title: Docker Compose
+description: Run qubit-server with the compose files in deploy/, on SQLite or PostgreSQL.
+icon: layers
+---
+
+The compose files are in [`deploy/`](https://github.com/loopyreviews/qubit/tree/main/deploy) in
+Qubit's repository. Put your settings in `deploy/.env`:
+
+```bash deploy/.env
+QUBIT_SECRET_KEY=<your secret key>
+QUBIT_PUBLIC_URL=https://qubit.example.com
+QUBIT_TRUST_PROXY=true
+```
+
+<Tabs>
+  <Tab title="SQLite">
+    One container, data in the `qubit-data` volume.
+
+    ```bash
+    docker compose -f deploy/docker-compose.yml up -d
+    ```
+  </Tab>
+  <Tab title="PostgreSQL">
+    Adds a `postgres:17-alpine` service. Also set `POSTGRES_PASSWORD` in `.env`.
+
+    ```bash
+    docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.postgres.yml up -d
+    ```
+  </Tab>
+</Tabs>
+
+Then find the setup link in the log and open it:
+
+```bash
+docker compose -f deploy/docker-compose.yml logs qubit-server | grep 'First-run setup'
+```
+
+## What the compose file sets
+
+The service runs with a read-only root filesystem, a tmpfs at `/tmp`, `no-new-privileges`, every
+capability dropped and a 30-second stop grace period. It passes these variables through from
+`.env`, with these defaults:
+
+| Variable | Default in the compose file |
+| --- | --- |
+| `QUBIT_SECRET_KEY` | none; compose refuses to start without it |
+| `QUBIT_SECRET_KEY_PREVIOUS` | empty |
+| `QUBIT_PUBLIC_URL` | `http://localhost:8787` |
+| `DATABASE_URL` | `sqlite:///data/qubit.db` |
+| `QUBIT_ALLOW_SIGNUPS` | `true` |
+| `QUBIT_SMTP_URL`, `QUBIT_SMTP_FROM`, `QUBIT_SMTP_HELO` | empty |
+| `QUBIT_TRUST_PROXY` | `false` |
+| `RUST_LOG` | `info` |
+
+It also reads `QUBIT_IMAGE` and `QUBIT_VERSION` (the image and tag, default `latest`; pin a commit
+SHA), `QUBIT_PORT` (default `8787`) and `QUBIT_METRICS_PORT` (default `9787`, bound to
+`127.0.0.1`).
+
+Any other [setting](/docs/self-hosting/configuration) needs a line under `environment:` in your own
+override file.
+
+## Add the web app
+
+`deploy/docker-compose.app-web.yml` adds Qubit in a browser on `127.0.0.1:8788`, read-only by
+default. See [Web app](/docs/self-hosting/web-app#docker-compose-next-to-the-server).

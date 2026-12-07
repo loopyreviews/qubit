@@ -4,7 +4,7 @@ dot-matrix LED icons scattered on a matte floor, rendered with three.js (scripts
 in headless Chrome, in light and dark.
 
 Usage (repo root):  python3 scripts/login-art.py [seed]
-Writes crates/qubit-ui/assets/login/art-{light,dark}.jpg and website/app/src/assets/login-art-*.jpg.
+Writes crates/qubit-ui/assets/login/art-{light,dark}.jpg and website/src/dashboard/assets/login-art-*.jpg.
 """
 
 import shutil
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 SCENE = ROOT / "scripts/login-art/scene.html"
 OUT = ROOT / "crates/qubit-ui/assets/login"
-WEB = ROOT / "website/app/src/assets"
+WEB = ROOT / "website/src/dashboard/assets"
 
 # Canvas in CSS px, captured at 2x. Portrait, so it covers a half-window panel without much crop.
 W, H = 760, 960

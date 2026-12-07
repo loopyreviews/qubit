@@ -1,0 +1,82 @@
+---
+title: "Qubit vs Teleport"
+headline: "Qubit vs Teleport: short-lived SSH certificates, two ways"
+description: "Teleport is an access platform that proxies every session. Qubit gives your team short-lived SSH certificates from a single small server. Here is when each makes sense."
+date: "2026-12-05"
+gradient: "dusk"
+cover: "org-policies"
+---
+
+Teleport popularised a simple idea: stop handing out SSH keys and issue short-lived certificates instead. Qubit does that too. The difference is everything around the certificate. Teleport is an access platform that sits between your people and every resource they reach. Qubit is a desktop app with a small server that signs certificates, then gets out of the way.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Teleport</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Shape</th><td>A desktop app and one small server</td><td>A platform: Auth and Proxy services, plus agents next to your resources</td></tr>
+    <tr><th scope="row">How you connect</th><td>Straight from your machine to the host</td><td>Through Teleport's proxy</td></tr>
+    <tr><th scope="row">Client</th><td>Native app for macOS, Windows and Linux</td><td><code>tsh</code>, the web UI or Teleport Connect</td></tr>
+    <tr><th scope="row">Short-lived SSH certificates</th><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Kubernetes</th><td><Yes /> With your own kubeconfig</td><td><Yes /> Proxied and audited</td></tr>
+    <tr><th scope="row">AI agent access</th><td><Yes /> A <code>qubit</code> command and skills for Claude Code, Codex and Muse, approved in the app</td><td><Yes /> MCP access, audited</td></tr>
+    <tr><th scope="row">Databases, Windows desktops, web apps</th><td><No /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Session recording</th><td><No /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Just-in-time access requests</th><td><No /></td><td><Yes /> Enterprise</td></tr>
+    <tr><th scope="row">Encrypted shared vault of hosts and keys</th><td><Yes /></td><td><No /></td></tr>
+    <tr><th scope="row">Pricing</th><td>$60/month per organization, free self-hosted</td><td>Quote, by monthly active users and protected resources</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">Teleport details are from its website and docs in December 2026.</p>
+
+## Two ways to hand out certificates
+
+### Teleport: a proxy in the middle
+
+With Teleport, people sign in through Teleport, and their connections to servers, clusters, databases and desktops pass through Teleport's proxy. Because every session goes through it, Teleport can record sessions, enforce policy on each connection, approve access requests and cut someone off mid-session. You run, or rent, the Auth and Proxy services, and join each resource with an agent or by configuring it to trust Teleport.
+
+That is the right shape for larger organizations with compliance needs: session recordings for auditors, one gate in front of many kinds of infrastructure, and identity tied to your SSO.
+
+### Qubit: sign, then step aside
+
+Every Qubit organization has its own Ed25519 certificate authority. Your servers trust it with one line in `sshd_config`. When someone connects, the Qubit app asks the server to sign their key for that host and login, the server checks the organization's [access policies](https://usequbit.app/docs/teams/ssh-certificates), and the app connects straight to the host with a certificate that expires on its own.
+
+<Shot name="org-policies" g="dusk" alt="Two access policies in Qubit: production on-call for owners and admins, and engineers read-only for members">Access policies: which roles get which logins, on which hosts, for how long.</Shot>
+
+There is no proxy to run, scale or keep highly available, and nothing sits in the path of your sessions. Setup is the Qubit server, which is one container on SQLite or Postgres, plus this on each host:
+
+`curl -fsS https://<your-qubit-server>/api/v1/orgs/<org-id>/ca.pub | sudo tee /etc/ssh/qubit_user_ca.pub`
+
+followed by `TrustedUserCAKeys` in `sshd_config`. The trade is visibility: Qubit records who got which certificate and when in its audit log, but it doesn't see or record what happens inside the session.
+
+<Shot name="org-audit" g="dusk" alt="Qubit's audit log with certificate, invite and role change events">The audit log records every certificate issued or denied, with the policy that decided it.</Shot>
+
+## The day-to-day client
+
+Teleport's clients are the `tsh` command line, the web UI and Teleport Connect. They are built for reaching resources through Teleport.
+
+Qubit is a full client in its own right: hosts in groups with tags and jump hosts, keys, snippets, SFTP and port forwarding on a terminal built on Ghostty's VT engine, and a Kubernetes browser with logs and a shell in any pod. Shared hosts, keys and snippets live in end-to-end encrypted vaults, using classical and post-quantum algorithms together, so the server can't read them.
+
+<Shot name="ssh-terminal" g="dusk" alt="An SSH session in Qubit's terminal">Turn on Use org certificate on a host and Qubit fetches a certificate each time you connect.</Shot>
+
+## Coding agents
+
+Both let AI agents reach infrastructure without holding a long-lived credential. Teleport gives agents their own identities and puts MCP servers behind its proxy, with every tool call in its audit log.
+
+Qubit's approach is local. The app ships a `qubit` command and installs a skill into Claude Code, Codex and Muse. An agent runs `qubit ssh run web-1 -- uptime` or `qubit kube logs api -n prod`; the app runs it with your keys and kubeconfig, which the agent never sees. You set each host and context to Off, Ask or Allow, approve the rest in a prompt that shows the exact command, and see every request under Activity.
+
+See [Agents and the CLI](https://usequbit.app/docs/app/agents) in the docs.
+
+## Pricing
+
+Teleport Enterprise is quoted and priced on two numbers: monthly active users and protected resources, such as servers, clusters and databases. Teleport also publishes a free Community Edition; check its license terms against your company's size.
+
+Qubit is free for one person. A team on Qubit Cloud pays $60 a month for the organization, however many members and servers it has. On your own Qubit server every feature is free.
+
+## Which one to pick
+
+- **Pick Teleport** if you need session recording, access requests with approvals, SSO-driven identity, or one gateway in front of databases, Windows desktops and internal web apps as well as SSH and Kubernetes.
+- **Pick Qubit** if you want short-lived certificates and a shared, encrypted vault without running an access platform, and your team works across SSH and Kubernetes.

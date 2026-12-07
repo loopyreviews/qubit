@@ -13,7 +13,7 @@
 #   QUBIT_APP_WEB_ALLOW_WRITES=true                optional; read-only otherwise
 #
 # It listens on 127.0.0.1:8788 only: the auth proxy that sets the login header must be the only
-# way in. https://docs.usequbit.app/self-hosting/web-app
+# way in. https://usequbit.app/docs/self-hosting/web-app
 
 services:
   app-web:

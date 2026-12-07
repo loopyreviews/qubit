@@ -1,0 +1,80 @@
+// llms.txt (llmstxt.org): what Qubit is, and every page worth reading, in plain Markdown; and
+// llms-full.txt, every landing page, comparison and docs page in full.
+import { getDocMarkdown, listDocPages, type DocPage } from "@/lib/docs/markdown";
+import { DOCS, ORIGIN } from "./config";
+import { getLanding, getPosts } from "./content";
+import { section } from "./markdown";
+
+export const docPath = (slug: string[]) => (slug.length ? `${DOCS}/${slug.join("/")}` : DOCS);
+
+const line = (title: string, url: string, description: string) => `- [${title}](${url})${description ? `: ${description}` : ""}`;
+
+export async function llmsTxt() {
+  const [pages, posts, docs] = await Promise.all([getLanding(), getPosts(), listDocPages()]);
+  const docPages = docs.filter((d) => d.slug.length > 0);
+  const docLines = docPages.length
+    ? docPages.map((d) => line(d.title, ORIGIN + docPath(d.slug), d.description ?? ""))
+    : [line("Quickstart", `${ORIGIN}${DOCS}/quickstart`, "From download to your first SSH session in a few minutes")];
+  return `# Qubit
+
+> A fast, native app for Kubernetes and SSH: every cluster resource, logs and exec, plus hosts, keys, SFTP and an end-to-end encrypted, post-quantum team vault. Free for one person; $60 a month per organization for a team on Qubit Cloud, and free on your own sync server. macOS 13 or later on Apple silicon, Windows 10 or 11, and Linux.
+
+## Product
+
+${line("Home", `${ORIGIN}/`, "What Qubit does, its security and its pricing")}
+${pages.map((p) => line(p.data.title, `${ORIGIN}/${p.id}`, p.data.description)).join("\n")}
+
+## Compare
+
+${posts.map((p) => line(p.data.title, `${ORIGIN}/blog/${p.id}`, p.data.description)).join("\n")}
+
+## Docs
+
+${line("Everything on this site, in full", `${ORIGIN}/llms-full.txt`, `Every landing page${docPages.length ? ", comparison and docs page" : " and comparison"} as Markdown`)}
+${line("Docs", ORIGIN + DOCS, "Using Qubit, self-hosting the sync server and how the vault is encrypted")}
+${docLines.join("\n")}
+${line("Download", `${ORIGIN}/download`, "Qubit for macOS (Apple silicon), Windows and Linux")}
+`;
+}
+
+// A docs page's Markdown as a section of llms-full.txt: its own frontmatter and title give way to
+// the same heading, URL and summary every other section has.
+function docSection(page: DocPage, markdown: string) {
+  const body = markdown
+    .replace(/^---\n[\s\S]*?\n---\n/, "")
+    .trim()
+    .replace(/^# .*\n+/, "")
+    // getDocMarkdown's summary line; the section gives its own.
+    .replace(/^(> .*\n)+\n*/, "");
+  return [`# ${page.title}`, `URL: ${ORIGIN}${docPath(page.slug)}`, page.description && `> ${page.description}`, body.trim()]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export async function llmsFullTxt() {
+  const [pages, posts, docs] = await Promise.all([getLanding(), getPosts(), listDocPages()]);
+  const docSections = (
+    await Promise.all(
+      docs.map(async (d) => {
+        const markdown = await getDocMarkdown(d.slug);
+        return markdown === null ? null : docSection(d, markdown);
+      }),
+    )
+  ).filter((s): s is string => s !== null);
+  const sections = [
+    ...pages.map((p) => section({ title: p.data.headline, path: `/${p.id}`, description: p.data.description, body: p.body, faq: p.data.faq })),
+    ...posts.map((p) => section({ title: p.data.headline, path: `/blog/${p.id}`, description: p.data.description, body: p.body })),
+    ...docSections,
+  ];
+  const holds = docSections.length ? "every landing page, comparison and docs page" : "every landing page and comparison";
+  const intro = `# Qubit, in full
+
+> A fast, native app for Kubernetes and SSH on macOS, Windows and Linux. This file holds ${holds} on ${ORIGIN} as Markdown. The index is ${ORIGIN}/llms.txt; the docs are at ${ORIGIN}${DOCS}.`;
+  return `${[intro, ...sections].join("\n\n---\n\n")}\n`;
+}
+
+export const markdownResponse = (text: string, init?: ResponseInit) =>
+  new Response(text, {
+    ...init,
+    headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "public, max-age=0, must-revalidate", Vary: "Accept", ...init?.headers },
+  });

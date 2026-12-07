@@ -1,0 +1,72 @@
+/* A floating frosted pill, centred, that drops in once the hero is scrolled past. */
+.top {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  width: min(1120px, calc(100% - 24px));
+  height: 58px;
+  padding: 0 8px 0 24px;
+  border: 1px solid var(--glass-rule);
+  border-radius: 999px;
+  background: var(--glass);
+  -webkit-backdrop-filter: saturate(1.8) blur(22px);
+  backdrop-filter: saturate(1.8) blur(22px);
+  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.25);
+  transform: translate(-50%, calc(-100% - 60px));
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.top.shown,
+.top:focus-within { transform: translate(-50%, 0); }
+
+/* Lockup: the mark is 1.05× the wordmark's height, centred on it, 0.12× away. */
+.brand { --h: 28px; display: inline-flex; align-items: center; gap: calc(var(--h) * 0.12); color: var(--brand-ink); }
+.brand .mark { width: calc(var(--h) * 1.05); height: calc(var(--h) * 1.05); flex-shrink: 0; }
+/* The mark's blades and their cut (classes, not style attributes, which the CSP blocks). */
+.m-blade { fill: var(--brand-mark); }
+.m-sliver { fill: var(--brand-sliver); }
+.wordmark { width: calc(var(--h) * 7433 / 3353); height: var(--h); }
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 15px;
+}
+
+.nav a:not(.btn):not(.nav-avatar) {
+  padding: 8px 12px;
+  border-radius: 999px;
+  color: var(--ink);
+  transition: background-color 0.15s ease;
+}
+.nav a:not(.btn):not(.nav-avatar):hover { background: var(--chip); }
+.nav .ext::after { content: "↗"; margin-left: 6px; font-size: 0.82em; color: var(--muted); }
+.nav .nav-cta { margin-left: 6px; }
+
+/* Signed in: the account's picture (initials on the name's colour until one is uploaded), as
+   the dashboard draws it; components/site/account-menu.ts sets the colour. */
+.nav-avatar { display: inline-flex; margin-left: 4px; border-radius: 50%; }
+.nav-avatar[hidden] { display: none; }
+.nav-avatar:hover { opacity: 0.84; }
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #1d4f8f;
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; }

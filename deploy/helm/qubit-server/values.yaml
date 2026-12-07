@@ -124,7 +124,7 @@ affinity: {}
 
 # The Qubit app in a browser (ghcr.io/loopyreviews/qubit-app-web), next to the server. It shows
 # the cluster it runs in, as its own ServiceAccount (or the clusters in kubeconfig.existingSecret).
-# https://docs.usequbit.app/self-hosting/web-app
+# https://usequbit.app/docs/self-hosting/web-app
 appWeb:
   enabled: false
   image:

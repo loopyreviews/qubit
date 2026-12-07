@@ -343,17 +343,6 @@ jobs:
       tags: ${{ needs.meta.outputs.image-tags }}
       publish: ${{ needs.meta.outputs.publish == 'true' }}
 
-  docs-image:
-    needs: meta
-    permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/docs-image.yml
-    with:
-      version: ${{ needs.meta.outputs.version }}
-      tags: ${{ needs.meta.outputs.image-tags }}
-      publish: ${{ needs.meta.outputs.publish == 'true' }}
-
   app-web-image:
     needs: meta
     permissions:
@@ -366,7 +355,7 @@ jobs:
       publish: ${{ needs.meta.outputs.publish == 'true' }}
 
   release:
-    needs: [meta, macos, windows, linux, browser, server-image, web-image, docs-image, app-web-image]
+    needs: [meta, macos, windows, linux, browser, server-image, web-image, app-web-image]
     # Anything that failed or was cancelled stops the release.
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04

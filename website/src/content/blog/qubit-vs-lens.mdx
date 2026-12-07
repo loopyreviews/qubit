@@ -1,0 +1,76 @@
+---
+title: "Qubit vs Lens"
+headline: "Qubit vs Lens: a native Lens alternative"
+description: "Looking for a Lens alternative? Qubit is a native app for Kubernetes and SSH on macOS, Windows and Linux. How it compares with Lens on speed, features and price."
+date: "2026-12-05"
+gradient: "sky"
+cover: "k8s-overview"
+---
+
+Lens made Kubernetes approachable: point the Lens app at a kubeconfig and every cluster becomes a set of tables, charts and logs. Qubit covers the same ground as a native app for macOS, Windows and Linux, then adds the other half of an infrastructure engineer's day, SSH, in the same window. If you are weighing a Lens alternative, here is how they compare.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Lens</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Platforms</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>macOS, Windows, Linux</td></tr>
+    <tr><th scope="row">Built with</th><td>Rust and GPUI, drawn on the GPU</td><td>Electron</td></tr>
+    <tr><th scope="row">Clusters from your kubeconfig</th><td><Yes /> Including exec plugins</td><td><Yes /></td></tr>
+    <tr><th scope="row">Live metrics, logs and a shell in pods</th><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Helm releases and custom resources</th><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Edit manifests in place</th><td><Yes /> Or in your own editor</td><td><Yes /></td></tr>
+    <tr><th scope="row">Port forwarding to pods and services</th><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Helm rollback and uninstall</th><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">AI agents</th><td><Yes /> A <code>qubit</code> command and skills for Claude Code, Codex and Muse, for clusters and SSH hosts</td><td><Yes /> Lens Prism, its built-in assistant, and an MCP server for tools like Claude Code</td></tr>
+    <tr><th scope="row">SSH hosts, keys and SFTP</th><td><Yes /></td><td><No /></td></tr>
+    <tr><th scope="row">Free for companies over $10M</th><td><Yes /></td><td><No /> Plus, Pro or Enterprise</td></tr>
+    <tr><th scope="row">Team of 10</th><td>$0 for Kubernetes, $60/month for shared SSH vaults</td><td>Free under $10M revenue or funding, else $250/month on Pro</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">Lens figures are from its pricing page in December 2026, billed annually. Monthly billing is $30 a seat for Pro.</p>
+
+## Speed
+
+Lens is an Electron app: a web page in a desktop window, with a browser engine underneath. That is how it ships on three platforms.
+
+Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind the Zed editor. Tables filter as you type, logs follow as they arrive, and everything scrolls at your display's refresh rate, up to 120Hz. `⌘K` reaches any context, namespace or resource, and `⌘F` filters the table in front of you.
+
+<Shot name="k8s-overview" g="sky" alt="Qubit's cluster overview with memory, disk and CPU charts, node utilization and pods by namespace">The overview: live usage every eight seconds, workloads that need attention and a stream of cluster events.</Shot>
+
+## What both do well
+
+Both read your kubeconfig, so the clusters you already use show up with no setup, and both talk to the cluster directly from your machine. In Qubit, exec plugins such as `aws`, `gcloud` and `kubelogin` work as they do in your shell, and nothing about your clusters goes to a Qubit server. The Kubernetes side doesn't even need an account.
+
+Qubit's sidebar groups 27 kinds of resource, from Pods and Deployments to RBAC, storage and network policies. Click any row for an inspector with its usage, YAML, events and, for pods, live logs and a real shell with tab completion, `vim` and `top`. Helm releases are decoded from Helm's own release Secrets, so you don't need a Helm binary, and an Argo CD view shows every application with its sync and health state.
+
+<Shot name="k8s-pods" g="sky" alt="Qubit's pods table grouped by deployment with CPU and memory per pod">Pods grouped by deployment. Select several to restart or delete them together.</Shot>
+
+## Where Lens is ahead
+
+- **Enterprise controls** on its top plan, such as SAML and OIDC sign-in, SCIM and air-gapped mode.
+
+## Where Qubit is ahead
+
+- **SSH in the same app.** Hosts, keys, snippets, SFTP and port forwarding on a terminal built on Ghostty's VT engine. `⌘⇧M` switches between Kubernetes and SSH.
+- **Native speed.** No browser engine between you and the cluster.
+- **Agents on servers too.** Claude Code, Codex and Muse reach your SSH hosts as well as your clusters through Qubit. You choose Off, Ask or Allow for each host and context, and they never see a key.
+- **Free at any company size.** Qubit's Kubernetes side is free with no limits. Lens requires a paid plan for organizations with more than $10 million in annual revenue or funding.
+
+<Shot name="k8s-exec" g="sky" alt="A shell open in a pod's container in Qubit's inspector">A real shell in the container, right beside the table.</Shot>
+
+## Pricing
+
+Lens is free for individuals and small companies. Past $10 million in revenue or funding, each engineer needs a seat: $25 a month on Plus or Pro billed annually, $50 on Enterprise.
+
+In Qubit, everything Kubernetes is free for everyone. You only pay when your team shares SSH vaults on Qubit Cloud: $60 a month per organization, however many people are in it. If you run the Qubit server yourself, that is free too.
+
+## Which one to pick
+
+- **Pick Lens** if you need enterprise sign-in controls such as SAML, SCIM and air-gapped mode.
+- **Pick Qubit** if you want a Lens alternative that feels instant on large clusters, also manage servers over SSH, or don't want per-seat licenses for a Kubernetes viewer.
+
+Both read the same kubeconfig, so trying Qubit costs nothing: [install it](https://usequbit.app/docs/app/install) and your clusters are already there.

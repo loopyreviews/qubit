@@ -3,7 +3,7 @@
 dark, drawn as HTML and captured with headless Chrome. The tour's modal shows it beside the copy.
 
 Usage (repo root):  python3 scripts/onboarding-art.py [step name…]   (all steps, or only those named)
-Reads the website's app shots (website/site/assets/shot-*.webp); writes JPEGs to
+Reads the website's app shots (website/src/assets/shot-*.webp); writes JPEGs to
 crates/qubit-ui/assets/onboarding/.
 """
 
@@ -17,7 +17,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-SHOTS = ROOT / "website/site/assets"
+SHOTS = ROOT / "website/src/assets"
 OUT = ROOT / "crates/qubit-ui/assets/onboarding"
 
 # Canvas in CSS px, captured at 2x.
@@ -55,7 +55,7 @@ PLACE = {"overview": (190, 1040), "hosts": (190, 1040), "members": (190, 1040),
 # Logos for the agents card: Loopy's harness marks (Claude, OpenAI for Codex, Meta for Muse) and the
 # Qubit mark, drawn white on a cap in the maker's colour.
 LOGOS = ROOT / "crates/qubit-ui/assets/agents"
-SITE = (ROOT / "website/site/index.html").read_text()
+SITE = (ROOT / "website/src/components/site/sprite-symbols.ts").read_text()
 
 
 def symbol(name):

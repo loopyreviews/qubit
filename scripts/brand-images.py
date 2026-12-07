@@ -14,12 +14,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-SITE = ROOT / "website/site"
+SITE = ROOT / "website"
 
 SYMBOLS = re.search(r'(<symbol id="mark".*?</symbol>)\s*(<symbol id="wordmark".*?</symbol>)',
-                    (SITE / "index.html").read_text(), re.S)
+                    (SITE / "src/components/site/sprite-symbols.ts").read_text(), re.S)
 SPRITE = f'<svg width="0" height="0" style="position:absolute">{SYMBOLS.group(1)}{SYMBOLS.group(2)}</svg>'
-FONT = f'@font-face {{ font-family: Inter; src: url("{SITE / "assets/inter.woff2"}"); font-weight: 100 900; }}'
+FONT = f'@font-face {{ font-family: Inter; src: url("{SITE / "src/assets/inter.woff2"}"); font-weight: 100 900; }}'
 
 THEMES = {
     "light": dict(page="#ffffff", pane="#f3f3f1", ink="#181d16", muted="#646c60", brand_ink="#16305a",
@@ -51,6 +51,7 @@ def banner(mode, shot):
     t = THEMES[mode]
     return f'''<!doctype html><html><head><meta charset="utf-8"><style>{FONT}
 :root {{ --brand-mark: {t["mark"]}; --brand-sliver: {t["sliver"]}; }}
+.m-blade {{ fill: var(--brand-mark); }} .m-sliver {{ fill: var(--brand-sliver); }}
 html, body {{ margin: 0; width: 1200px; height: 630px; background: {t["page"]}; overflow: hidden; }}
 .wrap {{ display: grid; grid-template-columns: 563px 1fr; gap: 10px; padding: 10px; height: 610px; }}
 .copy {{ background: {t["pane"]}; border-radius: 22px; display: flex; flex-direction: column; justify-content: center;
@@ -72,6 +73,7 @@ def dmg():
     h = 30  # wordmark height
     return f'''<!doctype html><html><head><meta charset="utf-8"><style>{FONT}
 :root {{ --brand-mark: {t["mark"]}; --brand-sliver: {t["sliver"]}; }}
+.m-blade {{ fill: var(--brand-mark); }} .m-sliver {{ fill: var(--brand-sliver); }}
 html, body {{ margin: 0; width: 640px; height: 360px; background: #fff; overflow: hidden; font-family: Inter, sans-serif; }}
 .head {{ position: absolute; top: 30px; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 14px; }}
 .lock {{ display: flex; align-items: center; gap: {h * 0.12}px; color: {t["brand_ink"]}; }}

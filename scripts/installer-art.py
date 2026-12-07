@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 BRAND = ROOT / "crates/qubit-ui/assets/brand"
 OUT = ROOT / "Packaging/windows"
-FONT = f'@font-face {{ font-family: Inter; src: url("{ROOT / "website/site/assets/inter.woff2"}"); font-weight: 100 900; }}'
+FONT = f'@font-face {{ font-family: Inter; src: url("{ROOT / "website/src/assets/inter.woff2"}"); font-weight: 100 900; }}'
 
 # The light theme's brand colours (scripts/brand-images.py THEMES["light"]).
 MARK, SLIVER, BRAND_INK, MUTED = "#4a9ae0", "#a8d0f6", "#16305a", "#6b6e75"

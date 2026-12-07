@@ -1,0 +1,54 @@
+---
+title: Command palette
+description: Jump to any cluster, view, pod or host, and run actions, with ⌘K.
+icon: command
+---
+
+<img className="hero light-only" src="/docs/images/hero/palette-light.webp" alt="The command palette over the cluster overview" />
+<img className="hero dark-only" src="/docs/images/hero/palette-dark.webp" alt="The command palette over the cluster overview" />
+
+Press ⌘K anywhere, or click the search field in the top bar. Type part of a name; ↑ and ↓ move, ↩
+opens, Esc closes.
+
+## In Kubernetes mode
+
+| Kind | |
+| --- | --- |
+| Contexts | Switch cluster. |
+| Namespaces | Scope every view to one namespace. |
+| Views | Any of the sidebar's views. |
+| Resources | Pods, deployments, services, nodes, ingresses, config maps, secrets and Helm releases already loaded. ↩ opens the inspector. |
+| Actions | **Toggle Light / Dark Theme**, **Refresh Cluster Snapshot**, **Toggle Sidebar Rail**, **Toggle Live Auto-Refresh**, **Check for Updates**, **Show Welcome Tour**. |
+| Mode | **Switch to SSH**. |
+
+SSH items (hosts, snippets, tunnels) also show up once you type.
+
+## Commands
+
+Type `:` to start a command, as in k9s, or type the same words in ⌘K:
+
+| Command | |
+| --- | --- |
+| `<kind>` | Open a kind by name, plural or short name: `po`, `deploy`, `svc`, `cm`, `pdb`, or a custom resource. |
+| `ns <name>` | Switch namespace. |
+| `ctx <name>` | Switch context. |
+| `xray <kind>` | Open [Xray](/docs/app/kubernetes#xray) for a kind. |
+
+Aliases in `~/.config/qubit/aliases.yaml` work too, in k9s's format:
+
+```yaml
+aliases:
+  dp: deployments
+  sec: v1/secrets
+```
+
+## In SSH mode
+
+| Kind | |
+| --- | --- |
+| Hosts | **Connect to …**, most recently used first. |
+| Views | Any of the sidebar's views. |
+| Snippets | **Run …** in the current session. |
+| Tunnels | **Start …** or **Stop …**. |
+| Actions | **New connection** (⌘T), **New host** (⌘N), **Generate key**, **New snippet**, **New tunnel**, **Import ~/.ssh/config**, **Invite member**, **Join organization with invite**, **Sync vault**, **Lock vault** (⌘L). |
+| Mode | **Switch to Kubernetes**. |

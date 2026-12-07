@@ -1,11 +1,11 @@
 """Blog images. Usage (repo root): python3 website/tools/blog-images.py
 
-1. Copies the app screenshots the posts use from the docs (docs-site/public/images/app/<name>-{light,dark}.webp,
-   1600x1013 window captures with transparent corners) to website/site/assets/blog-<name>-*.webp.
-2. Renders each post's social card (website/site/assets/og-<slug>.jpg, 1200x630): the post's
+1. Copies the app screenshots the posts use from the docs (website/public/docs/images/app/<name>-{light,dark}.webp,
+   1600x1013 window captures with transparent corners) to website/src/assets/blog-<name>-*.webp.
+2. Renders each post's social card (website/src/assets/og-<slug>.jpg, 1200x630): the post's
    gradient, the Qubit lockup, the post's title and its cover screenshot, drawn by headless Chrome.
 
-The gradients mirror the .g-* classes in site/assets/styles.css (light values).
+The gradients mirror the .g-* classes in src/styles/gradients.css (light values).
 """
 import json
 import os
@@ -18,16 +18,23 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-SITE = ROOT / "website" / "site" / "assets"
-SHOTS = ROOT / "docs-site" / "public" / "images" / "app"
+SITE = ROOT / "website" / "src" / "assets"
+CONTENT = ROOT / "website" / "src" / "content"
+SHOTS = ROOT / "website" / "public" / "docs" / "images" / "app"
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
-posts = json.loads((ROOT / "website" / "blog" / "posts.json").read_text())
+def frontmatter(path):
+    """A post's frontmatter: one `key: "JSON string"` per line, as the posts are written."""
+    head = path.read_text().split("---\n")[1]
+    return {k: json.loads(v) for k, v in re.findall(r'^(\w+): (".*")$', head, re.M)}
 
-# Every screenshot a post or card names.
+
+posts = [{"slug": f.stem, **frontmatter(f)} for f in sorted((CONTENT / "blog").glob("*.mdx"))]
+
+# Every screenshot a post, landing page or card names.
 names = {p["cover"] for p in posts}
-for f in (ROOT / "website" / "blog" / "posts").glob("*.html"):
-    names |= set(re.findall(r'<x-shot\s+name="([a-z0-9-]+)"', f.read_text()))
+for f in CONTENT.glob("*/*.mdx"):
+    names |= {frontmatter(f)["cover"]} | set(re.findall(r'<Shot\s+name="([a-z0-9-]+)"', f.read_text()))
 
 for name in sorted(names):
     for mode in ("light", "dark"):

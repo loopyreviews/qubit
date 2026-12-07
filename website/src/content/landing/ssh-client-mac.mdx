@@ -1,0 +1,54 @@
+---
+title: "SSH client for Mac"
+headline: "A native SSH client for Mac, with SFTP and a team vault"
+description: "Qubit is a fast SSH client for Mac: hosts, SSH keys, snippets, SFTP and port forwarding on a Ghostty-powered terminal, synced through an end-to-end encrypted vault. Free for one person."
+date: "2026-12-05"
+gradient: "mint"
+cover: "ssh-hosts"
+coverAlt: "Qubit's SSH host list"
+faq:
+  - q: "Is Qubit a free SSH client for Mac?"
+    a: "Yes, for one person: Kubernetes and SSH, unlimited clusters and hosts, the end-to-end encrypted vault and sync across your computers. Teams that share vaults pay $60 a month per organization on Qubit Cloud, however many people are in it, and nothing on their own server."
+  - q: "Does Qubit support SFTP?"
+    a: "Yes. Browse, upload and download files on the host you're connected to, right next to its terminal."
+  - q: "Which Macs does Qubit run on?"
+    a: "Apple silicon Macs on macOS 13 or later. Qubit also runs on Windows 10 and 11 and on Linux, x86_64 and ARM64."
+  - q: "Can my team share SSH hosts and keys?"
+    a: "Yes, on Business. Shared vaults, members with roles, access policies, an audit log and an SSH certificate authority that gives members short-lived certificates when they connect."
+  - q: "Can I run the sync server myself?"
+    a: "Yes. It is one small container on SQLite or Postgres, run with Docker, Docker Compose or a Helm chart. Or use Qubit Cloud, which the app uses by default."
+---
+
+Qubit is a native SSH client for Mac that keeps every server you work on in one window: hosts, keys, snippets, SFTP and port forwarding, synced between your computers through a vault only you can read. It also does Kubernetes, in the same window.
+
+## A terminal built on Ghostty
+
+Qubit's terminal is built on Ghostty's VT engine and drawn on the GPU with GPUI, the framework behind the Zed editor, so it scrolls at your display's refresh rate, up to 120Hz. Hosts, groups, identities and jump hosts sit in one list, and `⌘K` reaches any of them.
+
+## SFTP next to the shell
+
+Browse, upload and download files on the host you're connected to, right next to its terminal. No second app for file transfers.
+
+## Every SSH connection, saved
+
+Each host keeps its address, user, port, jump host and SSH keys, so a secure shell to any server is one click or `⌘K` away. Hosts sit in groups, so each environment stays together.
+
+## Port forwarding, snippets and a keychain
+
+Local, remote and dynamic port forwards are saved per host. Snippets keep the commands you run often ready in any session, and the keychain stores keys and passwords once for every host that uses them.
+
+## A vault encrypted on your Mac
+
+Your hosts and keys live in a vault that is encrypted on your Mac before it syncs to every computer you sign in on. Its keys are wrapped with classical and post-quantum algorithms together: X25519 + ML-KEM-768 for key exchange and Ed25519 + ML-DSA-65 for signatures, with XChaCha20-Poly1305 for the data and Argon2id for your master password. The sync server only ever stores ciphertext.
+
+## Built for teams
+
+On Business, your team shares vaults, and you invite people, check their key fingerprints and decide who can see and change what. Every organization has its own SSH certificate authority: servers trust it once, members get short-lived certificates when they connect, access policies say which roles get which logins on which hosts, and the audit log records every certificate issued or denied.
+
+## Your server or Qubit Cloud
+
+The sync server is one small container on SQLite or Postgres, run with Docker, Docker Compose or a Helm chart, and free on your own server. Or let Qubit Cloud run it: $60 a month per organization, however many people are in it.
+
+## Kubernetes in the same window
+
+Qubit reads your kubeconfig too, with 27 resource views, Helm releases, live logs and a real shell in any container. Press `⌘⇧M` to switch between Kubernetes and SSH. See [Qubit for Kubernetes](/kubernetes-gui-mac), or how it compares with [Termius](/blog/qubit-vs-termius).

@@ -8,10 +8,8 @@
 !crates/qubit-wasm/**
 !website/**
 website/node_modules
-website/app/node_modules
 website/dist
-website/app/dist
-website/app/src/wasm
+website/.next
+website/src/dashboard/wasm
 website/screenshots
-website/app/screenshots
 **/target

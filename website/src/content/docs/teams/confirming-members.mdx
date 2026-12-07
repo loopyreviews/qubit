@@ -1,0 +1,54 @@
+---
+title: Confirming members
+description: Compare key fingerprints before you share vault keys with someone.
+icon: fingerprint
+---
+
+Joining an organization takes two steps. The invitee accepts the invite; then an owner or admin
+**confirms** them in the Mac app. Only confirming shares the organization's vault keys with them.
+
+Why the second step: the server hands out everyone's public keys, and a malicious server could try
+to hand you its own key instead of your teammate's. Comparing fingerprints out of band catches that.
+
+## Confirm someone
+
+<Steps>
+  <Step title="Find who's waiting">
+    The sidebar shows **N to confirm** next to **Members**. Their row has a yellow **Confirm**
+    button.
+  </Step>
+  <Step title="Compare fingerprints">
+    Choose **Confirm**. Qubit shows the fingerprint it computed from their public keys, like
+    `QBT-4D7A-B19E-02C6-F85B`. Ask them to read theirs from **Settings › Account** on a call or in
+    a chat you trust. They must match exactly.
+
+    <img className="shot light-only" src="/docs/images/app/org-modal-confirm-member-light.webp" alt="The Confirm sheet showing the member's key fingerprint" />
+    <img className="shot dark-only" src="/docs/images/app/org-modal-confirm-member-dark.webp" alt="The Confirm sheet showing the member's key fingerprint" />
+  </Step>
+  <Step title="Confirm">
+    Your app wraps every organization vault key to their public keys, signs the grants, and sends
+    them. They can open the shared vaults on their next sync.
+  </Step>
+</Steps>
+
+<Warning>
+  If the fingerprints don't match, don't confirm. Remove the member and find out why.
+</Warning>
+
+Confirming happens only in the Mac app, because it needs your keys. The web dashboard shows a
+**NEEDS CONFIRMING** badge, and a member's fingerprint on their [Profile](/docs/dashboard/profile).
+
+## Pinned fingerprints
+
+The first time your app sees someone's keys, it remembers their fingerprint. If the server later
+serves different keys for the same person, Qubit refuses to use them.
+
+## Removing members
+
+On **Members**, open the member's **⋯** menu and choose **Remove**. For a confirmed member, the app
+rotates every vault key in the organization: new keys, every item re-encrypted, and the new keys
+shared with everyone who remains. They can't read anything written afterwards, but may still have
+copies of what they could already see, so change the passwords and keys that matter.
+
+Only the Mac app can remove a confirmed member, because only it can rotate the keys. The web
+dashboard can remove people who haven't been confirmed yet.

@@ -1,6 +1,6 @@
 name: web-image
 
-# Builds the usequbit.app image (website/: the marketing site, the dashboard and server.mjs; the
+# Builds the usequbit.app image (website/: one Next.js app with the site, docs and dashboard; the
 # dashboard's account creation is crates/qubit-wasm, the vault's own Rust code as WebAssembly).
 # Pushes ghcr.io/loopyreviews/qubit-web:<sha> and :latest on main; pull requests only build.
 # breezycourses/breezy-iac pins it (charts/qubit-cloud `web.image`).
@@ -76,13 +76,15 @@ jobs:
       - name: Build the site and run the server's routing, proxy and CSRF checks
         working-directory: website
         run: |
-          npm ci --prefix app --no-audit --no-fund
-          node build.mjs
-          cd app && node scripts/test-worker.mjs
+          npm ci --no-audit --no-fund
+          npm run wasm
+          npm run typecheck
+          npm run build
+          npm test
       - name: Account creation parity (WebAssembly vs the vault and the server's checks)
         run: |
           cargo test -p qubit-vault --no-default-features --features crypto registration
-          cd website/app && node scripts/verify-wasm.mjs
+          cd website && node scripts/verify-wasm.mjs
       - uses: docker/setup-buildx-action@v3
       - name: Build image
         uses: docker/build-push-action@v6
@@ -101,8 +103,8 @@ jobs:
         run: |
           docker run -d --name qubit-web-smoke --read-only -p 8080:8080 qubit-web:ci
           for i in $(seq 1 20); do curl -sf localhost:8080/healthz && break; sleep 1; done
-          curl -sf -H 'Host: usequbit.app' localhost:8080/ | grep -q 'href="/signin"' \
-            && curl -sf -H 'Host: usequbit.app' localhost:8080/signin | grep -q 'id="root"' \
+          curl -sf -H 'Host: usequbit.app' -H 'X-Forwarded-Proto: https' localhost:8080/ | grep -q 'nav-cta" href="/signin"' \
+            && curl -sf -H 'Host: usequbit.app' -H 'X-Forwarded-Proto: https' localhost:8080/signin | grep -q 'data-app="dashboard"' \
             || { docker logs qubit-web-smoke; exit 1; }
       - uses: docker/login-action@v3
         if: env.PUSH == 'true'

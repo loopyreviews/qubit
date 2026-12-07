@@ -1,0 +1,56 @@
+---
+title: "Kubernetes GUI for Mac"
+headline: "A native Kubernetes GUI for Mac, built like an IDE"
+description: "Qubit is a fast Kubernetes app for macOS: 27 resource views, Helm releases and CRDs, live logs, YAML and a real shell in any container, across every context in your kubeconfig. Free, with no limits."
+date: "2026-12-05"
+gradient: "sky"
+cover: "k8s-overview"
+coverAlt: "Qubit's Kubernetes cluster overview"
+faq:
+  - q: "Is Qubit's Kubernetes app free?"
+    a: "Yes. Everything Kubernetes in Qubit is free for everyone, at any company size, with unlimited clusters, and it doesn't need an account."
+  - q: "Does Qubit work with EKS, GKE and my other clusters?"
+    a: "Qubit reads your kubeconfig, so the clusters you already use show up with no setup. Exec plugins such as aws, gcloud and kubelogin work as they do in your shell."
+  - q: "Does my cluster data go through a Qubit server?"
+    a: "No. Qubit talks to your clusters directly from your Mac, and nothing about them goes to a Qubit server."
+  - q: "Can I keep using my k9s plugins?"
+    a: "Yes. Qubit reads your k9s plugins.yaml, plugins folder, hotkeys.yaml and aliases, and : takes the commands and short names you know."
+  - q: "Which Macs does Qubit run on?"
+    a: "Apple silicon Macs on macOS 13 or later. Qubit also runs on Windows 10 and 11 and on Linux, x86_64 and ARM64."
+---
+
+Qubit is a native Kubernetes GUI for Mac, and for Windows and Linux too, for the clusters you run. Browse every Kubernetes resource, stream logs and open a shell in any container, across every context in your kubeconfig, then switch to SSH for your servers without leaving the window.
+
+## Your kubeconfig, with no setup
+
+Qubit reads your kubeconfig, so the clusters you already use show up straight away, and it talks to them directly from your Mac. Exec plugins such as aws, gcloud and kubelogin work as they do in your shell, nothing about your clusters goes to a Qubit server, and the Kubernetes side doesn't need an account.
+
+## Every resource, one keystroke away
+
+Manage Kubernetes the way you would from the command line, without remembering every flag: each Kubernetes cluster's resources and objects are a table you can filter, sort and open, and viewing logs or a pod's YAML is one click from its row.
+
+The sidebar groups 27 kinds of resource, from Pods and Deployments to RBAC, storage and network policies, along with Helm releases and custom resources. `⌘K` reaches any context, namespace or resource, `⌘F` filters the table in front of you, and `:` takes the commands, short names and aliases you know from k9s.
+
+## Logs, a shell and YAML
+
+Click any row for an inspector with its usage, YAML, events and, for pods, live logs and a real shell with tab completion, vim and top. Open Logs on a Deployment and every pod's lines arrive merged by time. Edit YAML in the inspector and press `⌘S`, or open it in your own editor and every save applies.
+
+## Helm and Argo CD
+
+Helm releases are decoded from Helm's own release Secrets, so you don't need a Helm binary, with history, rollback and uninstall. An Argo CD view shows every application with its sync and health state.
+
+## Trends, not just numbers
+
+The overview charts memory, disk and CPU over time next to node utilization, pods by namespace, workloads that need attention and a live stream of events.
+
+## Native, not a browser in a window
+
+Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind the Zed editor. Tables filter as you type, logs follow as they arrive, and everything scrolls at your display's refresh rate, up to 120Hz.
+
+## Your k9s setup and your coding agents
+
+Qubit reads the files you've already written for k9s: `plugins.yaml`, the plugins folder, `hotkeys.yaml` and aliases. It also ships a `qubit` command and a skill for Claude Code, Codex and Muse, which run with your kubeconfig without ever seeing it. Set any context to Off, Ask or Allow.
+
+## SSH in the same window
+
+Hosts, keys, snippets, SFTP and port forwarding on a Ghostty-powered terminal, one `⌘⇧M` away. See [Qubit for SSH](/ssh-client-mac), or how it compares with [Lens](/blog/qubit-vs-lens) and [k9s](/blog/qubit-vs-k9s).

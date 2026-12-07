@@ -1,0 +1,171 @@
+/* Pages without the home hero show the header from the start. */
+.sub main { padding-top: 82px; }
+
+.btn-light { background: #ffffff; color: #111211; font-weight: 600; }
+
+.post-meta { font-size: 13.5px; color: var(--faint); }
+
+/* A cover: a screenshot running off the bottom right of its gradient. */
+.cover {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.cover .shot {
+  position: absolute;
+  left: 10%;
+  top: 14%;
+  width: 128%;
+  max-width: none;
+  border-radius: 10px;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.post-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--gap);
+}
+
+.post-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--pane);
+}
+.tile .post-card { border-radius: 14px; background: var(--card); }
+.post-card .cover { aspect-ratio: 16 / 10; }
+.post-card:hover .cover .shot { transform: translateY(-5px); }
+.post-card-body { display: grid; gap: 6px; padding: 18px 20px 20px; }
+.post-card h2, .post-card h3 { font-size: 18px; font-weight: 500; letter-spacing: -0.01em; }
+.post-card p { font-size: 14.5px; line-height: 1.5; color: var(--muted); }
+.post-card .post-meta { margin-top: 4px; font-size: 13px; color: var(--faint); }
+
+/* Three across, and the templates hand over only full rows (fullRows in src/lib/site/content.ts). The
+   index's newest post leads, spanning two columns, only where that still fills every row. */
+.home-blog .post-grid, .more .post-grid, .post-grid-index { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.post-grid-index.lead-3 .post-card:first-child { grid-column: span 2; }
+.post-grid-index.lead-3 .post-card:first-child .cover { aspect-ratio: auto; flex: 1; min-height: 300px; }
+@media (max-width: 1180px) {
+  .home-blog .post-grid, .more .post-grid, .post-grid-index { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .post-grid-index.lead-3 .post-card:first-child { grid-column: auto; }
+  .post-grid-index.lead-3 .post-card:first-child .cover { aspect-ratio: 16 / 10; flex: none; min-height: 0; }
+  .post-grid-index.lead-2 .post-card:first-child { grid-column: span 2; }
+  .post-grid-index.lead-2 .post-card:first-child .cover { aspect-ratio: 16 / 7; }
+  .home-blog .post-card:last-child:nth-child(odd), .more .post-card:last-child:nth-child(odd) { display: none; }
+}
+
+/* The floating header must not cover a section reached by its anchor. */
+main section[id] { scroll-margin-top: 84px; }
+
+/* Home: the comparison posts. */
+.home-blog { padding: clamp(24px, 3vw, 36px); }
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+/* Blog index. */
+.blog-head { padding: clamp(40px, 6vw, 80px) clamp(24px, 5vw, 64px) clamp(28px, 4vw, 48px); }
+.blog-head h1 { font-size: clamp(34px, 3.6vw, 48px); font-weight: 500; letter-spacing: -0.03em; line-height: 1.05; }
+.blog-head .lede { margin-top: 10px; }
+
+/* Post. */
+.post-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: var(--gap);
+  min-height: 560px;
+}
+.post-hero-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 16px;
+  padding: clamp(24px, 3.5vw, 52px);
+}
+.post-hero h1 {
+  font-size: clamp(30px, 2.9vw, 44px);
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+}
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  align-self: flex-start;
+  margin-bottom: auto;
+  padding: 6px 14px 6px 8px;
+  border-radius: 999px;
+  background: var(--chip);
+  font-size: 14.5px;
+  color: var(--muted);
+}
+.crumb:hover { color: var(--ink); }
+.crumb .ico { width: 16px; height: 16px; transform: rotate(180deg); }
+.cover-hero .shot { left: 8%; top: 12%; width: 122%; border-radius: 12px; }
+
+.prose { padding: clamp(32px, 5vw, 72px) clamp(20px, 5vw, 64px) clamp(40px, 6vw, 88px); }
+.prose > * { max-width: 720px; margin-left: auto; margin-right: auto; }
+.prose > .render, .prose > .table-wrap { max-width: 980px; }
+.prose > :first-child { margin-top: 0; }
+.prose h2 {
+  margin-top: 56px;
+  margin-bottom: 14px;
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.prose h3 { margin-top: 32px; margin-bottom: 8px; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.prose p, .prose li { font-size: 17px; line-height: 1.7; }
+.prose p + p, .prose ul + p, .prose p + ul { margin-top: 16px; }
+.prose ul { padding-left: 1.3em; list-style: disc; }
+.prose li + li { margin-top: 8px; }
+.prose li::marker { color: var(--faint); }
+.prose strong { font-weight: 600; }
+.prose a { color: var(--focus); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.prose code { padding: 2px 6px; border-radius: 6px; background: var(--chip); }
+.prose .note { font-size: 14px; color: var(--muted); }
+
+.table-wrap { margin-top: 24px; margin-bottom: 8px; overflow-x: auto; }
+.compare { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.45; }
+.compare th, .compare td { padding: 12px 14px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+.compare thead th { font-size: 14.5px; font-weight: 600; border-bottom-color: var(--rule-strong); }
+.compare tbody th { font-weight: 500; color: var(--muted); }
+/* Qubit's column. */
+.compare tr > :nth-child(2) { background: var(--q-col); }
+.compare .yes { width: 18px; height: 18px; margin-right: 6px; vertical-align: -4px; color: var(--yes); stroke-width: 2.4; }
+.compare .no { color: var(--faint); }
+:root { --q-col: rgba(74, 154, 224, 0.08); --yes: #17a34a; }
+@media (prefers-color-scheme: dark) { :root { --q-col: rgba(90, 168, 238, 0.1); --yes: #34d36e; } }
+
+.render { margin-top: 36px; margin-bottom: 36px; }
+.render-stage {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  padding: clamp(18px, 5%, 56px);
+  border-radius: var(--radius);
+}
+.render-stage .shot { width: 100%; }
+.render figcaption { margin-top: 12px; font-size: 14px; color: var(--muted); text-align: center; }
+
+.post-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px 32px;
+  padding: clamp(28px, 4vw, 48px) clamp(24px, 5vw, 64px);
+}
+.post-cta .lede { margin-top: 6px; }
+.post-cta .cta { margin-top: 0; }
+
+.more { padding: clamp(24px, 3vw, 36px); }
+.more .title { margin-bottom: 20px; }

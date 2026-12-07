@@ -552,7 +552,7 @@ impl Workspace {
         rows.push(row(Page::About, "Qubit", format!("Version {}", crate::updater::current_version()), None, c));
         let c = self.s_button("site", "Open", "arrow-up-right", |_, _, cx| cx.open_url("https://usequbit.app"), cx);
         rows.push(row(Page::About, "Qubit", "Website", None, c));
-        let c = self.s_button("docs", "Open", "arrow-up-right", |_, _, cx| cx.open_url("https://docs.usequbit.app"), cx);
+        let c = self.s_button("docs", "Open", "arrow-up-right", |_, _, cx| cx.open_url("https://usequbit.app/docs"), cx);
         rows.push(row(Page::About, "Qubit", "Docs", None, c));
         let c = self.s_button("data", keys("Show in Finder", "Show in Explorer"), "folder", |_, _, _| {
             crate::platform::open_path(&qubit_vault::QubitVault::default_data_dir());

@@ -8,6 +8,6 @@
 !assets/**
 !crates/**
 !scripts/build-web.sh
-!website/site/apple-touch-icon.png
+!website/public/apple-touch-icon.png
 **/target
 **/node_modules

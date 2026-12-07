@@ -1,3 +1,7 @@
 dist/
 node_modules/
 screenshots/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+src/dashboard/wasm/

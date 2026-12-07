@@ -1,0 +1,57 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: calc(var(--header-h) + 20px);
+}
+html[data-locked] { overflow: hidden; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "cv11", "ss01";
+}
+
+h1, h2, h3, h4, p, ul, ol, figure, blockquote { margin: 0; }
+a { color: inherit; text-decoration: none; }
+img { display: block; max-width: 100%; height: auto; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+code, kbd, pre { font-family: var(--font-mono); }
+kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--chip-strong);
+  font-family: var(--font-sans);
+  font-size: 0.86em;
+  font-weight: 500;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Slim scrollbars inside our own surfaces: a rounded thumb on a clear track. */
+.sidebar, .toc-col, .search-results, .code pre, .table-wrap {
+  scrollbar-width: thin;
+}
+.sidebar::-webkit-scrollbar, .toc-col::-webkit-scrollbar, .search-results::-webkit-scrollbar,
+.code pre::-webkit-scrollbar, .table-wrap::-webkit-scrollbar { width: 10px; height: 10px; }
+.sidebar::-webkit-scrollbar-track, .toc-col::-webkit-scrollbar-track, .search-results::-webkit-scrollbar-track,
+.code pre::-webkit-scrollbar-track, .table-wrap::-webkit-scrollbar-track { background: transparent; margin: 8px; }
+.sidebar::-webkit-scrollbar-thumb, .toc-col::-webkit-scrollbar-thumb, .search-results::-webkit-scrollbar-thumb,
+.code pre::-webkit-scrollbar-thumb, .table-wrap::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--scroll-thumb) padding-box;
+}
+.sidebar::-webkit-scrollbar-thumb:hover, .toc-col::-webkit-scrollbar-thumb:hover, .search-results::-webkit-scrollbar-thumb:hover,
+.code pre::-webkit-scrollbar-thumb:hover, .table-wrap::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }

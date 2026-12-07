@@ -1,0 +1,72 @@
+main {
+  display: grid;
+  gap: var(--gap);
+  padding: var(--gap);
+}
+
+.tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--pane);
+  isolation: isolate;
+}
+
+.tile.dark {
+  background: var(--obsidian);
+  color: var(--obsidian-ink);
+  --muted: var(--obsidian-muted);
+  --rule: var(--obsidian-rule);
+  --chip: rgba(255, 255, 255, 0.08);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap);
+}
+
+/* Lead sentence in the ink, the rest muted, as one paragraph. */
+.lede { font-size: 17px; line-height: 1.45; color: var(--muted); max-width: 34em; }
+.lede b { font-weight: 500; color: var(--ink); }
+.tile.dark .lede b { color: var(--obsidian-ink); }
+
+.title {
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+/* Pearl gradient with film grain. */
+.pearl {
+  background:
+    radial-gradient(55% 60% at 12% 8%, var(--g1) 0%, transparent 70%),
+    radial-gradient(60% 55% at 90% 12%, var(--g2) 0%, transparent 70%),
+    radial-gradient(70% 60% at 18% 100%, var(--g3) 0%, transparent 72%),
+    radial-gradient(60% 65% at 100% 95%, var(--g4) 0%, transparent 70%),
+    var(--g-base);
+}
+.pearl.warm {
+  background:
+    radial-gradient(70% 50% at 50% 0%, var(--g2) 0%, transparent 75%),
+    radial-gradient(80% 60% at 50% 100%, var(--g4) 0%, transparent 75%),
+    radial-gradient(60% 60% at 0% 55%, var(--g1) 0%, transparent 70%),
+    var(--g3);
+}
+.pearl::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  mix-blend-mode: overlay;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* Screenshots of the app: a window floating on its tile. */
+.shot {
+  border-radius: 12px;
+  box-shadow: 0 0 0 0.5px var(--shot-ring), var(--shot-shadow);
+}

@@ -13,7 +13,7 @@
 #   docker run -p 8787:8787 -v ~/.kube/config:/kube/config:ro -e KUBECONFIG=/kube/config \
 #     -e QUBIT_WEB_LOGIN_HEADER=x-forwarded-email qubit-app-web
 #
-# See docs-site/pages/self-hosting/web-app.mdx.
+# See website/src/content/docs/self-hosting/web-app.mdx.
 
 ARG RUST_VERSION=1
 
@@ -40,7 +40,7 @@ COPY .cargo .cargo
 COPY vendor vendor
 COPY assets assets
 COPY crates crates
-COPY website/site/apple-touch-icon.png website/site/apple-touch-icon.png
+COPY website/public/apple-touch-icon.png website/public/apple-touch-icon.png
 COPY scripts/build-web.sh scripts/build-web.sh
 RUN grep -q "^WASM_BINDGEN_VERSION=${WASM_BINDGEN_VERSION}\$" scripts/build-web.sh \
  || { echo "WASM_BINDGEN_VERSION differs from scripts/build-web.sh" >&2; exit 1; }

@@ -1,0 +1,56 @@
+/* Code blocks. Token colours are classes from code-colors.css (generated); this file is the
+   frame: the pane, the optional title bar and the copy button. */
+
+.code {
+  position: relative;
+  margin: 18px 0;
+  border: 1px solid var(--code-rule);
+  border-radius: 12px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+}
+.code pre {
+  margin: 0;
+  padding: 13px 52px 13px 16px;
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.65;
+  tab-size: 2;
+}
+.code pre code { display: block; width: max-content; min-width: 100%; font-size: inherit; }
+.code .i { font-style: italic; }
+.code .b { font-weight: 600; }
+
+.code-head {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 52px 0 16px;
+  border-bottom: 1px solid var(--code-rule);
+}
+.code-title { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); }
+
+/* Visible at rest, quiet until hovered. */
+.copy {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--code-bg);
+  /* Masks a long line scrolling under it, out to the block's edge. */
+  box-shadow: 0 0 0 7px var(--code-bg);
+  color: var(--faint);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.copy:hover { background: var(--chip-strong); color: var(--ink); }
+.copy[data-copied] { color: var(--tip); }
+.code-titled > .copy { top: 6px; }
+/* One line: the button sits on the line's centre. */
+.code[data-lines="1"]:not(.code-titled) > .copy { top: 50%; translate: 0 -50%; }
+
+/* Inside steps and other blocks, a code block takes the full width of its column. */
+.step-body .code, .callout-body .code, .accordion-body .code { margin: 14px 0; }

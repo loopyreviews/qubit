@@ -1,0 +1,43 @@
+---
+title: Plans
+description: Qubit Cloud's Free and Business plans.
+icon: cloud
+---
+
+Qubit Cloud is the Qubit server we run, at `cloud.usequbit.app`. Plans belong to an organization,
+not to a person. A [self-hosted](/docs/self-hosting/overview) server has no plans: every feature, any
+number of members, no billing.
+
+<Columns cols={2}>
+  <Card title="Free" icon="user-round">
+    **$0**, forever. For 1 member.
+
+    - Kubernetes and SSH
+    - Unlimited clusters and hosts
+    - End-to-end encrypted vault
+    - Sync across your Macs
+    - Qubit Cloud or self-hosted
+  </Card>
+  <Card title="Business" icon="building-2">
+    **$60** per month, per organization. For 2 or more members.
+
+    Everything in Free, plus:
+
+    - Shared vaults
+    - Members, invites and roles
+    - Access policies
+    - Audit log
+    - SSH certificate authority
+  </Card>
+</Columns>
+
+## How the limit works
+
+An organization on Free can have one member, you. Inviting a second person asks for Business;
+pending invites count toward the limit. Everything else in Qubit, including the Kubernetes side, is
+free and has no limits.
+
+If a Business subscription ends, nothing is deleted: the organization keeps its members and vaults,
+but nobody new can join, by invite or by accepting an old one, until it's on Business again.
+
+See [Billing](/docs/cloud/billing) to upgrade.
