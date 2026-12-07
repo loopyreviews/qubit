@@ -1,6 +1,7 @@
 //! Kubernetes port forwards: right-click a service, workload or pod → Port forward, and it is
 //! reachable at `<name>.<namespace>.qubit` on its own loopback address (127.77.0.x) once the
-//! one-time macOS helper is set up, or on 127.0.0.1 until then. Forwards follow their pods
+//! one-time macOS helper is set up, or on 127.0.0.1 until then. On macOS the address is added to
+//! lo0 when the forward starts and removed when it stops. Forwards follow their pods
 //! (see `qubit_kube::forward`), so a rollout never breaks one.
 
 use crate::workspace::{Workspace, tokio_rt};
@@ -108,6 +109,10 @@ impl Workspace {
         if let Some(ix) = self.forwards.list.iter().position(|f| f.id == id) {
             let f = self.forwards.list.remove(ix);
             self.forwards.dns.remove(&f.plan.host());
+            let ip = f.ip;
+            // Stop listening first, then take the address off lo0.
+            drop(f);
+            loopback::release(ip);
         }
         cx.notify();
     }
@@ -203,6 +208,13 @@ impl Workspace {
         let is_demo = self.is_demo_active();
         let (tx, rx) = futures::channel::oneshot::channel();
         tokio_rt().spawn(async move {
+            // Without its alias the forward falls back to 127.0.0.1 (see `start_forward`).
+            #[cfg(target_os = "macos")]
+            match tokio::task::spawn_blocking(move || loopback::claim(ip)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => log::warn!("loopback alias {ip}: {e:#}"),
+                Err(e) => log::warn!("loopback alias {ip}: {e}"),
+            }
             let _ = tx.send(start_forward(&context, is_demo, plan, ip).await);
         });
         cx.spawn(async move |this, cx| {
