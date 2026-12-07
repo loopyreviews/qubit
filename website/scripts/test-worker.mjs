@@ -53,6 +53,11 @@ const server = spawn(process.execPath, [".next/standalone/server.js"], {
   stdio: ["ignore", "pipe", "pipe"],
   env: { ...process.env, PORT: String(WORKER_PORT), HOSTNAME: "0.0.0.0", NODE_ENV: "production", API_ORIGIN: `http://127.0.0.1:${RELAY_PORT}` },
 });
+const trusting = spawn(process.execPath, [".next/standalone/server.js"], {
+  cwd: WEBSITE,
+  stdio: "ignore",
+  env: { ...process.env, PORT: String(WORKER_PORT + 1), HOSTNAME: "0.0.0.0", NODE_ENV: "production", API_ORIGIN: `http://127.0.0.1:${RELAY_PORT}`, CLIENT_IP_HEADER: "cf-connecting-ip" },
+});
 // Every request arrives as the gateway forwards it.
 const fetch = (url, init = {}) => globalThis.fetch(url, { ...init, headers: { "x-forwarded-proto": "https", ...init.headers } });
 let log = "";
@@ -73,6 +78,7 @@ function check(name, ok, detail = "") {
 
 async function shutdown(code) {
   server.kill("SIGTERM");
+  trusting.kill("SIGTERM");
   relay.close();
   mock.close();
   await sleep(300);
@@ -346,6 +352,14 @@ try {
       await ip.arrayBuffer();
       const xff = seen.at(-1)?.headers["x-forwarded-for"];
       check("upstream gets the gateway's client IP, never the visitor's cf-connecting-ip", xff === "203.0.113.7", xff);
+    }
+    {
+      // A second server trusting cf-connecting-ip, as behind Cloudflare.
+      seen = [];
+      const ip = await fetch(`http://127.0.0.1:${WORKER_PORT + 1}/api/v1/server`, { headers: { "cf-connecting-ip": "198.51.100.4", "x-forwarded-for": "198.51.100.4, 172.68.1.1" } });
+      await ip.arrayBuffer();
+      const xff = seen.at(-1)?.headers["x-forwarded-for"];
+      check("with CLIENT_IP_HEADER=cf-connecting-ip, upstream gets that header's IP", xff === "198.51.100.4", xff);
     }
     check("cookie -> Bearer: GET /api/v1/account 200", r.status === 200 && acct.email === "ada@acme.dev", `${r.status}`);
     check("upstream gets Bearer from the cookie, not the browser's Authorization", sent.authorization === `Bearer ${token}`, sent.authorization);
