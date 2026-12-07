@@ -61,6 +61,14 @@ pub struct Onboarding {
     pub holding: bool,
 }
 
+impl Onboarding {
+    /// A request is out, or an accepted code is finishing its animation: nothing may submit or
+    /// change step. During the hold the vault is already unlocked and the code already used.
+    pub fn locked(&self) -> bool {
+        self.busy || self.holding
+    }
+}
+
 /// The sentence to show for a failed request.
 fn friendly(e: &anyhow::Error) -> String {
     if qubit_vault::is_offline(e) {
@@ -164,7 +172,7 @@ impl SshWorkspace {
     }
 
     fn ob_back(&mut self, cx: &mut Context<Self>) {
-        if self.onboarding.busy {
+        if self.onboarding.locked() {
             return;
         }
         let prev = match self.onboarding.step {
@@ -195,7 +203,7 @@ impl SshWorkspace {
 
     /// The first step: the user picked where the vault lives.
     fn choose_place(&mut self, w: Where, cx: &mut Context<Self>) {
-        if self.onboarding.busy {
+        if self.onboarding.locked() {
             return;
         }
         self.onboarding.place = w;
@@ -261,7 +269,7 @@ impl SshWorkspace {
     /// Enter, or the step's button.
     pub fn submit_onboarding(&mut self, cx: &mut Context<Self>) {
         self.attempted = true;
-        if self.onboarding.busy || !self.onboarding_errors(cx).is_empty() {
+        if self.onboarding.locked() || !self.onboarding_errors(cx).is_empty() {
             cx.notify();
             return;
         }
@@ -355,7 +363,7 @@ impl SshWorkspace {
         self.onboarding.otp.changed(clean.len());
         if self.onboarding.step == Step::Totp {
             self.onboarding.error = None;
-            if clean.len() == otp::LEN && !self.onboarding.busy {
+            if clean.len() == otp::LEN && !self.onboarding.locked() {
                 self.submit_onboarding(cx);
             }
         }
@@ -660,7 +668,7 @@ impl SshWorkspace {
                         .text_color(if si == sign_in { t.ink } else { t.muted })
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.onboarding.busy {
+                            if this.onboarding.locked() {
                                 return;
                             }
                             this.onboarding.sign_in = si;
@@ -1066,5 +1074,21 @@ impl SshWorkspace {
                             .child("Sign out"),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn onboarding_is_locked_while_an_accepted_code_holds() {
+        let mut ob = Onboarding::default();
+        assert!(!ob.locked());
+        ob.busy = true;
+        assert!(ob.locked(), "a request is out");
+        ob.busy = false;
+        ob.holding = true;
+        assert!(ob.locked(), "the code was accepted and its animation is still playing");
     }
 }
