@@ -19,6 +19,9 @@ targets dropped from `Cargo.toml`).
   xdg-decoration (GNOME's mutter) never draws a server frame, so the window reports client
   decorations there whatever was asked. Upstream reported `Server`, and Qubit drew no window
   controls on GNOME.
+- `src/window.rs`: `DispatchEventResult` is `pub` (it is upstream too), so the snapshot script's
+  `mouse:` step can call `Window::dispatch_event` and move a simulated pointer through the real hit
+  test.
 - `src/taffy.rs:312`: two float literals typed as `f32`, which silences a future-incompatibility
   warning that a path dependency (unlike a registry one) prints on every build.
 
