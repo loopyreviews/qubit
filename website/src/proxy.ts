@@ -84,13 +84,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    {
-      source: "/((?!_next/static|_next/image|favicon|icon.svg|apple-touch-icon|robots.txt).*)",
-      missing: [
-        { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
-    },
-  ],
+  // Every request but static files, prefetches included: a client sets those headers itself, so
+  // skipping them would let anyone bypass the internal-route 404 and the CSP.
+  matcher: ["/((?!_next/static|_next/image|favicon|icon.svg|apple-touch-icon|robots.txt).*)"],
 };

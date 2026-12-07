@@ -143,9 +143,16 @@ try {
     check("usequbit.app without X-Forwarded-Proto is served, not redirected", r.status === 200, `${r.status} ${r.location}`);
   }
   for (const path of ["/dashboard-app", "/md", "/md/blog/qubit-vs-k9s"]) {
-    const r = await get(path);
+    for (const headers of [{}, { "next-router-prefetch": "1" }, { purpose: "prefetch" }]) {
+      const r = await get(path, headers);
+      await r.arrayBuffer();
+      check(`${path} is internal -> 404 ${JSON.stringify(headers)}`, r.status === 404, `${r.status}`);
+    }
+  }
+  {
+    const r = await get("/", { purpose: "prefetch" });
     await r.arrayBuffer();
-    check(`${path} is internal -> 404`, r.status === 404, `${r.status}`);
+    check("a prefetch still gets the CSP", (r.headers.get("content-security-policy") ?? "").includes("nonce-"));
   }
 
   console.log("Icons");
