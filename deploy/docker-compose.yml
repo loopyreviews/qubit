@@ -9,6 +9,7 @@
 #   3. Open the first-run setup link from the log to create the administrator account and
 #      connect email (Amazon SES or SMTP):
 #                                  docker compose logs qubit-server | grep setup
+#   4. Optional, the Qubit app in a browser: docker-compose.app-web.yml (see its header).
 #
 # Put a TLS-terminating reverse proxy (Caddy, Traefik, nginx) in front of port 8787 and set
 # QUBIT_TRUST_PROXY=true so audit logs and rate limits see real client IPs.

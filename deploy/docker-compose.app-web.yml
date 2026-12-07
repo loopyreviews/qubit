@@ -1,0 +1,36 @@
+# The Qubit app in a browser, next to the server. Use together with docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.app-web.yml up -d
+#
+# Set in .env:
+#   QUBIT_APP_WEB_KUBECONFIG=/path/to/kubeconfig   required; readable by uid 65532 (chmod 644 a
+#                                                  copy), static token or client certificate: the
+#                                                  image has no aws/gcloud/kubelogin exec plugins
+#   QUBIT_APP_WEB_LOGIN_HEADER=x-forwarded-email   the header your auth proxy sets to the user's
+#                                                  email (default: Tailscale-User-Login, for
+#                                                  `tailscale serve --bg 8788` on this host)
+#   QUBIT_APP_WEB_ALLOW_LOGINS=a@example.com,b@example.com   optional
+#   QUBIT_APP_WEB_ALLOW_WRITES=true                optional; read-only otherwise
+#
+# It listens on 127.0.0.1:8788 only: the auth proxy that sets the login header must be the only
+# way in. https://docs.usequbit.app/self-hosting/web-app
+
+services:
+  app-web:
+    image: ${QUBIT_APP_WEB_IMAGE:-ghcr.io/loopyreviews/qubit-app-web}:${QUBIT_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      QUBIT_WEB_LOGIN_HEADER: ${QUBIT_APP_WEB_LOGIN_HEADER:-}
+      QUBIT_WEB_ALLOW_LOGINS: ${QUBIT_APP_WEB_ALLOW_LOGINS:-}
+      QUBIT_WEB_ALLOW_WRITES: ${QUBIT_APP_WEB_ALLOW_WRITES:-false}
+      KUBECONFIG: /kube/config
+    ports:
+      - "127.0.0.1:${QUBIT_APP_WEB_PORT:-8788}:8787"
+    volumes:
+      - ${QUBIT_APP_WEB_KUBECONFIG:?set QUBIT_APP_WEB_KUBECONFIG in .env (a kubeconfig file)}:/kube/config:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]

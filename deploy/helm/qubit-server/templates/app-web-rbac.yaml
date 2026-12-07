@@ -1,0 +1,82 @@
+{{- $w := .Values.appWeb }}
+{{- if and $w.enabled $w.rbac.create }}
+{{- $read := list "get" "list" "watch" }}
+{{- if not $w.rbac.existingClusterRole }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "qubit.appWeb.fullname" . }}
+  labels:
+    {{- include "qubit.appWeb.labels" . | nindent 4 }}
+rules:
+  {{- if $w.allowWrites }}
+  # appWeb.allowWrites: every verb on everything (restart, scale, delete, apply, drain, exec, Helm).
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+  {{- else }}
+  # Read-only: what the app lists and watches, without Secrets unless appWeb.rbac.readSecrets.
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - services
+      - endpoints
+      - namespaces
+      - nodes
+      - events
+      - configmaps
+      - persistentvolumes
+      - persistentvolumeclaims
+      - serviceaccounts
+      - replicationcontrollers
+      - resourcequotas
+      - limitranges
+      {{- if $w.rbac.readSecrets }}
+      - secrets
+      {{- end }}
+    verbs: {{ toJson $read }}
+  - apiGroups:
+      - apps
+      - batch
+      - autoscaling
+      - policy
+      - networking.k8s.io
+      - discovery.k8s.io
+      - events.k8s.io
+      - storage.k8s.io
+      - rbac.authorization.k8s.io
+      - apiextensions.k8s.io
+      - apiregistration.k8s.io
+      - admissionregistration.k8s.io
+      - scheduling.k8s.io
+      - node.k8s.io
+      - coordination.k8s.io
+      - certificates.k8s.io
+      - metrics.k8s.io
+      - gateway.networking.k8s.io
+      - argoproj.io
+      - cert-manager.io
+    resources: ["*"]
+    verbs: {{ toJson $read }}
+  {{- end }}
+  {{- with $w.rbac.extraRules }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "qubit.appWeb.fullname" . }}
+  labels:
+    {{- include "qubit.appWeb.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ default (include "qubit.appWeb.fullname" .) $w.rbac.existingClusterRole }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "qubit.appWeb.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

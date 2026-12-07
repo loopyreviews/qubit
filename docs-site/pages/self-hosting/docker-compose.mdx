@@ -59,3 +59,8 @@ SHA), `QUBIT_PORT` (default `8787`) and `QUBIT_METRICS_PORT` (default `9787`, bo
 
 Any other [setting](/self-hosting/configuration) needs a line under `environment:` in your own
 override file.
+
+## Add the web app
+
+`deploy/docker-compose.app-web.yml` adds Qubit in a browser on `127.0.0.1:8788`, read-only by
+default. See [Web app](/self-hosting/web-app#docker-compose-next-to-the-server).

@@ -121,3 +121,96 @@ resources:
 nodeSelector: {}
 tolerations: []
 affinity: {}
+
+# The Qubit app in a browser (ghcr.io/loopyreviews/qubit-app-web), next to the server. It shows
+# the cluster it runs in, as its own ServiceAccount (or the clusters in kubeconfig.existingSecret).
+# https://docs.usequbit.app/self-hosting/web-app
+appWeb:
+  enabled: false
+  image:
+    repository: ghcr.io/loopyreviews/qubit-app-web
+    # Defaults to the chart appVersion. Pin a commit SHA tag in production.
+    tag: ""
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+
+  # Required. The header the proxy in front sets to the signed-in user's email:
+  #   x-auth-request-email (ingress-nginx + oauth2-proxy auth-response-headers),
+  #   x-forwarded-email (oauth2-proxy as the reverse proxy),
+  #   cf-access-authenticated-user-email (Cloudflare Access).
+  # Anyone who can reach the Service without that proxy can send the header themselves: restrict
+  # it with networkPolicy below.
+  loginHeader: ""
+  # Only these emails (empty: anyone the proxy signed in).
+  allowLogins: []
+  # Other page origins allowed to call the API (CORS). Rarely needed.
+  allowOrigins: []
+
+  # false: read-only (the ClusterRole only gets/lists/watches, and qubit-web refuses changes).
+  # true: changes through the app (restart, scale, delete, apply, drain, exec, Helm); the
+  # ClusterRole gets every verb on everything.
+  allowWrites: false
+
+  rbac:
+    create: true
+    # Bind this ClusterRole (e.g. view, edit, admin) instead of the chart's own.
+    existingClusterRole: ""
+    # Read-only mode: also read Secrets (their values, and Helm releases, which Helm stores in Secrets).
+    readSecrets: false
+    # Appended to the chart's ClusterRole, e.g. CRD groups not listed in the template:
+    #   - apiGroups: [example.com]
+    #     resources: ["*"]
+    #     verbs: [get, list, watch]
+    extraRules: []
+
+  # Other clusters: a Secret with a kubeconfig (static tokens or client certificates; the image
+  # has no aws/gcloud/kubelogin for exec plugins). Mounted read-only; KUBECONFIG points at it.
+  kubeconfig:
+    existingSecret: ""
+    key: config
+
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+
+  service:
+    type: ClusterIP
+    port: 8787
+
+  # Typically with an auth annotation, e.g. ingress-nginx + oauth2-proxy:
+  #   nginx.ingress.kubernetes.io/auth-url: https://$host/oauth2/auth
+  #   nginx.ingress.kubernetes.io/auth-signin: https://$host/oauth2/start?rd=$escaped_request_uri
+  #   nginx.ingress.kubernetes.io/auth-response-headers: X-Auth-Request-Email
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts:
+      - host: qubit-app.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+
+  # Only let the proxy reach the pods. `from` takes NetworkPolicy peers, e.g. the ingress
+  # controller's namespace:
+  #   - namespaceSelector:
+  #       matchLabels:
+  #         kubernetes.io/metadata.name: ingress-nginx
+  networkPolicy:
+    enabled: false
+    from: []
+
+  extraEnv: []
+  podAnnotations: {}
+  podLabels: {}
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}

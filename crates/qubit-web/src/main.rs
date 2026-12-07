@@ -1,15 +1,23 @@
 //! `qubit-web`: serves Qubit's browser build and runs its Kubernetes calls on this machine.
 //!
 //! ```text
-//! qubit-web --static <dir> [--port 8787] [--allow-writes] [--no-auth]
-//!           [--allow-login <email>]... [--allow-origin <origin>]...
+//! qubit-web --static <dir> [--listen 127.0.0.1:8787] [--port 8787] [--allow-writes] [--no-auth]
+//!           [--login-header <name>] [--allow-login <email>]... [--allow-origin <origin>]...
+//! qubit-web healthcheck [<addr:port>]
 //! ```
 //!
-//! Listens on 127.0.0.1 only. Put it on your tailnet with `tailscale serve --bg 8787`: Tailscale
-//! adds a `Tailscale-User-Login` header to every request it proxies, and `/api/*` requires it
-//! (`--allow-login` narrows it to those people). `--no-auth` drops that for local testing; then
-//! only requests for `localhost` / `127.0.0.1` are answered.
+//! Listens on 127.0.0.1 unless `--listen` says otherwise (`0.0.0.0:8787` in a container). Put it
+//! on your tailnet with `tailscale serve --bg 8787`: Tailscale adds a `Tailscale-User-Login`
+//! header to every request it proxies, and `/api/*` requires it (`--allow-login` narrows it to
+//! those people). Behind another proxy that signs people in, `--login-header` names the header it
+//! sets instead (oauth2-proxy `X-Forwarded-Email`, Cloudflare Access
+//! `Cf-Access-Authenticated-User-Email`); that proxy must be the only way to reach the port.
+//! `--no-auth` drops that for local testing; then only requests for `localhost` / `127.0.0.1` are
+//! answered, and it refuses to start on anything but a loopback address.
 //!
+//! Most options also read a `QUBIT_WEB_*` environment variable (see [`USAGE`]); flags win.
+//!
+//! - `/healthz`: `ok`, without auth (container and Kubernetes probes; `qubit-web healthcheck`).
 //! - `/` and everything else: the files in `--static` (`index.html` for paths without an
 //!   extension, so the app's own routes load it).
 //! - `/api/kube/bootstrap`, `/api/kube/call/{name}`, `/api/kube/stream/{name}`: see
@@ -30,42 +38,141 @@ use futures::StreamExt;
 use qubit_kube::remote::host;
 use serde_json::{Value, json};
 use std::convert::Infallible;
+use std::io::{Read as _, Write as _};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-const USAGE: &str = "qubit-web --static <dir> [--port 8787] [--allow-writes] [--no-auth] [--allow-login <email>]... [--allow-origin <origin>]...
+const USAGE: &str = "qubit-web --static <dir> [--listen 127.0.0.1:8787] [--port 8787] [--allow-writes] [--no-auth] [--login-header <name>] [--allow-login <email>]... [--allow-origin <origin>]...
+qubit-web healthcheck [<addr:port>]
 
-Serves Qubit's browser build from <dir> on 127.0.0.1:<port> and runs its Kubernetes calls with this
-machine's kubeconfig. Share it on your tailnet with `tailscale serve --bg <port>`.
+Serves Qubit's browser build from <dir> and runs its Kubernetes calls with this machine's kubeconfig
+(in a pod without one: its ServiceAccount). Share it on your tailnet with `tailscale serve --bg <port>`,
+or put it behind a proxy that signs people in and name the header that proxy sets.
 
   --static <dir>          the web build (index.html, .wasm, .js)
-  --port <port>           default 8787
+  --listen <addr[:port]>  default 127.0.0.1:8787; 0.0.0.0:8787 in a container
+  --port <port>           the port alone, default 8787
   --allow-writes          allow changes (restart, scale, delete, apply, drain, helm, exec…); read-only otherwise
-  --no-auth               don't require Tailscale's identity header (local testing; localhost only)
-  --allow-login <email>   only these Tailscale users (repeatable)
-  --allow-origin <origin> also accept API calls from this page origin, with CORS (repeatable)";
+  --login-header <name>   the header with the signed-in user, set by the proxy in front: Tailscale-User-Login
+                          (default), X-Forwarded-Email (oauth2-proxy), Cf-Access-Authenticated-User-Email
+                          (Cloudflare Access). Only that proxy may be able to reach the port.
+  --allow-login <email>   only these users (repeatable)
+  --allow-origin <origin> also accept API calls from this page origin, with CORS (repeatable)
+  --no-auth               no identity header (local testing: loopback address and localhost only)
+
+  healthcheck             GET /healthz on <addr:port> (default QUBIT_WEB_LISTEN, else 127.0.0.1:8787);
+                          exits 0 when it answers 200
+
+Environment (flags win; lists are comma-separated): QUBIT_WEB_STATIC, QUBIT_WEB_LISTEN,
+QUBIT_WEB_ALLOW_WRITES=true, QUBIT_WEB_LOGIN_HEADER, QUBIT_WEB_ALLOW_LOGINS, QUBIT_WEB_ALLOW_ORIGINS.";
 
 /// The identity header `tailscale serve` adds (and strips from what clients send).
-const LOGIN_HEADER: &str = "tailscale-user-login";
+const TAILSCALE_LOGIN_HEADER: &str = "tailscale-user-login";
+
+const DEFAULT_PORT: u16 = 8787;
 
 #[derive(Debug)]
 struct Opts {
-    port: u16,
+    listen: SocketAddr,
     static_dir: PathBuf,
     allow_writes: bool,
     no_auth: bool,
+    /// Lowercase header name whose value is the signed-in user.
+    login_header: String,
     allow_logins: Vec<String>,
     allow_origins: Vec<String>,
 }
 
-fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Opts> {
-    let mut port = 8787;
-    let mut static_dir = None;
-    let mut allow_writes = false;
+/// `QUBIT_WEB_ALLOW_LOGINS=a@x, b@x`: comma- or space-separated.
+fn env_list(v: &str) -> impl Iterator<Item = String> + '_ {
+    v.split([',', ' ', '\n'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn env_bool(name: &str, v: &str) -> Result<bool> {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Ok(true),
+        "" | "0" | "false" | "no" | "off" => Ok(false),
+        other => bail!("{name}: `{other}` isn't true or false"),
+    }
+}
+
+/// `addr:port` sets both; a bare address keeps the port.
+fn parse_listen(v: &str, ip: &mut IpAddr, port: &mut u16) -> Result<()> {
+    let v = v.trim();
+    if let Ok(a) = v.parse::<SocketAddr>() {
+        (*ip, *port) = (a.ip(), a.port());
+    } else if let Ok(a) = v.trim_matches(['[', ']']).parse::<IpAddr>() {
+        *ip = a;
+    } else if v == "localhost" {
+        *ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    } else {
+        bail!("--listen: `{v}` isn't an address (127.0.0.1:8787, 0.0.0.0:8787, [::]:8787)");
+    }
+    Ok(())
+}
+
+/// Headers that never carry a proxy's verdict about who someone is.
+fn check_login_header(name: &str) -> Result<String> {
+    let name = name.trim().to_ascii_lowercase();
+    axum::http::HeaderName::from_bytes(name.as_bytes())
+        .map_err(|_| anyhow::anyhow!("--login-header: `{name}` isn't a header name"))?;
+    if matches!(
+        name.as_str(),
+        "host"
+            | "origin"
+            | "referer"
+            | "cookie"
+            | "authorization"
+            | "content-type"
+            | "user-agent"
+            | "x-forwarded-for"
+            | "x-forwarded-host"
+            | "x-real-ip"
+    ) {
+        bail!("--login-header: `{name}` doesn't name a user");
+    }
+    Ok(name)
+}
+
+/// Options from `QUBIT_WEB_*` (through `env`), then the flags in `args`.
+fn parse_args(
+    args: impl IntoIterator<Item = String>,
+    env: impl Fn(&str) -> Option<String>,
+) -> Result<Opts> {
+    let mut ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let mut port = DEFAULT_PORT;
+    let mut static_dir = env("QUBIT_WEB_STATIC")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    let mut allow_writes = match env("QUBIT_WEB_ALLOW_WRITES") {
+        Some(v) => env_bool("QUBIT_WEB_ALLOW_WRITES", &v)?,
+        None => false,
+    };
     let mut no_auth = false;
-    let mut allow_logins = Vec::new();
-    let mut allow_origins = Vec::new();
+    let mut login_header = match env("QUBIT_WEB_LOGIN_HEADER").filter(|v| !v.trim().is_empty()) {
+        Some(v) => check_login_header(&v).context("QUBIT_WEB_LOGIN_HEADER")?,
+        None => TAILSCALE_LOGIN_HEADER.to_string(),
+    };
+    let mut allow_logins: Vec<String> = env("QUBIT_WEB_ALLOW_LOGINS")
+        .as_deref()
+        .map(|v| env_list(v).map(|l| l.to_ascii_lowercase()).collect())
+        .unwrap_or_default();
+    let mut allow_origins: Vec<String> = env("QUBIT_WEB_ALLOW_ORIGINS")
+        .as_deref()
+        .map(|v| {
+            env_list(v)
+                .map(|o| o.trim_end_matches('/').to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(v) = env("QUBIT_WEB_LISTEN").filter(|v| !v.trim().is_empty()) {
+        parse_listen(&v, &mut ip, &mut port).context("QUBIT_WEB_LISTEN")?;
+    }
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         let mut value = |name: &str| {
@@ -78,9 +185,11 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Opts> {
                     .parse()
                     .context("--port: not a port number")?
             }
+            "--listen" => parse_listen(&value("--listen")?, &mut ip, &mut port)?,
             "--static" => static_dir = Some(PathBuf::from(value("--static")?)),
             "--allow-writes" => allow_writes = true,
             "--no-auth" => no_auth = true,
+            "--login-header" => login_header = check_login_header(&value("--login-header")?)?,
             "--allow-login" => allow_logins.push(value("--allow-login")?.to_ascii_lowercase()),
             "--allow-origin" => {
                 allow_origins.push(value("--allow-origin")?.trim_end_matches('/').to_string())
@@ -98,14 +207,62 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Opts> {
     }
     let static_dir =
         static_dir.with_context(|| format!("--static <dir> is required\n\n{USAGE}"))?;
+    let listen = SocketAddr::new(ip, port);
+    // `--no-auth` answers anyone who asks for `localhost`, which is only this machine on loopback.
+    if no_auth && !ip.is_loopback() {
+        bail!(
+            "--no-auth only works on a loopback address (127.0.0.1, ::1), not {listen}: anyone who \
+             can reach it would use this kubeconfig. Put a proxy that signs people in in front and \
+             pass --login-header instead."
+        );
+    }
     Ok(Opts {
-        port,
+        listen,
         static_dir,
         allow_writes,
         no_auth,
+        login_header,
         allow_logins,
         allow_origins,
     })
+}
+
+/// Where `qubit-web healthcheck` asks: `addr:port`, else `QUBIT_WEB_LISTEN`, else 127.0.0.1:8787;
+/// a wildcard address (`0.0.0.0`, `::`) means this machine.
+fn health_target(arg: Option<&str>, env: impl Fn(&str) -> Option<String>) -> Result<SocketAddr> {
+    let mut ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let mut port = DEFAULT_PORT;
+    if let Some(v) = arg
+        .map(str::to_string)
+        .or_else(|| env("QUBIT_WEB_LISTEN"))
+        .filter(|v| !v.trim().is_empty())
+    {
+        parse_listen(&v, &mut ip, &mut port)?;
+    }
+    if ip.is_unspecified() {
+        ip = match ip {
+            IpAddr::V4(_) => IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(_) => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        };
+    }
+    Ok(SocketAddr::new(ip, port))
+}
+
+/// `qubit-web healthcheck`: the distroless image has no curl for Docker's HEALTHCHECK.
+fn healthcheck(addr: SocketAddr) -> Result<()> {
+    let timeout = std::time::Duration::from_secs(3);
+    let mut s = TcpStream::connect_timeout(&addr, timeout)
+        .with_context(|| format!("could not connect to {addr}"))?;
+    s.set_read_timeout(Some(timeout))?;
+    s.set_write_timeout(Some(timeout))?;
+    s.write_all(b"GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n")?;
+    let mut head = [0u8; 16];
+    let n = s.read(&mut head)?;
+    let line = String::from_utf8_lossy(&head[..n]);
+    if !line.starts_with("HTTP/1.1 200") && !line.starts_with("HTTP/1.0 200") {
+        bail!("{addr}/healthz answered `{}`", line.trim());
+    }
+    Ok(())
 }
 
 struct AppState {
@@ -116,41 +273,58 @@ type Shared = Arc<AppState>;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let opts = parse_args(std::env::args().skip(1))?;
+    let env = |k: &str| std::env::var(k).ok();
+    let mut argv = std::env::args().skip(1).peekable();
+    if argv.peek().map(String::as_str) == Some("healthcheck") {
+        let target = health_target(argv.nth(1).as_deref(), env)?;
+        return healthcheck(target);
+    }
+    let opts = parse_args(argv, env)?;
     if !opts.static_dir.join("index.html").is_file() {
         bail!("{} has no index.html", opts.static_dir.display());
     }
     // PATH for kubeconfig exec plugins (aws, gcloud…) and the TLS provider, as the app does.
     qubit_kube::ensure_cli_path();
 
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", opts.port))
+    let listener = tokio::net::TcpListener::bind(opts.listen)
         .await
-        .with_context(|| format!("could not listen on 127.0.0.1:{}", opts.port))?;
+        .with_context(|| format!("could not listen on {}", opts.listen))?;
+    let tailscale = opts.login_header == TAILSCALE_LOGIN_HEADER;
     eprintln!(
-        "qubit-web {}: serving {} on http://127.0.0.1:{} ({}, {})",
+        "qubit-web {}: serving {} on http://{} ({}, {})",
         env!("CARGO_PKG_VERSION"),
         opts.static_dir.display(),
-        opts.port,
+        opts.listen,
         if opts.allow_writes {
             "changes allowed"
         } else {
             "read-only"
         },
-        match (opts.no_auth, opts.allow_logins.is_empty()) {
-            (true, _) => "no auth: localhost only".to_string(),
-            (false, true) => "any Tailscale user".to_string(),
-            (false, false) => format!("Tailscale users: {}", opts.allow_logins.len()),
+        match (opts.no_auth, tailscale, opts.allow_logins.len()) {
+            (true, _, _) => "no auth: localhost only".to_string(),
+            (false, true, 0) => "any Tailscale user".to_string(),
+            (false, true, n) => format!("Tailscale users: {n}"),
+            (false, false, 0) => format!("any user named by {}", opts.login_header),
+            (false, false, n) => format!("{n} users named by {}", opts.login_header),
         },
     );
     if !opts.no_auth {
-        eprintln!(
-            "qubit-web: share it with `tailscale serve --bg {}`",
-            opts.port
-        );
+        if !opts.listen.ip().is_loopback() {
+            eprintln!(
+                "qubit-web: trusting {} as the signed-in user: only the proxy that sets it may reach {}",
+                opts.login_header, opts.listen
+            );
+        } else if tailscale {
+            eprintln!(
+                "qubit-web: share it with `tailscale serve --bg {}`",
+                opts.listen.port()
+            );
+        }
     }
 
     let state: Shared = Arc::new(AppState { opts });
     let app = Router::new()
+        .route("/healthz", get(healthz))
         .route("/api/kube/bootstrap", get(bootstrap))
         .route("/api/kube/call/{name}", post(call))
         .route("/api/kube/stream/{name}", post(stream))
@@ -182,6 +356,14 @@ fn json_response(status: u16, body: Value) -> Response {
 
 fn error(status: StatusCode, msg: &str) -> Response {
     json_response(status.as_u16(), json!({ "err": msg }))
+}
+
+/// Unauthenticated liveness for probes: no cluster call, no state.
+async fn healthz() -> Response {
+    let mut r = "ok\n".into_response();
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
 }
 
 async fn bootstrap(State(st): State<Shared>) -> Response {
@@ -385,8 +567,9 @@ fn host_is_local(host: &str) -> bool {
     matches!(name, "localhost" | "127.0.0.1" | "[::1]")
 }
 
-/// Who may call: Tailscale's identity header (or, with `--no-auth`, a request for localhost, so a
-/// page on another name resolving here can't), from this page's own origin (or an allowed one).
+/// Who may call: the proxy's identity header (`--login-header`, Tailscale's by default; or, with
+/// `--no-auth`, a request for localhost, so a page on another name resolving here can't), from
+/// this page's own origin (or an allowed one).
 fn check(opts: &Opts, req: &Request) -> Result<(), Response> {
     let h = req.headers();
     let get = |name: &str| {
@@ -404,17 +587,29 @@ fn check(opts: &Opts, req: &Request) -> Result<(), Response> {
             ));
         }
     } else {
-        let Some(login) = get(LOGIN_HEADER) else {
+        let tailscale = opts.login_header == TAILSCALE_LOGIN_HEADER;
+        let Some(login) = get(&opts.login_header) else {
             return Err(error(
                 StatusCode::UNAUTHORIZED,
-                "open Qubit through `tailscale serve`",
+                &if tailscale {
+                    "open Qubit through `tailscale serve`".to_string()
+                } else {
+                    format!(
+                        "sign in through the proxy (no {} header)",
+                        opts.login_header
+                    )
+                },
             ));
         };
         if !opts.allow_logins.is_empty() && !opts.allow_logins.contains(&login.to_ascii_lowercase())
         {
             return Err(error(
                 StatusCode::FORBIDDEN,
-                "this Tailscale user isn't allowed",
+                if tailscale {
+                    "this Tailscale user isn't allowed"
+                } else {
+                    "this user isn't allowed"
+                },
             ));
         }
     }
@@ -696,10 +891,11 @@ mod tests {
 
     fn opts(no_auth: bool) -> Opts {
         Opts {
-            port: 8787,
+            listen: SocketAddr::from(([127, 0, 0, 1], 8787)),
             static_dir: PathBuf::from("."),
             allow_writes: false,
             no_auth,
+            login_header: TAILSCALE_LOGIN_HEADER.into(),
             allow_logins: vec!["me@example.com".into()],
             allow_origins: vec!["https://ok.example".into()],
         }
@@ -713,45 +909,178 @@ mod tests {
         b.body(Body::empty()).unwrap()
     }
 
+    fn no_env(_: &str) -> Option<String> {
+        None
+    }
+
+    fn parse(args: &[&str]) -> Result<Opts> {
+        parse_args(args.iter().map(|a| a.to_string()), no_env)
+    }
+
     #[test]
     fn args_parse() {
+        let o = parse(&[
+            "--static",
+            "web",
+            "--allow-writes",
+            "--allow-login",
+            "A@B.c",
+        ])
+        .unwrap();
+        assert_eq!(o.listen, SocketAddr::from(([127, 0, 0, 1], 8787)));
+        assert_eq!((o.allow_writes, o.no_auth), (true, false));
+        assert_eq!(o.login_header, TAILSCALE_LOGIN_HEADER);
+        assert_eq!(o.allow_logins, vec!["a@b.c"]);
+        assert!(parse(&["--port", "x", "--static", "w"]).is_err());
+        assert!(parse(&[]).is_err());
+    }
+
+    #[test]
+    fn listen_addresses() {
+        let at = |args: &[&str]| {
+            let mut a = vec!["--static", "w"];
+            a.extend_from_slice(args);
+            parse(&a).map(|o| o.listen.to_string())
+        };
+        assert_eq!(at(&["--port", "9000"]).unwrap(), "127.0.0.1:9000");
+        assert_eq!(at(&["--listen", "0.0.0.0:8080"]).unwrap(), "0.0.0.0:8080");
+        assert_eq!(at(&["--listen", "0.0.0.0"]).unwrap(), "0.0.0.0:8787");
+        assert_eq!(
+            at(&["--port", "9000", "--listen", "0.0.0.0"]).unwrap(),
+            "0.0.0.0:9000"
+        );
+        assert_eq!(
+            at(&["--listen", "0.0.0.0:1", "--port", "2"]).unwrap(),
+            "0.0.0.0:2"
+        );
+        assert_eq!(at(&["--listen", "[::]:8787"]).unwrap(), "[::]:8787");
+        assert_eq!(at(&["--listen", "::1"]).unwrap(), "[::1]:8787");
+        assert_eq!(at(&["--listen", "localhost"]).unwrap(), "127.0.0.1:8787");
+        assert!(at(&["--listen", "localhost:1"]).is_err());
+        assert!(at(&["--listen", "example.com"]).is_err());
+    }
+
+    #[test]
+    fn no_auth_only_on_loopback() {
+        let at = |listen: &str| parse(&["--static", "w", "--no-auth", "--listen", listen]);
+        assert!(at("127.0.0.1:8787").is_ok());
+        assert!(at("[::1]:8787").is_ok());
+        assert!(at("0.0.0.0:8787").is_err());
+        assert!(at("[::]:8787").is_err());
+        assert!(at("192.168.1.10:8787").is_err());
+        // The env var counts too.
+        let env = |k: &str| (k == "QUBIT_WEB_LISTEN").then(|| "0.0.0.0:8787".to_string());
+        assert!(parse_args(["--static", "w", "--no-auth"].map(String::from), env).is_err());
+    }
+
+    #[test]
+    fn login_header_names() {
+        let o = parse(&["--static", "w", "--login-header", "X-Forwarded-Email"]).unwrap();
+        assert_eq!(o.login_header, "x-forwarded-email");
+        for bad in [
+            "Host",
+            "origin",
+            "Cookie",
+            "authorization",
+            "x-forwarded-for",
+            "not a header",
+            "",
+        ] {
+            assert!(
+                parse(&["--static", "w", "--login-header", bad]).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn env_vars() {
+        let env = |k: &str| {
+            match k {
+                "QUBIT_WEB_STATIC" => Some("/srv/web"),
+                "QUBIT_WEB_LISTEN" => Some("0.0.0.0:8787"),
+                "QUBIT_WEB_ALLOW_WRITES" => Some("true"),
+                "QUBIT_WEB_LOGIN_HEADER" => Some("Cf-Access-Authenticated-User-Email"),
+                "QUBIT_WEB_ALLOW_LOGINS" => Some("A@x.com, b@x.com"),
+                "QUBIT_WEB_ALLOW_ORIGINS" => Some("https://a.example/,https://b.example"),
+                _ => None,
+            }
+            .map(String::from)
+        };
+        let o = parse_args(Vec::<String>::new(), env).unwrap();
+        assert_eq!(o.static_dir, PathBuf::from("/srv/web"));
+        assert_eq!(o.listen.to_string(), "0.0.0.0:8787");
+        assert!(o.allow_writes);
+        assert_eq!(o.login_header, "cf-access-authenticated-user-email");
+        assert_eq!(o.allow_logins, ["a@x.com", "b@x.com"]);
+        assert_eq!(o.allow_origins, ["https://a.example", "https://b.example"]);
+        // Flags win over the environment, and lists add to it.
         let o = parse_args(
             [
                 "--static",
-                "web",
-                "--allow-writes",
+                "w",
+                "--listen",
+                "127.0.0.1:1",
                 "--allow-login",
-                "A@B.c",
+                "c@x.com",
             ]
             .map(String::from),
+            env,
         )
         .unwrap();
-        assert_eq!((o.port, o.allow_writes, o.no_auth), (8787, true, false));
-        assert_eq!(o.allow_logins, vec!["a@b.c"]);
-        assert!(parse_args(["--port", "x", "--static", "w"].map(String::from)).is_err());
-        assert!(parse_args(Vec::<String>::new()).is_err());
+        assert_eq!(o.static_dir, PathBuf::from("w"));
+        assert_eq!(o.listen.to_string(), "127.0.0.1:1");
+        assert_eq!(o.allow_logins, ["a@x.com", "b@x.com", "c@x.com"]);
+        let bad = |k: &'static str, v: &'static str| move |q: &str| (q == k).then(|| v.to_string());
+        let w = || ["--static", "w"].map(String::from);
+        assert!(parse_args(w(), bad("QUBIT_WEB_ALLOW_WRITES", "maybe")).is_err());
+        assert!(
+            !parse_args(w(), bad("QUBIT_WEB_ALLOW_WRITES", "false"))
+                .unwrap()
+                .allow_writes
+        );
+        assert!(parse_args(w(), bad("QUBIT_WEB_LISTEN", "nope")).is_err());
+        assert!(parse_args(w(), bad("QUBIT_WEB_LOGIN_HEADER", "host")).is_err());
+    }
+
+    #[test]
+    fn health_targets() {
+        let t = |arg: Option<&str>, listen: Option<&'static str>| {
+            health_target(arg, move |k: &str| {
+                (k == "QUBIT_WEB_LISTEN")
+                    .then(|| listen.map(String::from))
+                    .flatten()
+            })
+            .unwrap()
+            .to_string()
+        };
+        assert_eq!(t(None, None), "127.0.0.1:8787");
+        assert_eq!(t(None, Some("0.0.0.0:9000")), "127.0.0.1:9000");
+        assert_eq!(t(None, Some("[::]:9000")), "[::1]:9000");
+        assert_eq!(t(Some("10.0.0.2:1"), Some("0.0.0.0:9000")), "10.0.0.2:1");
     }
 
     #[test]
     fn auth() {
         let o = opts(false);
+        let login = TAILSCALE_LOGIN_HEADER;
         assert!(check(&o, &req(&[("host", "mac.ts.net")])).is_err());
         assert!(
             check(
                 &o,
-                &req(&[("host", "mac.ts.net"), (LOGIN_HEADER, "Me@example.com")])
+                &req(&[("host", "mac.ts.net"), (login, "Me@example.com")])
             )
             .is_ok()
         );
         assert!(
             check(
                 &o,
-                &req(&[("host", "mac.ts.net"), (LOGIN_HEADER, "them@example.com")])
+                &req(&[("host", "mac.ts.net"), (login, "them@example.com")])
             )
             .is_err()
         );
         // Cross-origin pages are refused, the page's own origin and allowed ones aren't.
-        let me = (LOGIN_HEADER, "me@example.com");
+        let me = (login, "me@example.com");
         assert!(
             check(
                 &o,
@@ -801,6 +1130,41 @@ mod tests {
         assert!(check(&local, &req(&[("host", "127.0.0.1:8787")])).is_ok());
         assert!(check(&local, &req(&[("host", "localhost:8787")])).is_ok());
         assert!(check(&local, &req(&[("host", "rebound.evil.example:8787")])).is_err());
+    }
+
+    #[test]
+    fn auth_with_proxy_header() {
+        let mut o = opts(false);
+        o.listen = SocketAddr::from(([0, 0, 0, 0], 8787));
+        o.login_header = "x-forwarded-email".into();
+        let host = ("host", "qubit.example.com");
+        // Only the configured header counts: Tailscale's is ignored.
+        assert!(
+            check(
+                &o,
+                &req(&[host, (TAILSCALE_LOGIN_HEADER, "me@example.com")])
+            )
+            .is_err()
+        );
+        assert!(check(&o, &req(&[host, ("x-forwarded-email", "")])).is_err());
+        assert!(check(&o, &req(&[host, ("X-Forwarded-Email", "ME@example.com")])).is_ok());
+        assert!(check(&o, &req(&[host, ("x-forwarded-email", "them@example.com")])).is_err());
+        // Origin checks still apply behind the proxy.
+        let me = ("x-forwarded-email", "me@example.com");
+        assert!(
+            check(
+                &o,
+                &req(&[host, me, ("origin", "https://qubit.example.com")])
+            )
+            .is_ok()
+        );
+        assert!(check(&o, &req(&[host, me, ("origin", "https://evil.example")])).is_err());
+        assert!(check(&o, &req(&[host, me, ("sec-fetch-site", "cross-site")])).is_err());
+        // Without --allow-login, anyone the proxy signed in.
+        o.allow_logins.clear();
+        assert!(check(&o, &req(&[host, ("x-forwarded-email", "them@example.com")])).is_ok());
+        let r = check(&o, &req(&[host])).unwrap_err();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[test]

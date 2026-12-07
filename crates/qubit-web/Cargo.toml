@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Serves Qubit's browser build on 127.0.0.1 and runs its Kubernetes calls on this machine."
+description = "Serves Qubit's browser build and runs its Kubernetes calls on this machine or in its pod."
 
 [[bin]]
 name = "qubit-web"

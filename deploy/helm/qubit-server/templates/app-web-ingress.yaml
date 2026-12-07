@@ -1,0 +1,36 @@
+{{- if and .Values.appWeb.enabled .Values.appWeb.ingress.enabled }}
+# Put an auth proxy in front (see appWeb.ingress in values.yaml): the app trusts appWeb.loginHeader.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "qubit.appWeb.fullname" . }}
+  labels:
+    {{- include "qubit.appWeb.labels" . | nindent 4 }}
+  {{- with .Values.appWeb.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.appWeb.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.appWeb.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .Values.appWeb.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ include "qubit.appWeb.fullname" $ }}
+                port:
+                  name: http
+          {{- end }}
+    {{- end }}
+{{- end }}

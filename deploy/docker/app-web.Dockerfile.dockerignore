@@ -1,0 +1,13 @@
+# The build context is the repository root; send only what the browser build and qubit-web need.
+*
+!Cargo.toml
+!Cargo.lock
+!VERSION
+!.cargo/**
+!vendor/**
+!assets/**
+!crates/**
+!scripts/build-web.sh
+!website/site/apple-touch-icon.png
+**/target
+**/node_modules

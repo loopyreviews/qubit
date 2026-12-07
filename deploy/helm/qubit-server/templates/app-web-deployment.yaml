@@ -1,0 +1,105 @@
+{{- if .Values.appWeb.enabled }}
+{{- $w := .Values.appWeb }}
+{{- $header := required "appWeb.loginHeader is required: the header your auth proxy sets to the signed-in user's email (see values.yaml)" $w.loginHeader }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "qubit.appWeb.fullname" . }}
+  labels:
+    {{- include "qubit.appWeb.labels" . | nindent 4 }}
+spec:
+  replicas: {{ $w.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "qubit.appWeb.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{- with $w.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "qubit.appWeb.selectorLabels" . | nindent 8 }}
+        {{- with $w.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "qubit.appWeb.serviceAccountName" . }}
+      # The app reads the cluster with this ServiceAccount's token, unless a kubeconfig is mounted.
+      automountServiceAccountToken: {{ not $w.kubeconfig.existingSecret }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: app-web
+          image: {{ include "qubit.appWeb.image" . }}
+          imagePullPolicy: {{ $w.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8787
+          env:
+            - name: QUBIT_WEB_LISTEN
+              value: "0.0.0.0:8787"
+            - name: QUBIT_WEB_LOGIN_HEADER
+              value: {{ $header | quote }}
+            {{- with $w.allowLogins }}
+            - name: QUBIT_WEB_ALLOW_LOGINS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- with $w.allowOrigins }}
+            - name: QUBIT_WEB_ALLOW_ORIGINS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            - name: QUBIT_WEB_ALLOW_WRITES
+              value: {{ $w.allowWrites | quote }}
+            {{- if $w.kubeconfig.existingSecret }}
+            - name: KUBECONFIG
+              value: /etc/qubit/kubeconfig/{{ $w.kubeconfig.key }}
+            {{- end }}
+            {{- with $w.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml $w.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if $w.kubeconfig.existingSecret }}
+            - name: kubeconfig
+              mountPath: /etc/qubit/kubeconfig
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if $w.kubeconfig.existingSecret }}
+        - name: kubeconfig
+          secret:
+            secretName: {{ $w.kubeconfig.existingSecret }}
+        {{- end }}
+      {{- with $w.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $w.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $w.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
