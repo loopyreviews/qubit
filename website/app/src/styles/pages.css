@@ -414,23 +414,156 @@
 .profile-hero {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin: 6px 0 16px;
+  gap: 18px;
+  margin: 8px 0 22px;
   padding: 0 4px;
 }
 .profile-who {
   min-width: 0;
 }
 .profile-who h2 {
-  font-size: 18px;
-  line-height: 23px;
-  font-weight: 500;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 .profile-who p {
   overflow: hidden;
   color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+/* The picture is the button: a dark cover with a camera shows on hover and keyboard focus. */
+.profile-pic {
+  position: relative;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+.profile-pic-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.profile-pic:hover .profile-pic-cover,
+.profile-pic:focus-visible .profile-pic-cover,
+.profile-pic[aria-expanded="true"] .profile-pic-cover {
+  opacity: 1;
+}
+
+.settings + .section-title {
+  margin-top: 14px;
+}
+.setting-current {
+  overflow: hidden;
   font-size: 12.5px;
   text-overflow: ellipsis;
+}
+.setting-pending {
+  color: var(--ink);
+}
+.setting-edit.is-editing {
+  align-items: flex-start;
+}
+.setting-edit.is-editing .setting-label {
+  padding-top: 8px;
+}
+.setting-form {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: min(420px, 60%);
+}
+.setting-form .field {
+  flex: 1;
+  min-width: 0;
+}
+.setting-form-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Crop: the picture moves under a circle; outside it is dimmed. */
+.crop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 0 8px;
+}
+.crop-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--pane);
+  cursor: grab;
+  touch-action: none;
+}
+.crop-stage:active {
+  cursor: grabbing;
+}
+.crop-stage img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  user-select: none;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+.crop-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.5);
+  outline: 2px solid rgba(255, 255, 255, 0.9);
+  outline-offset: -1px;
+  pointer-events: none;
+}
+.crop-zoom {
+  width: 260px;
+  height: 20px;
+  margin: 0;
+  background: none;
+  appearance: none;
+  cursor: pointer;
+}
+.crop-zoom::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--rule-strong);
+}
+.crop-zoom::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--rule-strong);
+}
+.crop-zoom::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  appearance: none;
+}
+.crop-zoom::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.modal-error {
+  padding: 0 20px 8px;
 }
 
 .settings {
@@ -474,6 +607,13 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
+  }
+  .setting-form {
+    flex-direction: column;
+    width: 100%;
+  }
+  .setting-form .field {
+    width: 100%;
   }
   .setting-value {
     justify-content: flex-start;

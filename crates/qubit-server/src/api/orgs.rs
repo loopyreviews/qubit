@@ -157,8 +157,10 @@ pub async fn members(
 ) -> ApiResult<Json<Vec<MemberWithKeys>>> {
     require_member(&st, org, user.id).await?;
     let rows = sqlx::query(
-        "SELECT u.id, u.email, u.name, u.public_keys, u.key_fingerprint, m.role, m.status, m.joined_at \
-         FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 ORDER BY m.joined_at",
+        "SELECT u.id, u.email, u.name, u.public_keys, u.key_fingerprint, m.role, m.status, m.joined_at, \
+         av.updated_at AS avatar_version \
+         FROM org_members m JOIN users u ON u.id = m.user_id LEFT JOIN avatars av ON av.user_id = u.id \
+         WHERE m.org_id = $1 ORDER BY m.joined_at",
     )
     .bind(org.to_string())
     .fetch_all(&st.db.pool)
@@ -176,6 +178,7 @@ pub async fn members(
                     status: parse_status(&r.try_get::<String, _>("status")?)?,
                     key_fingerprint: r.try_get("key_fingerprint")?,
                     joined_at: ms_to_dt(r.try_get("joined_at")?),
+                    avatar_url: super::avatar_url(get_uuid(r, "id")?, r.try_get("avatar_version")?),
                 },
                 public_keys: pk,
             })

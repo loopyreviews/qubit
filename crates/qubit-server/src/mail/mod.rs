@@ -259,6 +259,32 @@ impl Mailer {
         self.send(to, "Sign in to Qubit", text, &html).await
     }
 
+    /// The link that confirms a new email address, sent to that address.
+    pub async fn send_email_change_confirm(&self, to: &str, link: &str, minutes: u64) -> Result<()> {
+        let text = format!(
+            "Confirm {to} for your Qubit account:\n\n  {link}\n\n\
+             The link works once and expires in {minutes} minutes. Didn't ask for this? Ignore this \
+             email: nothing changes until the link is opened.\n"
+        );
+        let lead = format!("Confirm {to} for your Qubit account.");
+        let expiry = format!("The link works once and expires in {minutes} minutes.");
+        let blocks = email_confirm_blocks(&lead, &expiry, link);
+        let html = Email { preheader: &lead, title: "Confirm your new email", heading: None, blocks: &blocks };
+        self.send(to, "Confirm your new email for Qubit", text, &html).await
+    }
+
+    /// Tells the old address that the account's email changed.
+    pub async fn send_email_changed_notice(&self, to_old: &str, new_email: &str) -> Result<()> {
+        let text = format!(
+            "Your Qubit account now uses {new_email}. Sign-in links go there from now on.\n\n\
+             Didn't change it? Contact your server's administrator.\n"
+        );
+        let lead = format!("Your Qubit account now uses {new_email}.");
+        let blocks = email_changed_blocks(&lead);
+        let html = Email { preheader: &lead, title: "Your email changed", heading: None, blocks: &blocks };
+        self.send(to_old, "Your Qubit email changed", text, &html).await
+    }
+
     /// The admin's "Send test email".
     pub async fn send_test(&self, to: &str, server: &str) -> Result<()> {
         let text = format!(
@@ -329,6 +355,21 @@ fn magic_link_blocks<'a>(link: &'a str, expiry: &'a str) -> [Block<'a>; 3] {
         Block::Lede { avatar: None, lead: "Here's your sign-in link.", rest: expiry },
         Block::Button { label: "Sign in to Qubit", url: link },
         Block::Note("Didn't ask for this? Ignore this email: nobody can sign in without opening the link."),
+    ]
+}
+
+fn email_confirm_blocks<'a>(lead: &'a str, expiry: &'a str, link: &'a str) -> [Block<'a>; 3] {
+    [
+        Block::Lede { avatar: None, lead, rest: expiry },
+        Block::Button { label: "Confirm email", url: link },
+        Block::Note("Didn't ask for this? Ignore this email: nothing changes until the link is opened."),
+    ]
+}
+
+fn email_changed_blocks(lead: &str) -> [Block<'_>; 2] {
+    [
+        Block::Lede { avatar: None, lead, rest: "Sign-in links go there from now on." },
+        Block::Note("Didn't change it? Contact your server's administrator."),
     ]
 }
 
@@ -496,6 +537,13 @@ mod tests {
         );
         let heading = Some(("Join", "Platform Team"));
         write("invite.html", &Email { preheader: lead, title: "Join Platform Team on Qubit", heading, blocks: &blocks });
+        let lead = "Confirm ada@newmail.example for your Qubit account.";
+        let expiry = "The link works once and expires in 30 minutes.";
+        let blocks = email_confirm_blocks(lead, expiry, "https://qubit.example.com/account?confirm_email=qbe_3f9c2a7e");
+        write("email-confirm.html", &Email { preheader: lead, title: "Confirm your new email", heading: None, blocks: &blocks });
+        let lead = "Your Qubit account now uses ada@newmail.example.";
+        let blocks = email_changed_blocks(lead);
+        write("email-changed.html", &Email { preheader: lead, title: "Your email changed", heading: None, blocks: &blocks });
         println!("{}", dir.display());
     }
 

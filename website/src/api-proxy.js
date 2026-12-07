@@ -4,6 +4,11 @@
 // only uses standard fetch/Request/Response APIs.
 
 export const SESSION_COOKIE = "qubit_session";
+// Readable by the site's pages (no HttpOnly) and holding no secret: only "1", so the header can
+// show Dashboard and ask who is signed in without making every visitor call the API.
+export const SIGNED_IN_COOKIE = "qubit_signed_in";
+// For sessions that began before the marker existed; a stale marker costs one 401, which clears it.
+const SIGNED_IN_MAX_AGE = 30 * 24 * 60 * 60;
 export const DEFAULT_API_ORIGIN = "https://cloud.usequbit.app";
 
 // Account creation, recovery and vault sync need the app's own cryptography; the web only manages.
@@ -90,6 +95,9 @@ export async function proxyApi(request, env, fetchImpl = fetch) {
   const response = new Response(method === "HEAD" ? null : upstream.body, { status: upstream.status, headers: out });
   if (path === "/api/v1/auth/logout" || upstream.status === 401) {
     response.headers.append("Set-Cookie", clearCookie());
+    response.headers.append("Set-Cookie", clearSignedIn());
+  } else if (token && upstream.ok && readCookie(request.headers.get("cookie"), SIGNED_IN_COOKIE) !== "1") {
+    response.headers.append("Set-Cookie", `${SIGNED_IN_COOKIE}=1; Secure; SameSite=Lax; Path=/; Max-Age=${SIGNED_IN_MAX_AGE}`);
   }
   return response;
 }
@@ -109,6 +117,7 @@ async function loginResponse(upstream, out) {
   delete json.token;
   out.set("content-type", "application/json");
   out.append("Set-Cookie", sessionCookie(token, expires));
+  out.append("Set-Cookie", `${SIGNED_IN_COOKIE}=1; Secure; SameSite=Lax; Path=/; Expires=${expires.toUTCString()}`);
   return new Response(JSON.stringify(json), { status: 200, headers: out });
 }
 
@@ -170,6 +179,10 @@ function sessionCookie(token, expires) {
 
 function clearCookie() {
   return `${SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
+}
+
+function clearSignedIn() {
+  return `${SIGNED_IN_COOKIE}=; Secure; SameSite=Lax; Path=/; Max-Age=0`;
 }
 
 function deny(status, error, message) {

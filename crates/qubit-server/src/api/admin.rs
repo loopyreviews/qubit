@@ -350,7 +350,7 @@ pub async fn test_email(
     Ok(Json(OkBody { ok: true }))
 }
 
-fn email_not_configured() -> ApiError {
+pub(super) fn email_not_configured() -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
         codes::EMAIL_NOT_CONFIGURED,

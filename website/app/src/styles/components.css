@@ -177,6 +177,13 @@
   user-select: none;
 }
 
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 .spinner {
   display: inline-block;
   flex-shrink: 0;

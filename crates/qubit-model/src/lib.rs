@@ -349,6 +349,9 @@ pub struct Member {
     pub status: MemberStatus,
     pub key_fingerprint: String,
     pub joined_at: DateTime<Utc>,
+    /// The profile picture (`/api/v1/users/<id>/avatar?v=<version>`), when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
 }
 
 /// Joining is two-step, as in Bitwarden: the invitee accepts (uploading nothing new; the server

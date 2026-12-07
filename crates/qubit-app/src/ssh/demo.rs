@@ -423,6 +423,7 @@ pub fn pad_org(s: &mut SshWorkspace) {
         status,
         key_fingerprint: fp.into(),
         joined_at: now - ChronoDuration::days(days),
+        avatar_url: None,
     };
     if s.org.members.len() <= 1 {
         s.org.members.extend([

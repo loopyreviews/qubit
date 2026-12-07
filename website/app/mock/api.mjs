@@ -67,7 +67,7 @@ export async function createMockApi({
   const memberView = (m) => {
     const u = byId(m.user_id);
     return {
-      member: { user_id: u.id, email: u.email, name: u.name, role: m.role, status: m.status, key_fingerprint: "QBT-D96C-A4A3-A49E-D0FE-75CD", joined_at: m.joined_at },
+      member: { user_id: u.id, email: u.email, name: u.name, role: m.role, status: m.status, key_fingerprint: "QBT-D96C-A4A3-A49E-D0FE-75CD", joined_at: m.joined_at, avatar_url: avatarUrl(u) },
       public_keys: publicKeys,
     };
   };
@@ -86,7 +86,11 @@ export async function createMockApi({
     has_customer: billing ? o.billing.has_customer : false,
     can_manage: role === "owner" || role === "admin",
   });
-  const accountView = (u) => ({ user_id: u.id, email: u.email, name: u.name, totp_enabled: u.totp, public_keys: publicKeys, kdf_salt: u.salt, kdf: KDF, is_admin: !!u.is_admin });
+  const avatarUrl = (u) => (u.avatar ? `/api/v1/users/${u.id}/avatar?v=${u.avatar.updated_at}` : undefined);
+  const accountView = (u) => ({ user_id: u.id, email: u.email, name: u.name, totp_enabled: u.totp, public_keys: publicKeys, kdf_salt: u.salt, kdf: KDF, is_admin: !!u.is_admin, avatar_url: avatarUrl(u) });
+  // Email changes waiting for their link: token -> { userId, email, expires }.
+  const emailChanges = new Map();
+  const AVATAR_TYPES = { "image/png": [0x89, 0x50, 0x4e, 0x47], "image/jpeg": [0xff, 0xd8, 0xff], "image/webp": [0x52, 0x49, 0x46, 0x46] };
   const session = (u, scope) => {
     const t = `qbs_${randomBytes(32).toString("base64url")}`;
     sessions.set(t, { userId: u.id, scope });
@@ -239,6 +243,20 @@ export async function createMockApi({
       return json(200, session(u, "full"));
     }
 
+    // POST /account/email/confirm: the emailed token is the proof, so no session is needed.
+    if (path === "/account/email/confirm" && method === "POST") {
+      const change = emailChanges.get(String(body?.token ?? ""));
+      if (!change || change.expires < Date.now()) {
+        return err(400, "email_link_invalid", "this link has expired or was already used");
+      }
+      if (Object.values(state.users).some((x) => x.email === change.email)) {
+        return err(409, "email_taken", "another account already uses that email");
+      }
+      emailChanges.delete(String(body.token));
+      byId(change.userId).email = change.email;
+      return json(200, { email: change.email });
+    }
+
     const auth = request.headers.get("authorization") ?? "";
     const current = sessions.get(auth.replace(/^Bearer\s+/i, ""));
     const me = current && byId(current.userId);
@@ -252,6 +270,66 @@ export async function createMockApi({
     }
     if (path === "/account" && method === "GET") {
       return json(200, accountView(me));
+    }
+    if (path === "/account/name" && method === "PUT") {
+      const name = String(body?.name ?? "").trim();
+      if (!name || [...name].length > 100 || /[\u0000-\u001f\u007f]/.test(name)) {
+        return err(400, "bad_request", "name must be 1-100 printable characters");
+      }
+      me.name = name;
+      return json(200, accountView(me));
+    }
+    if (path === "/account/avatar" && method === "PUT") {
+      const magic = AVATAR_TYPES[body?.content_type];
+      const bytes = Buffer.from(String(body?.data ?? ""), "base64");
+      if (!magic || !magic.every((b, i) => bytes[i] === b)) {
+        return err(400, "bad_request", "the picture must be a PNG, JPEG or WebP image");
+      }
+      if (bytes.length > 512 * 1024) {
+        return err(400, "bad_request", "the picture must be 512 KB or smaller");
+      }
+      me.avatar = { content_type: body.content_type, bytes, updated_at: Date.now() };
+      return json(200, { avatar_url: avatarUrl(me) });
+    }
+    if (path === "/account/avatar" && method === "DELETE") {
+      delete me.avatar;
+      return ok();
+    }
+    const avatarPath = /^\/users\/([^/]+)\/avatar$/.exec(path);
+    if (avatarPath && method === "GET") {
+      const u = byId(avatarPath[1]);
+      const shares = u && (u.id === me.id || state.orgs.some((o) => o.members.some((m) => m.user_id === me.id) && o.members.some((m) => m.user_id === u.id)));
+      if (!shares || !u.avatar) {
+        return err(404, "not_found", "no picture");
+      }
+      return new Response(u.avatar.bytes, { status: 200, headers: { "content-type": u.avatar.content_type, "cache-control": "private, max-age=31536000, immutable" } });
+    }
+    if (path === "/account/email" && method === "POST") {
+      if (current.scope === "web") {
+        return err(403, "password_required", "sign in with your master password to change your email");
+      }
+      const next = String(body?.email ?? "").trim().toLowerCase();
+      if (!/^[^@\s]+@[^.\s][^\s]*\.[^\s]+$/.test(next)) {
+        return err(400, "bad_request", "invalid email address");
+      }
+      if (next === me.email) {
+        return err(400, "bad_request", "that's already your email");
+      }
+      if (Object.values(state.users).some((x) => x.email === next)) {
+        return err(409, "email_taken", "another account already uses that email");
+      }
+      const t = `qbe_${randomBytes(32).toString("base64url")}`;
+      emailChanges.set(t, { userId: me.id, email: next, expires: Date.now() + 30 * 60_000 });
+      console.log(`[mock] confirm ${next}: ${siteOrigin}/account?confirm_email=${t}`);
+      return ok();
+    }
+    if (path === "/account/sessions/revoke-all" && method === "POST") {
+      for (const [t, sess] of sessions) {
+        if (sess.userId === me.id) {
+          sessions.delete(t);
+        }
+      }
+      return ok();
     }
 
     if (path.startsWith("/admin/")) {

@@ -133,7 +133,7 @@ function AccountMenu() {
   return (
     <>
       <button ref={trigger} type="button" className="avatar-btn" aria-label="Account" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Avatar name={name} size={28} />
+        <Avatar name={name} src={account.avatar_url} size={28} />
       </button>
       <Menu anchor={trigger} open={open} onClose={() => setOpen(false)} label="Account" width={248} align="end">
         <div className="menu-person">

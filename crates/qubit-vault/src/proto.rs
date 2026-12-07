@@ -74,6 +74,10 @@ pub mod codes {
     pub const MAGIC_LINK_INVALID: &str = "magic_link_invalid";
     /// A web (email link) session tried something that needs a master-password sign-in (HTTP 403).
     pub const PASSWORD_REQUIRED: &str = "password_required";
+    /// Another account already uses that email address (HTTP 409).
+    pub const EMAIL_TAKEN: &str = "email_taken";
+    /// An email-change link that expired, was used, or never existed.
+    pub const EMAIL_LINK_INVALID: &str = "email_link_invalid";
     pub const INTERNAL: &str = "internal";
 }
 
@@ -232,6 +236,9 @@ pub struct AccountBundle {
     /// Server administrator (set up the server, manages its email provider).
     #[serde(default)]
     pub is_admin: bool,
+    /// The profile picture (`/api/v1/users/<id>/avatar?v=<version>`), when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

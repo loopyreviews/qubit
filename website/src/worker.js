@@ -18,6 +18,8 @@ const SECURITY_HEADERS = {
     "default-src 'none'",
     "img-src 'self' data:",
     "script-src 'self'",
+    // site.js asks /api/v1/account who is signed in, for the header's avatar.
+    "connect-src 'self'",
     "style-src 'self'",
     "font-src 'self'",
     "base-uri 'none'",

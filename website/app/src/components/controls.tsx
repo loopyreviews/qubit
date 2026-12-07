@@ -112,10 +112,11 @@ export function initials(name: string) {
     .join("");
 }
 
-export function Avatar({ name, size = 30, children }: { name: string; size?: number; children?: ReactNode }) {
+/** Initials on the name's colour, or the uploaded picture (`src`) when there is one. */
+export function Avatar({ name, src, size = 30, children }: { name: string; src?: string; size?: number; children?: ReactNode }) {
   return (
     <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.4, background: avatarColor(name) }} aria-hidden="true">
-      {initials(name)}
+      {src ? <img className="avatar-img" src={src} alt="" draggable={false} /> : initials(name)}
       {children}
     </span>
   );

@@ -33,6 +33,8 @@ export interface Account {
   public_keys: PublicKeys;
   /** Server administrator (set up the server, manages its email provider). */
   is_admin?: boolean;
+  /** The uploaded profile picture (`/api/v1/users/{id}/avatar?v=…`); initials when absent. */
+  avatar_url?: string;
 }
 
 export interface Org {
@@ -51,6 +53,7 @@ export interface Member {
   status: MemberStatus;
   key_fingerprint: string;
   joined_at: string;
+  avatar_url?: string;
 }
 
 export interface MemberWithKeys {

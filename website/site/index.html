@@ -65,6 +65,8 @@
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M17 7 7 17M8 7h9v9"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4.5v15M5.5 13 12 19.5 18.5 13"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><path d="M8 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-2M9 12h12l-3-3M18 15l3-3"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
   </g>
 </svg>
@@ -72,12 +74,11 @@
 <header class="top" id="top">
   <a class="brand" href="/" aria-label="Qubit home"><svg class="mark" aria-hidden="true"><use href="#mark"/></svg><svg class="wordmark" aria-hidden="true"><use href="#wordmark"/></svg></a>
   <nav class="nav" aria-label="Links">
-    <a href="#pricing">Pricing</a>
-    <a href="/blog">Blog</a>
     <a class="ext" href="https://docs.usequbit.app">Docs</a>
-    <a class="signin" href="/signin">Sign in</a>
-    <a class="btn btn-sm btn-grey" href="https://github.com/loopyreviews/qubit">GitHub</a>
-    <a class="btn btn-sm btn-mac" href="/download?auto"><svg class="ico ico-line ico-down" aria-hidden="true"><use href="#i-down"/></svg>Download</a>
+    <a href="#pricing">Pricing</a>
+    <a href="/download?auto">Download</a>
+    <a class="btn btn-sm btn-mac nav-cta" href="/signin" data-signed-in-href="/orgs" data-signed-in-label="Dashboard">Sign in</a>
+    <button class="nav-avatar" type="button" aria-label="Account" aria-haspopup="menu" aria-expanded="false" hidden><span class="avatar"></span></button>
   </nav>
 </header>
 

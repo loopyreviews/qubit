@@ -14,8 +14,8 @@ import { deriveAuthKey } from "../src/auth/derive.ts";
 
 
 const WEBSITE = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const MOCK_PORT = 8791;
-const RELAY_PORT = 8790;
+const MOCK_PORT = Number(process.env.MOCK_PORT ?? 8791);
+const RELAY_PORT = Number(process.env.RELAY_PORT ?? 8790);
 const WORKER_PORT = Number(process.env.WORKER_PORT ?? 8787);
 // The server speaks plain HTTP (TLS ends at the gateway) and treats every request as https, so the
 // browser's Origin is the https one.
@@ -97,8 +97,8 @@ try {
     const r = await get("/");
     const html = await r.text();
     const csp = r.headers.get("content-security-policy") ?? "";
-    check("/ serves the marketing page", r.status === 200 && html.includes('class="signin" href="/signin"'));
-    check("/ keeps the marketing CSP (no wasm, no connect-src)", csp.includes("script-src 'self'") && !csp.includes("wasm") && !csp.includes("connect-src"));
+    check("/ serves the marketing page, Sign in in its header", r.status === 200 && /class="btn btn-sm btn-mac nav-cta" href="\/signin"/.test(html));
+    check("/ keeps the marketing CSP (no wasm, connect-src only to itself)", csp.includes("script-src 'self'") && !csp.includes("wasm") && csp.includes("connect-src 'self'") && !/connect-src [^;]*(https?:|\*)/.test(csp));
     check("/ Get Business goes to /signin?next=billing", html.includes('href="/signin?next=billing"'));
     check("/ links the docs and the blog's posts", html.includes('href="https://docs.usequbit.app"') && html.includes('class="post-card" href="/blog/qubit-vs-termius"'));
   }
@@ -237,6 +237,12 @@ try {
       cookie,
     );
     check("upstream Set-Cookie is dropped", !setCookies.some((c) => c.startsWith("upstream_tracker")), setCookies.join(" | "));
+    const marker = setCookies.find((c) => c.startsWith("qubit_signed_in="));
+    check(
+      "login sets the readable qubit_signed_in=1 marker, expiring with the session",
+      !!marker && /^qubit_signed_in=1;/.test(marker) && !/HttpOnly/.test(marker) && /Secure/.test(marker) && marker.match(/Expires=[^;]+/)?.[0] === cookie.match(/Expires=[^;]+/)?.[0],
+      marker,
+    );
     const sent = seen.at(-1)?.headers ?? {};
     check("login sends no Authorization or Cookie upstream", !sent.authorization && !sent.cookie, JSON.stringify(sent));
   }
@@ -250,7 +256,12 @@ try {
     check("cookie -> Bearer: GET /api/v1/account 200", r.status === 200 && acct.email === "ada@acme.dev", `${r.status}`);
     check("upstream gets Bearer from the cookie, not the browser's Authorization", sent.authorization === `Bearer ${token}`, sent.authorization);
     check("upstream gets no Cookie header", !sent.cookie);
-    check("upstream Set-Cookie dropped on API calls", !r.headers.getSetCookie().length, r.headers.getSetCookie().join(" | "));
+    // A session from before the marker existed gets one; nothing from upstream gets through.
+    check("upstream Set-Cookie dropped on API calls", !r.headers.getSetCookie().some((c) => c.startsWith("upstream_tracker")), r.headers.getSetCookie().join(" | "));
+    check("a session without the marker gets qubit_signed_in=1", r.headers.getSetCookie().some((c) => /^qubit_signed_in=1;.*Max-Age=\d+/.test(c)), r.headers.getSetCookie().join(" | "));
+    const again = await get("/api/v1/account", { cookie: `${jar}; qubit_signed_in=1` });
+    await again.arrayBuffer();
+    check("with the marker, an API call sets no cookie", !again.headers.getSetCookie().length, again.headers.getSetCookie().join(" | "));
 
     const orgs = await (await get("/api/v1/orgs", { cookie: jar })).json();
     const acme = orgs.find((o) => o.name === "Acme");
@@ -260,6 +271,7 @@ try {
     const anon = await get("/api/v1/account");
     await anon.arrayBuffer();
     check("no cookie -> 401 and the cookie is cleared", anon.status === 401 && anon.headers.getSetCookie().some((c) => c.startsWith("qubit_session=;") && /Max-Age=0/.test(c)));
+    check("a 401 clears the qubit_signed_in marker", anon.headers.getSetCookie().some((c) => c.startsWith("qubit_signed_in=;") && /Max-Age=0/.test(c)));
 
     const role = await fetch(`${SITE}/api/v1/orgs/${acme.id}/members/x/role`, { method: "PUT", headers: { cookie: jar, "content-type": "application/json" }, body: '{"role":"admin"}' });
     await role.arrayBuffer();

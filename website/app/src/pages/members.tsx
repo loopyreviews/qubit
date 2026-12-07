@@ -126,7 +126,7 @@ export function MembersPage({ org }: { org: Org }) {
               const canEdit = manage && !isMe && !(m.role === "owner" && org.my_role !== "owner");
               return (
                 <div key={m.user_id} className="row row-member">
-                  <Avatar name={displayName(m)} size={30} />
+                  <Avatar name={displayName(m)} src={m.avatar_url} size={30} />
                   <div className="row-main">
                     <div className="row-line">
                       <span className="row-name">{displayName(m)}</span>

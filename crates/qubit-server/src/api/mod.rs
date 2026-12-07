@@ -4,6 +4,7 @@ mod account;
 mod admin;
 pub mod billing;
 mod orgs;
+mod profile;
 mod ssh;
 mod sync;
 
@@ -48,6 +49,12 @@ pub fn router() -> Router<AppState> {
         .route("/auth/recover/start", post(account::recover_start))
         .route("/auth/recover/finish", post(account::recover_finish))
         .route("/account", get(account::get_account))
+        .route("/account/name", put(profile::put_name))
+        .route("/account/avatar", put(profile::put_avatar).delete(profile::delete_avatar))
+        .route("/users/{id}/avatar", get(profile::get_avatar))
+        .route("/account/email", post(profile::request_email_change))
+        .route("/account/email/confirm", post(profile::confirm_email_change))
+        .route("/account/sessions/revoke-all", post(profile::revoke_all_sessions))
         .route("/account/totp/begin", post(account::totp_begin))
         .route("/account/totp/confirm", post(account::totp_confirm))
         .route("/sync/state", get(sync::state))
@@ -96,11 +103,19 @@ pub struct UserRow {
     pub totp_last_step: i64,
     pub personal_vault_id: Uuid,
     pub is_admin: bool,
+    /// The profile picture's `updated_at`, when there is one.
+    pub avatar_version: Option<i64>,
 }
 
 const USER_COLS: &str = "id, email, name, kdf_salt, kdf_params, auth_hash, recovery_auth_hash, \
     wrapped_user_key, recovery_wrapped_user_key, public_keys, encrypted_private_keys, \
-    key_fingerprint, totp_secret, totp_pending, totp_last_step, personal_vault_id, is_admin";
+    key_fingerprint, totp_secret, totp_pending, totp_last_step, personal_vault_id, is_admin, \
+    (SELECT a.updated_at FROM avatars a WHERE a.user_id = users.id) AS avatar_version";
+
+/// Where a user's profile picture is served; the version makes each upload a new, cacheable URL.
+pub fn avatar_url(user: Uuid, version: Option<i64>) -> Option<String> {
+    version.map(|v| format!("/api/v1/users/{user}/avatar?v={v}"))
+}
 
 fn user_from_row(r: &sqlx::any::AnyRow) -> anyhow::Result<UserRow> {
     Ok(UserRow {
@@ -121,6 +136,7 @@ fn user_from_row(r: &sqlx::any::AnyRow) -> anyhow::Result<UserRow> {
         totp_last_step: r.try_get("totp_last_step")?,
         personal_vault_id: get_uuid(r, "personal_vault_id")?,
         is_admin: r.try_get::<i64, _>("is_admin")? != 0,
+        avatar_version: r.try_get("avatar_version")?,
     })
 }
 
@@ -157,6 +173,7 @@ pub fn bundle(u: &UserRow) -> AccountBundle {
         totp_enabled: u.totp_secret.is_some(),
         personal_vault_id: u.personal_vault_id,
         is_admin: u.is_admin,
+        avatar_url: avatar_url(u.id, u.avatar_version),
     }
 }
 
