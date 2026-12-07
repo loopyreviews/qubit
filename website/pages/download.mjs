@@ -6,7 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chrome, esc, head } from "../blog/render.mjs";
 
-const BASE = "https://downloads.tryloopy.app/desktop/qubit/latest";
+const BASE = "https://downloads.usequbit.app/latest";
 const DOCS = "https://docs.usequbit.app";
 
 /** Every build, in picker order. `steps` names the set of install steps it shows. */

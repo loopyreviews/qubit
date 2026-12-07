@@ -24,13 +24,13 @@ use std::process::Command;
 use std::time::Duration;
 
 #[cfg(target_os = "macos")]
-const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/latest.json";
+const FEED_URL: &str = "https://downloads.usequbit.app/latest.json";
 #[cfg(windows)]
-const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/windows/latest.json";
+const FEED_URL: &str = "https://downloads.usequbit.app/windows/latest.json";
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/linux/latest-aarch64.json";
+const FEED_URL: &str = "https://downloads.usequbit.app/linux/latest-aarch64.json";
 #[cfg(all(target_os = "linux", not(target_arch = "aarch64")))]
-const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/linux/latest-x86_64.json";
+const FEED_URL: &str = "https://downloads.usequbit.app/linux/latest-x86_64.json";
 /// The browser version is served by its host, which updates with the desktop app.
 #[cfg(target_family = "wasm")]
 const FEED_URL: &str = "";

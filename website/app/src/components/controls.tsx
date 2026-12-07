@@ -34,7 +34,7 @@ export function IconButton({ icon, label, className, ...rest }: ComponentProps<"
   );
 }
 
-const LATEST = "https://downloads.tryloopy.app/desktop/qubit/latest";
+const LATEST = "https://downloads.usequbit.app/latest";
 
 /** The build for this computer: the Mac and Windows installers directly, Linux's choice of .deb
  * or AppImage on the site's download page. */

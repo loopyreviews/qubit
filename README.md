@@ -12,9 +12,9 @@
 
 A fast, native macOS Kubernetes IDE built in Rust with [GPUI](https://www.gpui.rs/), [Ghostty VT](https://ghostty.org/), and [kube-rs](https://kube.rs/).
 
-Website: [usequbit.app](https://usequbit.app) · Download: [Qubit-macOS-arm64.dmg](https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg)
+Website: [usequbit.app](https://usequbit.app) · Download: [Qubit-macOS-arm64.dmg](https://downloads.usequbit.app/latest/Qubit-macOS-arm64.dmg)
 
-Qubit keeps itself up to date: it checks `downloads.tryloopy.app/desktop/qubit/latest.json` at launch and every four hours, downloads a newer release in the background, and installs it when you restart or quit. It only installs builds that pass Gatekeeper and carry Loopy's Developer ID (team `A8X2693XRP`).
+Qubit keeps itself up to date: it checks `downloads.usequbit.app/latest.json` at launch and every four hours, downloads a newer release in the background, and installs it when you restart or quit. It only installs builds that pass Gatekeeper and carry Loopy's Developer ID (team `A8X2693XRP`).
 
 ## Features
 
