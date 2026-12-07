@@ -1,0 +1,102 @@
+/* The docs' tokens. The shared ones mirror src/styles/base.css (which mirrors
+   crates/qubit-ui/src/theme.rs), so the docs read as the same product as the site, the app and
+   the dashboard; the docs-only ones follow. */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../../assets/inter.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: light;
+  --page: #ffffff;
+  --pane: #f2f2f0;
+  --ink: #181d16;
+  --muted: #646c60;
+  --faint: #8c9389;
+  --rule: rgba(24, 29, 22, 0.1);
+  --chip: rgba(24, 29, 22, 0.06);
+  --mac-bg: #141513;
+  --mac-ink: #ffffff;
+  --grey-bg: rgba(24, 29, 22, 0.07);
+  --grey-ink: #4f554b;
+  --glass-rule: rgba(24, 29, 22, 0.08);
+  --focus: #2a78c8;
+  --brand-mark: #4a9ae0;
+  --brand-sliver: #a8d0f6;
+  --brand-ink: #16305a;
+  --card: #ffffff;
+  --shot-ring: rgba(24, 29, 22, 0.12);
+
+  /* Docs. */
+  --header-h: 56px;
+  --bar: rgba(255, 255, 255, 0.82);
+  --chip-strong: rgba(24, 29, 22, 0.085);
+  --pane-hover: #eaeae7;
+  --nav-ink: #4c5348;
+  --link: #1f6bb8;
+  --link-line: rgba(31, 107, 184, 0.35);
+  --code-bg: #f6f6f4;
+  --code-rule: rgba(24, 29, 22, 0.07);
+  --pill: #ffffff;
+  --pill-shadow: 0 1px 2px rgba(20, 24, 18, 0.12), 0 0 0 0.5px rgba(20, 24, 18, 0.06);
+  --overlay: rgba(14, 16, 13, 0.22);
+  --panel: rgba(255, 255, 255, 0.97);
+  --panel-shadow: 0 24px 60px -12px rgba(20, 24, 40, 0.28), 0 0 0 1px rgba(24, 29, 22, 0.06);
+  --note: #2a78c8;
+  --tip: #18934a;
+  --warning: #d9730d;
+  /* Solid badge red, white text 4.8:1. */
+  --red: #d42a2a;
+  --scroll-thumb: rgba(24, 29, 22, 0.18);
+  --scroll-thumb-hover: rgba(24, 29, 22, 0.32);
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #000000;
+    --pane: #141415;
+    --ink: #f0f0f2;
+    --muted: #8e8e94;
+    --faint: #6b6b71;
+    --rule: rgba(240, 240, 242, 0.1);
+    --chip: rgba(240, 240, 242, 0.08);
+    --mac-bg: #ececea;
+    --mac-ink: #111211;
+    --grey-bg: rgba(255, 255, 255, 0.09);
+    --grey-ink: #b4b4b8;
+    --glass-rule: rgba(255, 255, 255, 0.09);
+    --focus: #5aa8ee;
+    --brand-sliver: #2a6fb8;
+    --brand-ink: #b5d6f7;
+    --card: #1e1e20;
+    --shot-ring: rgba(255, 255, 255, 0.12);
+
+    --bar: rgba(0, 0, 0, 0.78);
+    --chip-strong: rgba(240, 240, 242, 0.12);
+    --pane-hover: #1c1c1e;
+    --nav-ink: #a6a6ab;
+    --link: #6cb2f0;
+    --link-line: rgba(108, 178, 240, 0.4);
+    --code-bg: #0f0f10;
+    --code-rule: rgba(240, 240, 242, 0.08);
+    --pill: #2c2c2f;
+    --pill-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --overlay: rgba(0, 0, 0, 0.55);
+    --panel: rgba(28, 28, 30, 0.96);
+    --panel-shadow: 0 24px 70px -10px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --note: #5aa8ee;
+    --tip: #34c46e;
+    --warning: #f59a3c;
+    --red: #d42a2a;
+    --scroll-thumb: rgba(240, 240, 242, 0.18);
+    --scroll-thumb-hover: rgba(240, 240, 242, 0.32);
+  }
+}

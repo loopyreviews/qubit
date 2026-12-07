@@ -1,0 +1,78 @@
+---
+title: Hosts
+description: Add, import, group and connect to the servers you SSH into.
+icon: server
+---
+
+<img className="hero light-only" src="/docs/images/hero/hosts-light.webp" alt="Qubit's Hosts view with production, database and staging groups" />
+<img className="hero dark-only" src="/docs/images/hero/hosts-dark.webp" alt="Qubit's Hosts view with production, database and staging groups" />
+
+**Hosts** lists every server in your vault, grouped, with tags, when you last connected, and a
+status dot for hosts with an open session. Switch between the list and the grid at the top right,
+and type in **Filter…** to narrow it down.
+
+## Add a host
+
+Choose **New host** (⌘N). The editor opens beside the list and saves as you type.
+
+<img className="shot window light-only" src="/docs/images/app/ssh-editor-light.webp" alt="The host editor open on db-primary, beside the host list" />
+<img className="shot window dark-only" src="/docs/images/app/ssh-editor-dark.webp" alt="The host editor open on db-primary, beside the host list" />
+
+| Field | |
+| --- | --- |
+| **Label** | The name you'll see and search for. |
+| **Address**, **Port** | Hostname or IP, and the SSH port (22 unless you change it). |
+| **Username**, **Password** | Leave the password empty to sign in with a key. |
+| **Identity** | A saved username with a password or key, shared by many hosts. See [Keys and identities](/docs/app/keys). |
+| **Key** | A key from your keychain. **No key** falls back to ssh-agent. |
+| **Use org certificate** | Sign in with a short-lived [SSH certificate](/docs/teams/ssh-certificates) from your organization. |
+| **Group** | Where the host is listed. **New group** makes one. |
+| **Jump host** | Another host to connect through, or **Direct**. |
+| **Startup snippet** | A [snippet](/docs/app/snippets) to run when the session opens. |
+| **Environment** | Variables to send to the server. |
+| **Keepalive (seconds)** | Overrides the default in [Settings](/docs/app/settings). |
+| **Agent forwarding** | Forward your ssh-agent to the host. |
+| **Color**, **Tags**, **Notes** | For finding it again. |
+
+Choose **Connect** in the editor, double-click the host, or select it and press Return to open a
+[terminal](/docs/app/terminal).
+
+## Import from ~/.ssh/config
+
+Choose **Import**. Qubit reads your `~/.ssh/config` and lists what it found; choose **Import N
+hosts** to add them.
+
+## Groups
+
+Groups can be nested (**Production / Databases** in the picture). A group can carry a colour and a
+default identity, so the hosts in it sign in the same way. Hosts without a group are listed under
+**Ungrouped**.
+
+## Host actions
+
+Right-click a host, or use its **⋯** menu:
+
+- **Connect**, **Connect in new tab**
+- **Edit**, **Duplicate**
+- **Copy ssh command**
+- **Delete**, which removes it from the vault on every device
+
+In a shared vault, everyone with access sees your changes on their next sync.
+
+## Host keys
+
+The first time you connect to a host, Qubit asks you to trust its key. Compare the fingerprint with
+the server's before you choose **Trust**.
+
+<img className="shot light-only" src="/docs/images/app/ssh-hostkey-light.webp" alt="Trust this host? sheet with the host key fingerprint" />
+<img className="shot dark-only" src="/docs/images/app/ssh-hostkey-dark.webp" alt="Trust this host? sheet with the host key fingerprint" />
+
+If a host's key later changes, Qubit stops and shows the key it **Trusted before** and the one
+**Presented now**. Someone may be intercepting the connection. Choose **Trust new key** only when
+you know why it changed, for example a rebuilt server.
+
+<img className="shot light-only" src="/docs/images/app/ssh-hostkey-changed-light.webp" alt="The host key changed warning, with the old and new fingerprints" />
+<img className="shot dark-only" src="/docs/images/app/ssh-hostkey-changed-dark.webp" alt="The host key changed warning, with the old and new fingerprints" />
+
+Trusted keys are kept in your vault under **Known hosts**. Choose **Import** there to bring in
+`~/.ssh/known_hosts`; hashed entries are skipped.

@@ -1,0 +1,18 @@
+---
+title: Argo CD
+description: See every Argo CD application in a cluster and its sync and health state.
+icon: git-branch
+---
+
+<img className="shot window light-only" src="/docs/images/app/k8s-argo-light.webp" alt="Argo CD applications drawn as coloured blocks, grouped by ApplicationSet and project" />
+<img className="shot window dark-only" src="/docs/images/app/k8s-argo-dark.webp" alt="Argo CD applications drawn as coloured blocks, grouped by ApplicationSet and project" />
+
+**Argo CD**, under **GitOps** in the sidebar, reads the cluster's Argo CD `Application` resources
+and draws each one as a block. Blocks are grouped by their ApplicationSet, parent app or project.
+
+The chips at the top count applications by state: **Synced**, **OutOfSync**, **Progressing**,
+**Degraded** and **Missing**. Click an application to inspect it like any other resource.
+
+The view reads; it doesn't sync. Sync from Argo CD itself.
+
+If the cluster has no `Application` resources, the view says **No Argo CD apps**.

@@ -1,0 +1,43 @@
+---
+title: Two-factor
+description: Ask for a code from an authenticator app when you sign in on a new device.
+icon: smartphone
+---
+
+Two-factor adds a 6-digit code from an authenticator app to signing in on a new Mac or in the web
+dashboard. It needs a sync server, Qubit Cloud or your own.
+
+## Turn it on
+
+<Steps>
+  <Step title="Open Settings">
+    Open **Settings** (⌘,) and choose **Account**. Under **Security**, next to **Two-factor**,
+    choose **Turn on**.
+  </Step>
+  <Step title="Add the secret to your authenticator">
+    The **Two-factor authentication** sheet shows a secret. Add it to your authenticator app, or
+    choose **Copy otpauth link** and open the link on a device that has one.
+
+    <img className="shot light-only" src="/docs/images/app/ssh-modal-totp-light.webp" alt="The Two-factor authentication sheet with the secret, Copy otpauth link and a Code field" />
+    <img className="shot dark-only" src="/docs/images/app/ssh-modal-totp-dark.webp" alt="The Two-factor authentication sheet with the secret, Copy otpauth link and a Code field" />
+  </Step>
+  <Step title="Confirm with a code">
+    Type the code your app shows into **Code** and choose **Turn on**.
+  </Step>
+</Steps>
+
+From then on, signing in asks for a **Two-factor code** after your master password. Your
+[Profile](/docs/dashboard/profile) in the web dashboard shows whether it's on; you can only turn it on
+from the app.
+
+## How codes are checked
+
+- Codes are standard TOTP, accepted within ±30 seconds of the server's clock.
+- Each code works once.
+- The TOTP secret is stored on the server encrypted under the server's `QUBIT_SECRET_KEY`.
+
+<Note>
+  On a self-hosted server, two-factor depends on `QUBIT_SECRET_KEY`. Restore a database without the
+  right key and two-factor sign-in fails for everyone who turned it on. See
+  [Backups](/docs/self-hosting/backups).
+</Note>

@@ -1,0 +1,47 @@
+---
+title: Quickstart
+description: From download to your first SSH session in a few minutes.
+icon: rocket
+---
+
+<Steps>
+  <Step title="Install Qubit">
+    [Download Qubit for macOS](https://downloads.usequbit.app/latest/Qubit-macOS-arm64.dmg),
+    open the disk image and drag **Qubit** to **Applications**. Open it; a short welcome tour
+    follows.
+  </Step>
+  <Step title="Create your vault">
+    Switch to **SSH** in the top bar. Choose where your vault lives: **Qubit Cloud** (the default,
+    synced and end-to-end encrypted), **Self-hosted** for your own server, or **This Mac only**.
+    Enter your name, email and a master password, then choose **Create account**.
+
+    <img className="shot window light-only" src="/docs/images/app/ssh-onboarding-light.webp" alt="Creating an account with Qubit Cloud" />
+    <img className="shot window dark-only" src="/docs/images/app/ssh-onboarding-dark.webp" alt="Creating an account with Qubit Cloud" />
+  </Step>
+  <Step title="Save your recovery kit">
+    Qubit shows your recovery key once. Store it offline. Nobody can reset your master password
+    for you, Qubit included. See [Recovery key](/docs/security/recovery-key).
+  </Step>
+  <Step title="Add a host">
+    Choose **Import** to bring in the hosts from your `~/.ssh/config`, or **New host** (⌘N) to add
+    one by hand: a **Label**, the **Address**, a **Username**, and a key or password.
+
+    <img className="shot window light-only" src="/docs/images/app/ssh-editor-light.webp" alt="The host editor beside the host list" />
+    <img className="shot window dark-only" src="/docs/images/app/ssh-editor-dark.webp" alt="The host editor beside the host list" />
+  </Step>
+  <Step title="Connect">
+    Choose **Connect**. The first time, compare the host key's fingerprint with the server's and
+    choose **Trust**. Your session opens in a terminal tab.
+  </Step>
+</Steps>
+
+## Next
+
+<Columns cols={2}>
+  <Card title="Kubernetes" icon="ship-wheel" href="/docs/app/kubernetes">
+    Switch to **Kubernetes**: Qubit reads your kubeconfig.
+  </Card>
+  <Card title="Invite your team" icon="user-plus" href="/docs/teams/organizations">
+    Create an organization and share hosts and keys.
+  </Card>
+</Columns>

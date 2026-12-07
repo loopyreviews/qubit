@@ -1,0 +1,104 @@
+---
+title: Self-hosting
+description: Run your own Qubit server for your team's vaults, organizations and SSH certificates.
+icon: server
+---
+
+Qubit syncs through `qubit-server`. You can use [Qubit Cloud](/docs/cloud/plans) at
+`cloud.usequbit.app`, or run the same server yourself. A self-hosted server has every team feature
+and no billing: organizations can have as many members as they like.
+
+The server is zero-knowledge for vault contents. Everything is encrypted on your Mac before it is
+uploaded, and the server never sees your master password or your keys. It does see some metadata,
+and it holds one secret of its own, each organization's SSH certificate authority. See
+[What the server can see](/docs/security/what-the-server-sees).
+
+## What you run
+
+| | |
+| --- | --- |
+| Image | `ghcr.io/loopyreviews/qubit-server`, for `linux/amd64` and `linux/arm64` |
+| Tags | The full git commit SHA of every build of `main`, plus `latest`. Pin a SHA in production. |
+| Database | SQLite (one instance, nothing to set up) or [PostgreSQL](/docs/self-hosting/postgresql) (several replicas) |
+| Ports | `8787` for the app, the API and the web dashboard. `9787` for Prometheus metrics; keep it private. |
+| Required setting | `QUBIT_SECRET_KEY`, base64 of 32 random bytes |
+
+The image is distroless, runs as uid `65532`, works with a read-only root filesystem and writes
+only to `/data`. It includes the web dashboard, so the same address serves the
+[first-run setup](/docs/self-hosting/first-run-setup), sign-in and the admin
+[Server page](/docs/self-hosting/server-page).
+
+## Pick a way to run it
+
+<Columns cols={3}>
+  <Card title="Docker" icon="container" href="/docs/self-hosting/docker">
+    One container and a volume.
+  </Card>
+  <Card title="Docker Compose" icon="layers" href="/docs/self-hosting/docker-compose">
+    SQLite or PostgreSQL, from the files in `deploy/`.
+  </Card>
+  <Card title="Kubernetes" icon="ship-wheel" href="/docs/self-hosting/kubernetes">
+    The Helm chart in `deploy/helm/qubit-server`.
+  </Card>
+</Columns>
+
+To use Qubit's Kubernetes views from a browser, run the [web app](/docs/self-hosting/web-app) next to
+the server: `ghcr.io/loopyreviews/qubit-app-web`, read-only by default.
+
+## The steps
+
+<Steps>
+  <Step title="Generate the secret key">
+    ```bash
+    openssl rand -base64 32
+    # or: docker run --rm ghcr.io/loopyreviews/qubit-server gen-secret
+    ```
+
+    Keep it in your password manager and in your backups. It is the one value you can't lose:
+    see [Backups](/docs/self-hosting/backups).
+  </Step>
+  <Step title="Start the server">
+    With [Docker](/docs/self-hosting/docker), [Docker Compose](/docs/self-hosting/docker-compose) or
+    [Helm](/docs/self-hosting/kubernetes). Set `QUBIT_PUBLIC_URL` to the address people will use, for
+    example `https://qubit.example.com`.
+  </Step>
+  <Step title="Put TLS in front">
+    The server speaks plain HTTP. Terminate TLS at a reverse proxy, ingress or load balancer, and
+    set `QUBIT_TRUST_PROXY=true` so audit logs and rate limits see real client IPs. Always use
+    HTTPS on the public internet: payloads are end-to-end encrypted, but session tokens and
+    metadata are not.
+  </Step>
+  <Step title="Create the admin account">
+    The server prints a one-time setup link in its log. Open it and follow the
+    [first-run setup](/docs/self-hosting/first-run-setup): your account, your recovery key, and email.
+  </Step>
+  <Step title="Connect the app">
+    In Qubit, sign in with **Self-hosted** and your server's address. See
+    [Your account](/docs/app/account#use-a-self-hosted-server).
+  </Step>
+</Steps>
+
+<Tip>
+  When everyone has an account, set `QUBIT_ALLOW_SIGNUPS=false`. Invited people can still join an
+  organization, but they need an existing account, so create accounts before you turn sign-ups off.
+</Tip>
+
+## Endpoints
+
+| Port | Path | Purpose |
+| --- | --- | --- |
+| 8787 | `GET /healthz` | Liveness: the process is up. |
+| 8787 | `GET /readyz` | Readiness: 200 when the database answers and `QUBIT_SECRET_KEY` matches it, 503 otherwise. |
+| 8787 | `/setup`, `/signin`, `/admin`, `/account`, `/orgs/…` | The web dashboard, when the server serves it (`QUBIT_WEB_DIR`). |
+| 8787 | `GET /invite/<token>` | Landing page for emailed invite links. |
+| 8787 | `/api/v1/…` | The API the app and the dashboard use. |
+| 8787 | `GET /api/v1/orgs/<org>/ca.pub` | An organization's SSH CA public key. No sign-in needed. |
+| 8787 | `POST /webhooks/stripe` | Stripe's webhook, only when billing is on (Qubit Cloud). |
+| 9787 | `GET /metrics` | Prometheus metrics: requests by status class, sign-ins, pushes, certificates issued. |
+
+Sync request bodies are limited to 32 MB; other requests to 2 MB.
+
+On `SIGTERM` the server stops accepting connections and gives requests in flight up to 25 seconds
+to finish. Give it a grace period of at least 30 seconds; the compose file and the Helm chart
+already do. The server never closes idle keep-alive connections itself, so your proxy decides when
+pooled connections end.
