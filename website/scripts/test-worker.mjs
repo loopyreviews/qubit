@@ -1,11 +1,11 @@
-// Runs the real web server (website/server.mjs, which wraps server/worker.js) against the built dist/
-// and the mock API, and checks routing, headers, the cookie <-> bearer swap and CSRF.
-//   cd website && npm run build && cd app && node scripts/test-worker.mjs
-// A recording relay sits between the Worker and the mock so the test can see exactly what the
-// Worker sends upstream, and it adds an upstream Set-Cookie the Worker must drop.
+// Runs the built site (Next's standalone server, .next/standalone/server.js) against the mock API and
+// checks routing, headers, the cookie <-> bearer swap and CSRF.
+//   cd website && npm run build && npm test
+// A recording relay sits between the site and the mock so the test can see exactly what the site
+// sends upstream, and it adds an upstream Set-Cookie the site must drop.
 import { spawn } from "node:child_process";
 import { readdir } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -13,11 +13,11 @@ import { startMock } from "../mock/server.mjs";
 import { deriveAuthKey } from "../src/dashboard/auth/derive.ts";
 
 
-const WEBSITE = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const WEBSITE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MOCK_PORT = Number(process.env.MOCK_PORT ?? 8791);
 const RELAY_PORT = Number(process.env.RELAY_PORT ?? 8790);
 const WORKER_PORT = Number(process.env.WORKER_PORT ?? 8787);
-// The server speaks plain HTTP (TLS ends at the gateway) and treats every request as https, so the
+// The server speaks plain HTTP; TLS ends at the gateway, which says so in X-Forwarded-Proto, so the
 // browser's Origin is the https one.
 const SITE = `http://127.0.0.1:${WORKER_PORT}`;
 const ORIGIN = `https://127.0.0.1:${WORKER_PORT}`;
@@ -33,7 +33,7 @@ const relay = createServer(async (req, res) => {
   }
   seen.push({ method: req.method, url: req.url, headers: req.headers });
   const headers = { ...req.headers, host: `127.0.0.1:${MOCK_PORT}` };
-  const up = await fetch(`http://127.0.0.1:${MOCK_PORT}${req.url}`, {
+  const up = await globalThis.fetch(`http://127.0.0.1:${MOCK_PORT}${req.url}`, {
     method: req.method,
     headers,
     body: chunks.length ? Buffer.concat(chunks) : undefined,
@@ -48,11 +48,13 @@ const relay = createServer(async (req, res) => {
 });
 await new Promise((r) => relay.listen(RELAY_PORT, "127.0.0.1", r));
 
-const server = spawn(process.execPath, ["server.mjs"], {
+const server = spawn(process.execPath, [".next/standalone/server.js"], {
   cwd: WEBSITE,
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, PORT: String(WORKER_PORT), API_ORIGIN: `http://127.0.0.1:${RELAY_PORT}` },
+  env: { ...process.env, PORT: String(WORKER_PORT), HOSTNAME: "0.0.0.0", NODE_ENV: "production", API_ORIGIN: `http://127.0.0.1:${RELAY_PORT}` },
 });
+// Every request arrives as the gateway forwards it.
+const fetch = (url, init = {}) => globalThis.fetch(url, { ...init, headers: { "x-forwarded-proto": "https", ...init.headers } });
 let log = "";
 server.stdout.on("data", (d) => (log += d));
 server.stderr.on("data", (d) => (log += d));
@@ -98,13 +100,48 @@ try {
     const html = await r.text();
     const csp = r.headers.get("content-security-policy") ?? "";
     check("/ serves the marketing page, Sign in in its header", r.status === 200 && /class="btn btn-sm btn-mac nav-cta" href="\/signin"/.test(html));
-    check("/ keeps the marketing CSP (no wasm, connect-src only to itself)", csp.includes("script-src 'self'") && !csp.includes("wasm") && csp.includes("connect-src 'self'") && !/connect-src [^;]*(https?:|\*)/.test(csp));
+    check("/ keeps the marketing CSP (nonce scripts, no wasm, connect-src only to itself)", /script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/.test(csp) && !csp.includes("wasm") && !csp.includes("unsafe") && csp.includes("connect-src 'self'") && !/connect-src [^;]*(https?:|\*)/.test(csp));
     check("/ Get Business goes to /signin?next=billing", html.includes('href="/signin?next=billing"'));
-    check("/ links the docs and the blog's posts", html.includes('href="https://docs.usequbit.app"') && html.includes('class="post-card" href="/blog/qubit-vs-termius"'));
+    check("/ links the docs and the blog's posts", html.includes('href="/docs"') && html.includes('class="post-card" href="/blog/qubit-vs-termius"'));
+  }
+
+  // fetch() won't send a Host header of our choosing; node:http will.
+  const raw = (path, headers) =>
+    new Promise((resolve, reject) => {
+      const req = httpRequest(SITE + path, { headers: { "x-forwarded-proto": "https", ...headers } }, (res) => {
+        res.resume();
+        resolve({ status: res.statusCode, location: res.headers.location });
+      });
+      req.on("error", reject);
+      req.end();
+    });
+
+  console.log("Redirects and internal routes");
+  for (const [host, path, to] of [
+    ["www.usequbit.app", "/download?x=1", "https://usequbit.app/download?x=1"],
+    ["docs.usequbit.app", "/", "https://usequbit.app/docs"],
+    ["docs.usequbit.app", "/teams/roles", "https://usequbit.app/docs/teams/roles"],
+  ]) {
+    const r = await raw(path, { host });
+    check(`${host}${path} -> 301 ${to}`, r.status === 301 && r.location === to, `${r.status} ${r.location}`);
+  }
+  {
+    const r = await raw("/", { host: "usequbit.app", "x-forwarded-proto": "http" });
+    check("plain HTTP -> 301 https", r.status === 301 && r.location === "https://usequbit.app/", `${r.status} ${r.location}`);
+  }
+  for (const path of ["/dashboard-app", "/md", "/md/blog/qubit-vs-k9s"]) {
+    const r = await get(path);
+    await r.arrayBuffer();
+    check(`${path} is internal -> 404`, r.status === 404, `${r.status}`);
   }
 
   console.log("Blog");
-  for (const path of ["/blog", "/blog/", "/blog/qubit-vs-termius", "/blog/qubit-vs-k9s"]) {
+  {
+    const r = await get("/blog/");
+    await r.arrayBuffer();
+    check("/blog/ -> 308 /blog", r.status === 308 && r.headers.get("location") === "/blog", `${r.status} ${r.headers.get("location")}`);
+  }
+  for (const path of ["/blog", "/blog/qubit-vs-termius", "/blog/qubit-vs-k9s"]) {
     const r = await get(path);
     const html = await r.text();
     const csp = r.headers.get("content-security-policy") ?? "";
@@ -128,14 +165,14 @@ try {
 
   console.log("Dashboard routes");
   const appHtml = await (await get("/signin")).text();
-  const assetJs = appHtml.match(/\/app-assets\/[^"]+\.js/)?.[0];
+  const assetJs = appHtml.match(/\/_next\/static\/[^"]+\.js/)?.[0];
   for (const path of ["/signin", "/signin?next=billing", "/signin/magic", "/setup", "/admin", "/account", "/orgs", "/orgs/0b8e2a4c-1d2e-4f50-9a6b-7c8d9e0f1a2b", "/orgs/abc/members", "/orgs/abc/billing", "/orgs/abc/audit/"]) {
-    const r = await get(path);
+    const r = await fetch(SITE + path);
     const html = await r.text();
     const csp = r.headers.get("content-security-policy") ?? "";
     check(
-      `${path} -> app.html with the app CSP`,
-      r.status === 200 && html.includes('<div id="root">') && csp.includes("'wasm-unsafe-eval'") && csp.includes("connect-src 'self'") && csp.includes("worker-src 'self'"),
+      `${path} -> the dashboard with the app CSP`,
+      r.status === 200 && html.includes('data-app="dashboard"') && csp.includes("'wasm-unsafe-eval'") && csp.includes("connect-src 'self'") && csp.includes("worker-src 'self'"),
       `${r.status}`,
     );
   }
@@ -147,18 +184,18 @@ try {
   {
     const r = await get(assetJs);
     await r.arrayBuffer();
-    check(`${assetJs} is immutable with the app CSP`, r.status === 200 && r.headers.get("cache-control")?.includes("immutable") && (r.headers.get("content-security-policy") ?? "").includes("wasm"));
+    check(`${assetJs} is immutable`, r.status === 200 && !!r.headers.get("cache-control")?.includes("immutable"));
     const h = await get("/signin");
     await h.arrayBuffer();
-    check("app HTML revalidates", h.headers.get("cache-control") === "public, max-age=0, must-revalidate", h.headers.get("cache-control"));
+    check("app HTML is never cached (it carries a per-request nonce)", !!h.headers.get("cache-control")?.includes("no-store"), h.headers.get("cache-control"));
     check("app HTML has HSTS and DENY framing", !!h.headers.get("strict-transport-security") && h.headers.get("x-frame-options") === "DENY");
     // The vault's account creation (crates/qubit-wasm) ships as a hashed asset next to its worker.
-    const wasm = (await readdir(join(WEBSITE, "dist/app-assets"))).find((n) => n.endsWith(".wasm"));
-    const w = wasm ? await get(`/app-assets/${wasm}`) : null;
+    const wasm = (await readdir(join(WEBSITE, ".next/static/media"))).find((n) => n.endsWith(".wasm"));
+    const w = wasm ? await get(`/_next/static/media/${wasm}`) : null;
     const bytes = w ? new Uint8Array(await w.arrayBuffer()) : new Uint8Array();
     check(
-      `/app-assets/${wasm} is application/wasm, immutable, with the app CSP`,
-      !!w && w.status === 200 && w.headers.get("content-type") === "application/wasm" && !!w.headers.get("cache-control")?.includes("immutable") && (w.headers.get("content-security-policy") ?? "").includes("'wasm-unsafe-eval'") && bytes[0] === 0 && bytes[1] === 0x61,
+      `/_next/static/media/${wasm} is application/wasm, immutable`,
+      !!w && w.status === 200 && w.headers.get("content-type") === "application/wasm" && !!w.headers.get("cache-control")?.includes("immutable") && bytes[0] === 0 && bytes[1] === 0x61,
       `${wasm} ${w?.status} ${w?.headers.get("content-type")}`,
     );
   }
@@ -179,7 +216,7 @@ try {
     r = await get("/api/v1/server");
     const info = await r.json();
     check("GET /api/v1/server without Origin -> 200", r.status === 200 && typeof info.billing === "boolean", `${r.status}`);
-    check("API answers are no-store with the app CSP", r.headers.get("cache-control") === "no-store" && (r.headers.get("content-security-policy") ?? "").includes("connect-src"));
+    check("API answers are no-store with a deny-all CSP", r.headers.get("cache-control") === "no-store" && (r.headers.get("content-security-policy") ?? "").startsWith("default-src 'none'"));
   }
 
   console.log("Blocked paths");
@@ -198,7 +235,8 @@ try {
     seen = [];
     const r = method === "GET" ? await get(path) : await post(path, {});
     await r.arrayBuffer();
-    check(`${method} ${path} -> 403, never upstream`, r.status === 403 && seen.length === 0, `${r.status}, ${seen.length} upstream`);
+    // Next redirects a trailing slash (308) before the proxy sees it; either way nothing goes upstream.
+    check(`${method} ${path} -> 403, never upstream`, (r.status === 403 || (path.endsWith("/") && r.status === 308)) && seen.length === 0, `${r.status}, ${seen.length} upstream`);
   }
   for (const path of ["/api/v1/../../webhooks/stripe", "/api/v1/%2e%2e/webhooks/stripe", "/api/v1//webhooks/stripe"]) {
     seen = [];

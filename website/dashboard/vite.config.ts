@@ -33,7 +33,7 @@ export default defineConfig({
     emptyOutDir: true,
     assetsDir: "app-assets",
     copyPublicDir: false,
-    rollupOptions: { input: "app.html" },
+    rollupOptions: { input: fileURLToPath(new URL("app.html", import.meta.url)) },
   },
   worker: { format: "es" },
   server: {

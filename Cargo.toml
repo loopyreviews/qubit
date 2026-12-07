@@ -57,7 +57,7 @@ opt-level = 3
 lto = "thin"
 debug = "line-tables-only"
 
-# The dashboard's WebAssembly (crates/qubit-wasm, website/app/scripts/build-wasm.sh): release speed
+# The dashboard's WebAssembly (crates/qubit-wasm, website/scripts/build-wasm.sh): release speed
 # for Argon2id, no debug info, one codegen unit and full LTO for size.
 # The app in the browser (scripts/build-web.sh): release speed without the long full-LTO link.
 [profile.web]

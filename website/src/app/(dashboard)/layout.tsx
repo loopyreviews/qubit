@@ -37,7 +37,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   await headers();
   return (
     <html lang="en" suppressHydrationWarning>
-      <body>{children}</body>
+      <body data-app="dashboard">{children}</body>
     </html>
   );
 }

@@ -41,7 +41,7 @@ pub struct Email<'a> {
     pub blocks: &'a [Block<'a>],
 }
 
-/// The dashboard's avatar palette and pick (website/app controls.tsx `avatarColor`, the same as
+/// The dashboard's avatar palette and pick (website/src/dashboard controls.tsx `avatarColor`, the same as
 /// the app's ssh/widgets.rs): a wrapping 31x hash of the name's bytes.
 const AVATAR_COLORS: [&str; 7] = ["#3b6ff5", "#16a34a", "#1593c9", "#e06832", "#1d4f8f", "#0e9aa7", "#c78816"];
 
@@ -193,7 +193,7 @@ pub fn render(e: &Email) -> String {
 
     // The site's footer: navy, with a grid fading in towards the bottom. Clients without
     // background images get the plain navy.
-    let footer = r##"<tr><td style="padding-top:6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#08162a" background="cid:footer-grid" style="background-color:#08162a;background-image:url('cid:footer-grid');background-size:100% auto;background-position:center bottom;background-repeat:no-repeat;border-radius:18px;padding:34px 32px 30px"><img src="cid:footer-lockup" width="113" height="35" alt="Qubit" style="display:block;width:113px;height:35px;border:0"><p style="margin:14px 0 0;font-size:13.5px;line-height:1.5;color:#cfe3f8">Kubernetes and SSH, in one native app.</p><p style="margin:44px 0 0;font-size:13px;line-height:1.5;color:#cfe3f8"><a href="https://docs.usequbit.app" style="color:#cfe3f8;text-decoration:none">Docs</a><span style="color:#5d7493">&nbsp;&nbsp;&middot;&nbsp;&nbsp;</span><a href="https://docs.usequbit.app/security/zero-knowledge" style="color:#cfe3f8;text-decoration:none">Security</a><span style="color:#5d7493">&nbsp;&nbsp;&middot;&nbsp;&nbsp;</span><a href="https://usequbit.app/blog" style="color:#cfe3f8;text-decoration:none">Blog</a><span style="color:#5d7493">&nbsp;&nbsp;&middot;&nbsp;&nbsp;</span><a href="https://usequbit.app" style="color:#cfe3f8;text-decoration:none">usequbit.app</a></p></td></tr></table></td></tr>"##;
+    let footer = r##"<tr><td style="padding-top:6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#08162a" background="cid:footer-grid" style="background-color:#08162a;background-image:url('cid:footer-grid');background-size:100% auto;background-position:center bottom;background-repeat:no-repeat;border-radius:18px;padding:34px 32px 30px"><img src="cid:footer-lockup" width="113" height="35" alt="Qubit" style="display:block;width:113px;height:35px;border:0"><p style="margin:14px 0 0;font-size:13.5px;line-height:1.5;color:#cfe3f8">Kubernetes and SSH, in one native app.</p><p style="margin:44px 0 0;font-size:13px;line-height:1.5;color:#cfe3f8"><a href="https://usequbit.app/docs" style="color:#cfe3f8;text-decoration:none">Docs</a><span style="color:#5d7493">&nbsp;&nbsp;&middot;&nbsp;&nbsp;</span><a href="https://usequbit.app/docs/security/zero-knowledge" style="color:#cfe3f8;text-decoration:none">Security</a><span style="color:#5d7493">&nbsp;&nbsp;&middot;&nbsp;&nbsp;</span><a href="https://usequbit.app/blog" style="color:#cfe3f8;text-decoration:none">Blog</a><span style="color:#5d7493">&nbsp;&nbsp;&middot;&nbsp;&nbsp;</span><a href="https://usequbit.app" style="color:#cfe3f8;text-decoration:none">usequbit.app</a></p></td></tr></table></td></tr>"##;
 
     format!(
         r##"<!doctype html>

@@ -346,7 +346,7 @@ only that proxy may be able to reach it.
 - On a Mac: `scripts/build-web.sh`, `cargo run --release -p qubit-web -- --static dist/web`, then
   `tailscale serve --bg 8787`.
 
-Full guide: <https://docs.usequbit.app/self-hosting/web-app>.
+Full guide: <https://usequbit.app/docs/self-hosting/web-app>.
 
 ## Rotating the secret key
 

@@ -1,7 +1,7 @@
 // Mock backend for the dashboard.
 //   node mock/server.mjs             dev: the Worker's own /api proxy (server/api-proxy.js: cookie <->
 //                                    bearer, CSRF, blocked paths) in front of the mock API
-//   node mock/server.mjs --upstream  the bare mock API with Bearer auth, as API_ORIGIN for server.mjs
+//   node mock/server.mjs --upstream  the bare mock API with Bearer auth, as API_ORIGIN for the site (npm start)
 //   MOCK_FRESH=1                     a brand-new self-hosted server: no accounts, setup_needed, the
 //                                    setup link printed (token MOCK_SETUP_TOKEN or a fixed default)
 //   MOCK_SELF_HOSTED=1               the server's own cookie handling instead of the Worker proxy

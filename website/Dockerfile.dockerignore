@@ -2,10 +2,6 @@
 **/node_modules
 **/target
 website/dist
-website/app/dist
-website/app/src/wasm
-website/.wrangler
-website/.cloudflare
+website/.next
+website/src/dashboard/wasm
 website/screenshots
-website/app/screenshots
-website/.astro

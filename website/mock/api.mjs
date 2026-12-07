@@ -1,7 +1,7 @@
 // A mock of the Qubit server's /api/v1 (crates/qubit-server/src/api) plus the billing, first-run
 // setup, email-provider and magic-link contracts, with Bearer sessions like the real one.
 // Request -> Response, so it can sit behind the Worker's proxy code in dev, answer plain HTTP as
-// an upstream for server.mjs, or play a self-hosted server (mock/server.mjs --self-hosted).
+// an upstream for the site (npm start), or play a self-hosted server (mock/server.mjs --self-hosted).
 //
 // Fresh server (fresh: true): no accounts, /server says setup_needed and the setup token is
 // `setupToken`. Email failures to try: an SES secret or SMTP password "wrong" (535), an SMTP host

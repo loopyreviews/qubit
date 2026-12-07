@@ -46,7 +46,11 @@ export function proxy(request: NextRequest) {
   }
 
   const path = url.pathname;
-  if (path.startsWith("/api/")) return NextResponse.next();
+  if (path.startsWith("/api/")) {
+    const response = NextResponse.next();
+    response.headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+    return response;
+  }
 
   // Internal routes only answer through the rewrites below.
   if (path === "/dashboard-app" || path.startsWith("/dashboard-app/") || path === "/md" || path.startsWith("/md/")) {

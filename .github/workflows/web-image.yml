@@ -1,6 +1,6 @@
 name: web-image
 
-# Builds the usequbit.app image (website/: the marketing site, the dashboard and server.mjs; the
+# Builds the usequbit.app image (website/: one Next.js app with the site, docs and dashboard; the
 # dashboard's account creation is crates/qubit-wasm, the vault's own Rust code as WebAssembly).
 # Pushes ghcr.io/loopyreviews/qubit-web:<sha> and :latest on main; pull requests only build.
 # breezycourses/breezy-iac pins it (charts/qubit-cloud `web.image`).
@@ -77,13 +77,13 @@ jobs:
         working-directory: website
         run: |
           npm ci --no-audit --no-fund
-          npm ci --prefix app --no-audit --no-fund
+          npm run typecheck
           npm run build
-          cd app && node scripts/test-worker.mjs
+          npm test
       - name: Account creation parity (WebAssembly vs the vault and the server's checks)
         run: |
           cargo test -p qubit-vault --no-default-features --features crypto registration
-          cd website/app && node scripts/verify-wasm.mjs
+          cd website && node scripts/verify-wasm.mjs
       - uses: docker/setup-buildx-action@v3
       - name: Build image
         uses: docker/build-push-action@v6
