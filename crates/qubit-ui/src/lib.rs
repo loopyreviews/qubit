@@ -22,7 +22,7 @@ pub use charts::{ChartSeries, grafana_area_chart, grafana_radial_gauge, grafana_
 pub use components::*;
 pub use input::{InputChanged, InputEscaped, InputSubmitted, QubitInput};
 pub use motion::{
-    Ease, Spring, Transition, lerp, reduce_motion, set_reduce_motion, spring, spring_from, spring_track, tween,
+    Ease, Spring, Transition, lerp, reduce_motion, set_reduce_motion, spring, spring_from, spring_set, spring_track, tween,
     tween_from,
 };
 pub use selectable::{

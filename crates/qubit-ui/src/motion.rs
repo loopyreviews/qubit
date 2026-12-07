@@ -237,6 +237,17 @@ pub fn spring_from(id: impl Into<ElementId>, initial: f32, target: f32, s: Sprin
     value
 }
 
+/// Puts a spring at `value`, at rest, without animating: an element that was hidden reappears in
+/// its new place rather than flying there from where it was last seen.
+pub fn spring_set(id: impl Into<ElementId>, value: f32, window: &mut Window) {
+    let now = Instant::now();
+    window.with_global_id(id.into(), |global_id, window| {
+        window.with_element_state::<SpringState, _>(global_id, |_, _| {
+            ((), SpringState { value, velocity: 0.0, target: value, span: 1.0, last: now })
+        })
+    });
+}
+
 /// Pins a spring to a value the pointer is driving (a dragged tab), measuring its velocity so
 /// that, once let go, [`spring`] carries that momentum into the settle.
 pub fn spring_track(id: impl Into<ElementId>, value: f32, window: &mut Window) {

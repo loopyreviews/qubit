@@ -217,6 +217,11 @@ impl QubitInput {
         &self.content
     }
 
+    /// The selection (the caret when empty), as byte offsets into [`Self::text`].
+    pub fn selected_range(&self) -> Range<usize> {
+        self.selected_range.clone()
+    }
+
     /// Select everything, so typing replaces it.
     pub fn select_everything(&mut self, cx: &mut Context<Self>) {
         self.selected_range = 0..self.content.len();
