@@ -78,11 +78,14 @@ fn linux_script() -> String {
     )
 }
 
-/// Whether the resolver and the alias daemon are in place. An install from before the daemon
-/// took requests has no socket, so it shows as not set up and [`install`] replaces it.
+/// Whether the resolver and the alias daemon are in place for this user. An install from
+/// before the daemon took requests has no socket, so it shows as not set up and [`install`]
+/// replaces it. The socket belongs to the user who ran setup: on a Mac with several accounts,
+/// only that one can connect, so the others see setup as not done (running it moves the helper
+/// to them).
 #[cfg(target_os = "macos")]
 pub fn ready() -> bool {
-    std::path::Path::new(RESOLVER).exists() && std::path::Path::new(SOCKET).exists()
+    std::path::Path::new(RESOLVER).exists() && std::os::unix::net::UnixStream::connect(SOCKET).is_ok()
 }
 
 /// What launchd runs, as root, for each connection to [`SOCKET`] (stdin and stdout are the
@@ -94,9 +97,11 @@ const HELPER: &str = r#"IFC=/sbin/ifconfig
 read -r op n
 case "$op" in
 clear)
+  failed=0
   for a in $($IFC lo0 | awk '$1 == "inet" { print $2 }'); do
-    case "$a" in 127.77.0.*) $IFC lo0 -alias "$a" ;; esac
+    case "$a" in 127.77.0.*) $IFC lo0 -alias "$a" || failed=1 ;; esac
   done
+  if [ $failed = 1 ]; then exit 1; fi
   echo ok
   exit 0 ;;
 add|del) ;;
@@ -505,6 +510,13 @@ mod tests {
         assert_eq!(run("add 5\n"), "lo0 alias 127.77.0.5 up\nok\n");
         assert_eq!(run("del 254\n"), "lo0 -alias 127.77.0.254\nok\n");
         assert_eq!(run("clear\n"), "lo0 -alias 127.77.0.3\nlo0 -alias 127.77.0.12\nok\n");
+        // A removal that fails means no `ok`, so the failure is logged.
+        std::fs::write(
+            &stub,
+            "#!/bin/sh\nif [ \"$#\" = 1 ]; then printf '\\tinet 127.77.0.3 netmask 0xff000000\\n'; else exit 1; fi\n",
+        )
+        .unwrap();
+        assert_eq!(run("clear\n"), "");
         for bad in ["add 0\n", "add 255\n", "add 010\n", "add 5;reboot\n", "add\n", "up 5\n", "add 1.2\n"] {
             assert_eq!(run(bad), "", "{bad:?}");
         }
