@@ -43,7 +43,9 @@ function docSection(page: DocPage, markdown: string) {
   const body = markdown
     .replace(/^---\n[\s\S]*?\n---\n/, "")
     .trim()
-    .replace(/^# .*\n+/, "");
+    .replace(/^# .*\n+/, "")
+    // getDocMarkdown's summary line; the section gives its own.
+    .replace(/^(> .*\n)+\n*/, "");
   return [`# ${page.title}`, `URL: ${ORIGIN}${docPath(page.slug)}`, page.description && `> ${page.description}`, body.trim()]
     .filter(Boolean)
     .join("\n\n");

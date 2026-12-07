@@ -55,7 +55,7 @@ PLACE = {"overview": (190, 1040), "hosts": (190, 1040), "members": (190, 1040),
 # Logos for the agents card: Loopy's harness marks (Claude, OpenAI for Codex, Meta for Muse) and the
 # Qubit mark, drawn white on a cap in the maker's colour.
 LOGOS = ROOT / "crates/qubit-ui/assets/agents"
-SITE = (ROOT / "website/src/components/Sprite.astro").read_text()
+SITE = (ROOT / "website/src/components/site/sprite-symbols.ts").read_text()
 
 
 def symbol(name):

@@ -42,7 +42,7 @@
 .post-card p { font-size: 14.5px; line-height: 1.5; color: var(--muted); }
 .post-card .post-meta { margin-top: 4px; font-size: 13px; color: var(--faint); }
 
-/* Three across, and the templates hand over only full rows (fullRows in src/lib/posts.ts). The
+/* Three across, and the templates hand over only full rows (fullRows in src/lib/site/content.ts). The
    index's newest post leads, spanning two columns, only where that still fills every row. */
 .home-blog .post-grid, .more .post-grid, .post-grid-index { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .post-grid-index.lead-3 .post-card:first-child { grid-column: span 2; }

@@ -50,7 +50,7 @@
 .nav .nav-cta { margin-left: 6px; }
 
 /* Signed in: the account's picture (initials on the name's colour until one is uploaded), as
-   the dashboard draws it; account-menu.js sets the colour. */
+   the dashboard draws it; components/site/account-menu.ts sets the colour. */
 .nav-avatar { display: inline-flex; margin-left: 4px; border-radius: 50%; }
 .nav-avatar[hidden] { display: none; }
 .nav-avatar:hover { opacity: 0.84; }

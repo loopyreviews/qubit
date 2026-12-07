@@ -51,6 +51,7 @@ def banner(mode, shot):
     t = THEMES[mode]
     return f'''<!doctype html><html><head><meta charset="utf-8"><style>{FONT}
 :root {{ --brand-mark: {t["mark"]}; --brand-sliver: {t["sliver"]}; }}
+.m-blade {{ fill: var(--brand-mark); }} .m-sliver {{ fill: var(--brand-sliver); }}
 html, body {{ margin: 0; width: 1200px; height: 630px; background: {t["page"]}; overflow: hidden; }}
 .wrap {{ display: grid; grid-template-columns: 563px 1fr; gap: 10px; padding: 10px; height: 610px; }}
 .copy {{ background: {t["pane"]}; border-radius: 22px; display: flex; flex-direction: column; justify-content: center;
@@ -72,6 +73,7 @@ def dmg():
     h = 30  # wordmark height
     return f'''<!doctype html><html><head><meta charset="utf-8"><style>{FONT}
 :root {{ --brand-mark: {t["mark"]}; --brand-sliver: {t["sliver"]}; }}
+.m-blade {{ fill: var(--brand-mark); }} .m-sliver {{ fill: var(--brand-sliver); }}
 html, body {{ margin: 0; width: 640px; height: 360px; background: #fff; overflow: hidden; font-family: Inter, sans-serif; }}
 .head {{ position: absolute; top: 30px; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 14px; }}
 .lock {{ display: flex; align-items: center; gap: {h * 0.12}px; color: {t["brand_ink"]}; }}

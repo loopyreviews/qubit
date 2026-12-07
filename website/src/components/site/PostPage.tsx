@@ -16,6 +16,13 @@ async function load(slug: string) {
 }
 
 // Its own social card (tools/blog-images.py), or the site's until one is drawn.
+// A post's cover is an app screenshot; its name's prefix says which part of the app.
+const COVER_ALT: Record<string, string> = {
+  k8s: "Qubit's Kubernetes view",
+  ssh: "Qubit's SSH view",
+  org: "Qubit's organization settings",
+};
+
 const cardOf = (post: Post) => (hasImage(`og-${post.id}.jpg`) ? `og-${post.id}.jpg` : null);
 
 export async function postMetadata(slug: string): Promise<Metadata> {
@@ -59,7 +66,7 @@ export default async function PostPage({ slug }: { slug: string }) {
           description,
           gradient,
           cover,
-          coverAlt: `Qubit's ${cover.startsWith("k8s") ? "Kubernetes" : "SSH"} view`,
+          coverAlt: COVER_ALT[cover.split("-")[0]] ?? "A screenshot of Qubit",
         }}
         byline={
           <p className="post-meta">

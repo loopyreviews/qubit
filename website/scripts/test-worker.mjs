@@ -83,7 +83,7 @@ try {
   let up = false;
   for (let i = 0; i < 120 && !up; i++) {
     await sleep(500);
-    up = await fetch(`${SITE}/robots.txt`, { redirect: "manual" }).then(() => true, () => false);
+    up = await fetch(`${SITE}/healthz`, { redirect: "manual" }).then(() => true, () => false);
   }
   if (!up) {
     console.log(log);
@@ -115,6 +115,11 @@ try {
       req.on("error", reject);
       req.end();
     });
+
+  {
+    const r = await get("/healthz");
+    check("/healthz -> 200 ok", r.status === 200 && (await r.text()) === "ok", `${r.status}`);
+  }
 
   console.log("Redirects and internal routes");
   for (const [host, path, to] of [
