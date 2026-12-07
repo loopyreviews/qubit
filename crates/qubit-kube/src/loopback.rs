@@ -185,7 +185,13 @@ mod aliases {
                     for job in rx {
                         match job {
                             Job::Add(n, reply) => {
-                                let _ = reply.send(request("add", Some(n)));
+                                let res = request("add", Some(n));
+                                if res.is_err() {
+                                    // It may have been added anyway (a timeout after the
+                                    // script ran); the forward won't use it, so take it off.
+                                    let _ = request("del", Some(n));
+                                }
+                                let _ = reply.send(res);
                             }
                             Job::Del(n) => logged(request("del", Some(n))),
                             Job::Clear(done) => {
