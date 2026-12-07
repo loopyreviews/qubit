@@ -4,6 +4,8 @@ name: web-image
 # dashboard's account creation is crates/qubit-wasm, the vault's own Rust code as WebAssembly).
 # Pushes ghcr.io/loopyreviews/qubit-web:<sha> and :latest on main; pull requests only build.
 # breezycourses/breezy-iac pins it (charts/qubit-cloud `web.image`).
+# A release (release.yml) calls it to push :X.Y.Z, :X.Y and :latest as well (the full version alone
+# for a prerelease).
 
 on:
   push:
@@ -24,6 +26,21 @@ on:
       - "Cargo.lock"
       - ".github/workflows/web-image.yml"
   workflow_dispatch:
+  # The release workflow (release.yml) calls this with the release's version and image tags.
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version (X.Y.Z), stamped on the image"
+        type: string
+        required: true
+      tags:
+        description: "Space-separated tags to push besides :<sha> (e.g. \"0.5.0 0.5 latest\")"
+        type: string
+        required: true
+      publish:
+        description: "Push the image (false builds only)"
+        type: boolean
+        default: false
 
 concurrency:
   group: web-image-${{ github.ref }}
@@ -34,7 +51,10 @@ permissions:
 
 env:
   IMAGE: ghcr.io/loopyreviews/qubit-web
-  PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+  # Called by a release: push when it says so. Otherwise: push on main, never for pull requests.
+  PUSH: ${{ inputs.version != '' && inputs.publish || inputs.version == '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+  # Tags besides :<sha>. Main moves :latest; a release names its own.
+  TAGS: ${{ inputs.version != '' && inputs.tags || 'latest' }}
 
 jobs:
   image:
@@ -74,6 +94,7 @@ jobs:
           load: true
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ inputs.version }}
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
       - name: Smoke test
@@ -89,10 +110,10 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push :<sha> and :latest
+      - name: Push :<sha> and :latest (a release's own tags when called by one)
         if: env.PUSH == 'true'
         run: |
-          docker tag qubit-web:ci "${IMAGE}:${GITHUB_SHA}"
-          docker tag qubit-web:ci "${IMAGE}:latest"
-          docker push "${IMAGE}:${GITHUB_SHA}"
-          docker push "${IMAGE}:latest"
+          for tag in "${GITHUB_SHA}" ${TAGS}; do
+            docker tag qubit-web:ci "${IMAGE}:${tag}"
+            docker push "${IMAGE}:${tag}"
+          done
