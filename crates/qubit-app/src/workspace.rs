@@ -981,6 +981,7 @@ impl Workspace {
         self.telemetry_history.clear();
         self.log_task = None;
         self.stop_exec_session();
+        self.dismiss_toast_key(CLUSTER_ERROR_TOAST, cx);
         // The last cluster's rows would show under the new context's name until its first
         // listing lands; start empty so every view draws its skeleton instead.
         if self.contexts.get(idx).is_some_and(|c| c.name != self.snapshot.overview.context_name) {
@@ -1091,11 +1092,25 @@ impl Workspace {
                                 }
                                 ws.snapshot = snap;
                                 ws.snapshot_gen = ws.snapshot_gen.wrapping_add(1);
-                                ws.error = None;
+                                if ws.error.take().is_some() {
+                                    ws.dismiss_toast_key(CLUSTER_ERROR_TOAST, cx);
+                                }
                                 ws.record_telemetry_sample(!replace_last);
                             }
                             Err(e) => {
-                                ws.error = Some(format!("{e:#}"));
+                                // A toast the first time it fails; the context pill's red dot
+                                // stays while it keeps failing on each refresh.
+                                let text = format!("{e:#}");
+                                if ws.error.replace(text.clone()).is_none() {
+                                    let label = ws.context_label(&ws.active_context_name());
+                                    ws.show_toast_error(
+                                        CLUSTER_ERROR_TOAST,
+                                        format!("Couldn't connect to {label}"),
+                                        text,
+                                        Some(ToastAction::RetryCluster),
+                                        cx,
+                                    );
+                                }
                             }
                         }
                         cx.notify();
@@ -2098,7 +2113,33 @@ impl Workspace {
         self.push_toast(msg, None, Some(key), cx);
     }
 
+    /// A red toast that replaces the one with the same `key`, with a copy button for the full
+    /// error and an optional action.
+    pub fn show_toast_error(&mut self, key: &'static str, msg: String, copy: String, action: Option<ToastAction>, cx: &mut Context<Self>) {
+        self.push_toast_full(msg, Some(copy), Some(key), true, action, cx);
+    }
+
+    /// Fade out the toast with this key, if one is showing.
+    pub fn dismiss_toast_key(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        let ids: Vec<u64> = self.toasts.iter().filter(|t| t.key == Some(key) && !t.leaving).map(|t| t.id).collect();
+        for id in ids {
+            self.dismiss_toast(id, cx);
+        }
+    }
+
     fn push_toast(&mut self, msg: String, copy: Option<String>, key: Option<&'static str>, cx: &mut Context<Self>) {
+        self.push_toast_full(msg, copy, key, false, None, cx);
+    }
+
+    fn push_toast_full(
+        &mut self,
+        msg: String,
+        copy: Option<String>,
+        key: Option<&'static str>,
+        error: bool,
+        action: Option<ToastAction>,
+        cx: &mut Context<Self>,
+    ) {
         self.toast_seq += 1;
         let seq = self.toast_seq;
         // The same message, or the same key, refreshes the toast in place rather than stacking.
@@ -2113,10 +2154,12 @@ impl Workspace {
                 t.copy = copy;
                 t.copied = false;
                 t.seq = seq;
+                t.error = error;
+                t.action = action;
                 t.id
             }
             None => {
-                self.toasts.push(Toast { id: seq, seq, msg, copy, copied: false, key, leaving: false });
+                self.toasts.push(Toast { id: seq, seq, msg, copy, copied: false, key, leaving: false, error, action });
                 // Past four, the oldest goes.
                 let live: Vec<u64> = self.toasts.iter().filter(|t| !t.leaving).map(|t| t.id).collect();
                 for old in live.iter().take(live.len().saturating_sub(TOAST_MAX)) {
@@ -2189,7 +2232,12 @@ impl Workspace {
             };
             let line = window.text_system().shape_line(toast.msg.clone().into(), gpui::px(12.5 * scale), &[run], None);
             let text = f32::from(line.width) / scale;
-            9.0 + 20.0 + 10.0 + text.ceil() + 10.0 + if toast.copy.is_some() { 32.0 } else { 0.0 } + 22.0 + 7.0
+            let action = toast.action.map_or(0.0, |a| {
+                let run = gpui::TextRun { len: a.label().len(), font: font.clone(), color: t.obsidian_ink, background_color: None, underline: None, strikethrough: None };
+                let line = window.text_system().shape_line(a.label().into(), gpui::px(12.0 * scale), &[run], None);
+                (f32::from(line.width) / scale).ceil() + 20.0 + 10.0
+            });
+            9.0 + 20.0 + 10.0 + text.ceil() + 10.0 + action + if toast.copy.is_some() { 32.0 } else { 0.0 } + 22.0 + 7.0
         };
         let widths: Vec<f32> = self.toasts.iter().map(|toast| width_of(toast, window)).collect();
         // Newest first: its depth in the deck (0 = front) and, fanned out, its height off the bottom.
@@ -2230,7 +2278,7 @@ impl Workspace {
             let p = tween_from(("toast-in", id as usize), 0.0, if toast.leaving { 0.0 } else { 1.0 }, TOAST_FADE, window);
 
             let lower = toast.msg.to_ascii_lowercase();
-            let is_err = lower.contains("failed") || lower.contains("error");
+            let is_err = toast.error || lower.contains("failed") || lower.contains("error");
             let is_warn = !is_err && lower.contains("warn");
             let (badge_bg, badge_icon, badge_fg) = if is_err {
                 (t.err, "alert-triangle", t.obsidian)
@@ -2281,6 +2329,32 @@ impl Workspace {
                         .text_color(t.obsidian_ink)
                         .child(toast.msg.clone()),
                 )
+                .when_some(toast.action, |d, action| {
+                    d.child(
+                        div()
+                            .id(gpui::SharedString::from(format!("qubit-toast-act-{id}")))
+                            .flex_shrink_0()
+                            .h(px(22.0))
+                            .px(px(10.0))
+                            .flex()
+                            .items_center()
+                            .rounded(px(999.0))
+                            .bg(alpha(t.obsidian_ink, 0.16))
+                            .hover(|s| s.bg(alpha(t.obsidian_ink, 0.24)))
+                            .cursor_pointer()
+                            .font_family(FONT_SANS)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(px(12.0))
+                            .text_color(t.obsidian_ink)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.dismiss_toast(id, cx);
+                                match action {
+                                    ToastAction::RetryCluster => this.refresh_cluster(cx),
+                                }
+                            }))
+                            .child(action.label()),
+                    )
+                })
                 // Copy what the toast names (a forward's address); a check once copied.
                 .when_some(toast.copy.clone(), |d, copy| {
                     d.child(
@@ -3029,9 +3103,27 @@ struct Toast {
     key: Option<&'static str>,
     /// Fading out; dropped once the fade ends.
     leaving: bool,
+    /// Something went wrong: the red badge.
+    error: bool,
+    /// A button that acts on what the toast says (Retry).
+    action: Option<ToastAction>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ToastAction {
+    RetryCluster,
+}
+
+impl ToastAction {
+    fn label(self) -> &'static str {
+        match self {
+            ToastAction::RetryCluster => "Retry",
+        }
+    }
 }
 
 const TOAST_MAX: usize = 4;
+const CLUSTER_ERROR_TOAST: &str = "cluster-error";
 const TOAST_LIFE: Duration = Duration::from_secs(5);
 const TOAST_FADE: Transition = Transition::ms(200, qubit_ui::Ease::OUT);
 /// A toast's height (36) and the gap above it, fanned out.
