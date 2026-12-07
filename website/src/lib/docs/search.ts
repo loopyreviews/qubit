@@ -22,8 +22,11 @@ function plain(markdown: string): string {
     .replace(/`([^`]*)`/g, (_, c: string) => `\u0000${code.push(c) - 1}\u0000`)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/(\*\*|__)(.*?)\1/g, "$2")
-    .replace(/(\*|_)(.*?)\1/g, "$2")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/\*(.+?)\*/g, "$1")
+    // Underscores are emphasis only at word edges (CommonMark): my_var_name stays as it is.
+    .replace(/(^|\W)__(.+?)__(?=\W|$)/g, "$1$2")
+    .replace(/(^|\W)_(.+?)_(?=\W|$)/g, "$1$2")
     .replace(/\\([\\`*_{}[\]()#+\-.!<>])/g, "$1")
     .replace(/\u0000(\d+)\u0000/g, (_, i: string) => code[Number(i)])
     .trim();
