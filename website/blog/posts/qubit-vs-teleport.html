@@ -1,13 +1,13 @@
-<p>Teleport popularised a simple idea: stop handing out SSH keys and issue short-lived certificates instead. Qubit does that too. The difference is everything around the certificate. Teleport is an access platform that sits between your people and every resource they reach. Qubit is a Mac app with a small server that signs certificates, then gets out of the way.</p>
+<p>Teleport popularised a simple idea: stop handing out SSH keys and issue short-lived certificates instead. Qubit does that too. The difference is everything around the certificate. Teleport is an access platform that sits between your people and every resource they reach. Qubit is a desktop app with a small server that signs certificates, then gets out of the way.</p>
 
 <h2>At a glance</h2>
 <div class="table-wrap">
 <table class="compare">
   <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Teleport</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Shape</th><td>A Mac app and one small server</td><td>A platform: Auth and Proxy services, plus agents next to your resources</td></tr>
-    <tr><th scope="row">How you connect</th><td>Straight from your Mac to the host</td><td>Through Teleport's proxy</td></tr>
-    <tr><th scope="row">Client</th><td>Native Mac app</td><td><code>tsh</code>, the web UI or Teleport Connect</td></tr>
+    <tr><th scope="row">Shape</th><td>A desktop app and one small server</td><td>A platform: Auth and Proxy services, plus agents next to your resources</td></tr>
+    <tr><th scope="row">How you connect</th><td>Straight from your machine to the host</td><td>Through Teleport's proxy</td></tr>
+    <tr><th scope="row">Client</th><td>Native app for macOS, Windows and Linux</td><td><code>tsh</code>, the web UI or Teleport Connect</td></tr>
     <tr><th scope="row">Short-lived SSH certificates</th><td>[y]</td><td>[y]</td></tr>
     <tr><th scope="row">Kubernetes</th><td>[y] With your own kubeconfig</td><td>[y] Proxied and audited</td></tr>
     <tr><th scope="row">AI agent access</th><td>[y] A <code>qubit</code> command and skills for Claude Code, Codex and Muse, approved in the app</td><td>[y] MCP access, audited</td></tr>
@@ -45,7 +45,7 @@
 
 <h2>Coding agents</h2>
 <p>Both let AI agents reach infrastructure without holding a long-lived credential. Teleport gives agents their own identities and puts MCP servers behind its proxy, with every tool call in its audit log.</p>
-<p>Qubit's approach is local. The Mac app ships a <code>qubit</code> command and installs a skill into Claude Code, Codex and Muse. An agent runs <code>qubit ssh run web-1 -- uptime</code> or <code>qubit kube logs api -n prod</code>; the app runs it with your keys and kubeconfig, which the agent never sees. You set each host and context to Off, Ask or Allow, approve the rest in a prompt that shows the exact command, and see every request under Activity.</p>
+<p>Qubit's approach is local. The app ships a <code>qubit</code> command and installs a skill into Claude Code, Codex and Muse. An agent runs <code>qubit ssh run web-1 -- uptime</code> or <code>qubit kube logs api -n prod</code>; the app runs it with your keys and kubeconfig, which the agent never sees. You set each host and context to Off, Ask or Allow, approve the rest in a prompt that shows the exact command, and see every request under Activity.</p>
 <p>See <a href="https://docs.usequbit.app/app/agents">Agents and the CLI</a> in the docs.</p>
 
 <h2>Pricing</h2>
@@ -55,5 +55,5 @@
 <h2>Which one to pick</h2>
 <ul>
   <li><strong>Pick Teleport</strong> if you need session recording, access requests with approvals, SSO-driven identity, or one gateway in front of databases, Windows desktops and internal web apps as well as SSH and Kubernetes.</li>
-  <li><strong>Pick Qubit</strong> if you want short-lived certificates and a shared, encrypted vault without running an access platform, and your team works on Macs across SSH and Kubernetes.</li>
+  <li><strong>Pick Qubit</strong> if you want short-lived certificates and a shared, encrypted vault without running an access platform, and your team works across SSH and Kubernetes.</li>
 </ul>

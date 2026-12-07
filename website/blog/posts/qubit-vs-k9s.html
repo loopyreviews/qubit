@@ -1,12 +1,12 @@
-<p>k9s is many engineers' favourite way to work with Kubernetes: a terminal UI that watches the cluster live and puts every action one keystroke away. Qubit is a native Mac app built to feel just as quick, and it now does what k9s does: port forwards, editing, Xray, Popeye-style checks, RBAC, Helm rollbacks, and your own k9s plugins, hotkeys and aliases. Then it adds charts, an inspector, SSH, and a way for coding agents to use your clusters. Here is how they compare.</p>
+<p>k9s is many engineers' favourite way to work with Kubernetes: a terminal UI that watches the cluster live and puts every action one keystroke away. Qubit is a native desktop app, for macOS, Windows and Linux, built to feel just as quick, and it now does what k9s does: port forwards, editing, Xray, Popeye-style checks, RBAC, Helm rollbacks, and your own k9s plugins, hotkeys and aliases. Then it adds charts, an inspector, SSH, and a way for coding agents to use your clusters. If you want a k9s alternative that is friendlier to a mouse and keeps every cluster in your kubeconfig one click away, here is how they compare.</p>
 
 <h2>At a glance</h2>
 <div class="table-wrap">
 <table class="compare">
   <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">k9s</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Interface</th><td>Native Mac app</td><td>Terminal UI</td></tr>
-    <tr><th scope="row">Runs on</th><td>macOS 13+, Apple Silicon</td><td>Anywhere with a terminal, including a bastion over SSH</td></tr>
+    <tr><th scope="row">Interface</th><td>Native desktop app</td><td>Terminal UI</td></tr>
+    <tr><th scope="row">Runs on</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>Anywhere with a terminal, including a bastion over SSH</td></tr>
     <tr><th scope="row">Keyboard driven</th><td>[y] <code>:</code> commands, short names and aliases, plus <code>⌘K</code></td><td>[y] <code>:</code> commands, hotkeys and aliases</td></tr>
     <tr><th scope="row">Any resource, CRDs included</th><td>[y]</td><td>[y]</td></tr>
     <tr><th scope="row">Logs for a pod or a whole workload, and a shell</th><td>[y]</td><td>[y]</td></tr>
@@ -30,7 +30,7 @@
 
 <h2>Where k9s is ahead</h2>
 <ul>
-  <li><strong>It runs anywhere.</strong> Linux, Windows, a jump box you reached over SSH, a container. Qubit needs a Mac.</li>
+  <li><strong>It runs anywhere.</strong> A jump box you reached over SSH, a container, a server with no desktop. Qubit needs a desktop.</li>
   <li><strong>Skins and image scans.</strong> k9s can change every colour and scan your images for known vulnerabilities. Qubit has a light and a dark theme and leaves scanning to your registry or CI.</li>
   <li><strong>Free and open source</strong> under the Apache 2.0 license.</li>
 </ul>
@@ -69,10 +69,10 @@
 <p>Most people who live in Kubernetes still SSH into something every day. Qubit's other half is an SSH client with hosts, groups and jump hosts, keys, snippets, SFTP and port forwarding, synced through an end-to-end encrypted vault and shareable with your team. The same <code>qubit</code> command lets agents run commands on those hosts too.</p>
 
 <h2>Use both</h2>
-<p>They read the same kubeconfig, exec plugins included, and now the same plugin files, so there is nothing to choose up front. Keep k9s for jump boxes and Linux, and use Qubit on your Mac when you want charts, an inspector and your servers one shortcut away. Qubit's Kubernetes side is free and needs no account.</p>
+<p>They read the same kubeconfig, exec plugins included, and now the same plugin files, so there is nothing to choose up front. Keep k9s for jump boxes and servers, and use Qubit on your desktop when you want charts, an inspector and your servers one shortcut away. Qubit's Kubernetes side is free and needs no account.</p>
 
 <h2>Which one to pick</h2>
 <ul>
   <li><strong>Pick k9s</strong> if you work in a terminal on more than one OS or on remote machines, or you rely on skins or image scanning.</li>
-  <li><strong>Pick Qubit</strong> if you're on a Mac and want everything k9s does with charts, a mouse, SSH, and agents you can trust with your clusters.</li>
+  <li><strong>Pick Qubit</strong> if you want a k9s alternative that does everything k9s does with charts, a mouse, SSH, and agents you can trust with your clusters.</li>
 </ul>

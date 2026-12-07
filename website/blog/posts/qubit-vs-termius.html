@@ -1,11 +1,13 @@
-<p>Termius and Qubit solve the same everyday problem: your SSH hosts, keys and snippets live in one encrypted vault that follows you between machines and can be shared with your team. Past that, they make different bets. Termius runs everywhere, from Windows to your phone. Qubit is a native Mac app that also does Kubernetes, and lets you run the sync server yourself.</p>
+<p>Termius and Qubit solve the same everyday problem: your SSH hosts, keys and snippets live in one encrypted vault that follows you between machines and can be shared with your team. Past that, they make different bets. Termius runs everywhere, your phone included. Qubit is a native desktop app for macOS, Windows and Linux that also does Kubernetes, and lets you run the sync server yourself. If you are looking for a Termius alternative, here is how they compare.</p>
+
+<p>Both start as a host manager: a list of servers with their SSH keys, snippets and port forwards, terminal access to each in a tab, and a file browser for SFTP, all kept in step through cloud sync. Qubit also gives coding agents such as Claude Code and Codex a <code>qubit</code> command, so they can run commands on your hosts through Qubit.</p>
 
 <h2>At a glance</h2>
 <div class="table-wrap">
 <table class="compare">
   <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Termius</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Platforms</th><td>macOS 13+, Apple Silicon</td><td>macOS, Windows, Linux, iOS, iPadOS, Android</td></tr>
+    <tr><th scope="row">Platforms</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>macOS, Windows, Linux, iOS, iPadOS, Android</td></tr>
     <tr><th scope="row">SSH, SFTP, port forwarding</th><td>[y]</td><td>[y]</td></tr>
     <tr><th scope="row">Snippets, jump hosts, known hosts</th><td>[y]</td><td>[y]</td></tr>
     <tr><th scope="row">Kubernetes</th><td>[y] 27 resource views, logs, exec, Helm</td><td>[n]</td></tr>
@@ -27,7 +29,7 @@
 
 <h2>Where Termius is ahead</h2>
 <ul>
-  <li><strong>Every platform.</strong> Termius has apps for Windows, Linux, iOS and Android as well as the Mac. If part of your team isn't on a Mac, or you fix servers from your phone, Termius covers that and Qubit doesn't.</li>
+  <li><strong>Phones and tablets.</strong> Termius has apps for iOS, iPadOS and Android as well as the desktop. If you fix servers from your phone, Termius covers that and Qubit doesn't.</li>
   <li><strong>Single sign-on.</strong> SAML SSO is an add-on on Termius Business and included in Enterprise. Qubit signs people in with their master password, two-factor codes and, on the web dashboard, email links.</li>
   <li><strong>A free tier with extras.</strong> Termius's free Starter plan includes SFTP, port forwarding and AI-powered autocomplete, on a local vault.</li>
 </ul>
@@ -62,13 +64,13 @@
   </tbody>
 </table>
 </div>
-<p>For one person, both are free to start. Termius Pro, at $10 a month billed annually, adds a personal cloud vault and sync. Qubit's free plan already syncs your vault across your Macs.</p>
+<p>For one person, both are free to start. Termius Pro, at $10 a month billed annually, adds a personal cloud vault and sync. Qubit's free plan already syncs your vault across your computers.</p>
 
 <h2>Moving over</h2>
 <p>Qubit imports hosts from <code>~/.ssh/config</code> and trusted keys from <code>~/.ssh/known_hosts</code>, and uses your existing private keys. The <a href="https://docs.usequbit.app/quickstart">quickstart</a> walks through it.</p>
 
 <h2>Which one to pick</h2>
 <ul>
-  <li><strong>Pick Termius</strong> if your team uses Windows or Linux, if you need SSH on your phone, or if you need SAML SSO today.</li>
-  <li><strong>Pick Qubit</strong> if your team is on Macs, if you also live in Kubernetes, if you want the sync server on your own infrastructure, or if per-seat pricing is adding up.</li>
+  <li><strong>Pick Termius</strong> if you need SSH on your phone or tablet, or if you need SAML SSO today.</li>
+  <li><strong>Pick Qubit</strong> as your Termius alternative if you also live in Kubernetes, if you want the sync server on your own infrastructure, or if per-seat pricing is adding up.</li>
 </ul>

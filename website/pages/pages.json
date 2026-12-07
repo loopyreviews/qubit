@@ -3,7 +3,7 @@
     "slug": "ssh-client-mac",
     "title": "SSH client for Mac",
     "headline": "A native SSH client for Mac, with SFTP and a team vault",
-    "description": "Qubit is a fast SSH client for macOS: hosts, keys, snippets, SFTP and port forwarding on a Ghostty-powered terminal, synced through an end-to-end encrypted vault. Free for one person.",
+    "description": "Qubit is a fast SSH client for Mac: hosts, SSH keys, snippets, SFTP and port forwarding on a Ghostty-powered terminal, synced through an end-to-end encrypted vault. Free for one person.",
     "date": "2026-12-05",
     "gradient": "mint",
     "cover": "ssh-hosts",
@@ -11,7 +11,7 @@
     "faq": [
       {
         "q": "Is Qubit a free SSH client for Mac?",
-        "a": "Yes, for one person: Kubernetes and SSH, unlimited clusters and hosts, the end-to-end encrypted vault and sync across your Macs. Teams that share vaults pay $60 a month per organization on Qubit Cloud, however many people are in it, and nothing on their own server."
+        "a": "Yes, for one person: Kubernetes and SSH, unlimited clusters and hosts, the end-to-end encrypted vault and sync across your computers. Teams that share vaults pay $60 a month per organization on Qubit Cloud, however many people are in it, and nothing on their own server."
       },
       {
         "q": "Does Qubit support SFTP?",
@@ -19,7 +19,7 @@
       },
       {
         "q": "Which Macs does Qubit run on?",
-        "a": "Apple silicon Macs on macOS 13 or later."
+        "a": "Apple silicon Macs on macOS 13 or later. Qubit also runs on Windows 10 and 11 and on Linux, x86_64 and ARM64."
       },
       {
         "q": "Can my team share SSH hosts and keys?",
@@ -34,7 +34,7 @@
   {
     "slug": "kubernetes-gui-mac",
     "title": "Kubernetes GUI for Mac",
-    "headline": "A native Kubernetes GUI and IDE for Mac",
+    "headline": "A native Kubernetes GUI for Mac, built like an IDE",
     "description": "Qubit is a fast Kubernetes app for macOS: 27 resource views, Helm releases and CRDs, live logs, YAML and a real shell in any container, across every context in your kubeconfig. Free, with no limits.",
     "date": "2026-12-05",
     "gradient": "sky",
@@ -59,7 +59,7 @@
       },
       {
         "q": "Which Macs does Qubit run on?",
-        "a": "Apple silicon Macs on macOS 13 or later."
+        "a": "Apple silicon Macs on macOS 13 or later. Qubit also runs on Windows 10 and 11 and on Linux, x86_64 and ARM64."
       }
     ]
   }
