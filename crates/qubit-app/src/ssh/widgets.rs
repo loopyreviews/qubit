@@ -192,6 +192,17 @@ pub fn field(
     focused: bool,
     t: &QubitTheme,
 ) -> Div {
+    field_lead(input, icon.map(|i| qubit_icon(i, 13.0, t.muted).into_any_element()), error, focused, t)
+}
+
+/// [`field`] led by any element (an avatar, say) instead of an icon.
+pub fn field_lead(
+    input: &Entity<QubitInput>,
+    lead: Option<AnyElement>,
+    error: Option<String>,
+    focused: bool,
+    t: &QubitTheme,
+) -> Div {
     let border = if error.is_some() {
         red()
     } else if focused {
@@ -217,7 +228,7 @@ pub fn field(
                 .bg(t.card)
                 .border_1()
                 .border_color(border)
-                .when_some(icon, |d, i| d.child(qubit_icon(i, 13.0, t.muted)))
+                .children(lead)
                 .child(div().flex_1().min_w_0().child(input.clone())),
         )
         .when_some(error, |d, e| d.child(error_line(e)))

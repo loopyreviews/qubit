@@ -159,7 +159,10 @@ impl Workspace {
         self.tour = None;
         remember_done();
         if let Finish::Account { sign_in } = how {
-            self.ssh.update(cx, |s, _| s.onboarding.sign_in = sign_in);
+            self.ssh.update(cx, |s, _| {
+                s.onboarding.sign_in = sign_in;
+                s.onboarding.step = crate::ssh::account::Step::Place;
+            });
             self.set_ssh_mode(true, window, cx);
         }
         window.focus(&self.focus_handle, cx);

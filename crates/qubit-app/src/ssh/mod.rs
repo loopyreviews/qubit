@@ -15,6 +15,7 @@ pub mod keychain;
 pub mod known_hosts;
 pub mod modal;
 pub mod org;
+pub mod otp;
 pub mod palette;
 pub mod prefs;
 pub mod resolve;
@@ -1002,6 +1003,7 @@ impl SshWorkspace {
                 self.picker_query = text;
                 self.picker_idx = 0;
             }
+            F::ObTotp => self.on_totp_changed(&text, cx),
             f if f.is_host_editor() => self.schedule_autosave(cx),
             _ => {}
         }
@@ -1130,7 +1132,7 @@ impl SshWorkspace {
 
 impl Render for SshWorkspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if !self.is_unlocked() || self.recovery_kit.is_some() {
+        if !self.is_unlocked() || self.recovery_kit.is_some() || self.onboarding.holding {
             return self.render_account(window, cx).into_any_element();
         }
 
