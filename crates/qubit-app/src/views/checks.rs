@@ -27,7 +27,70 @@ fn severity_badge(s: Severity) -> gpui::Div {
     }
 }
 
+/// One line of the findings list: a section's header or one of its findings.
+enum ChecksItem {
+    Section { sec: usize, shown: usize },
+    Finding { sec: usize, f: usize, row: usize },
+}
+
+/// The report with the severity floor and filter applied, rebuilt only when one of them or the
+/// report changes (never per frame).
+pub(crate) struct ChecksFlat {
+    report: Rc<Report>,
+    items: Vec<ChecksItem>,
+}
+
 impl Workspace {
+    fn checks_flat(&self) -> Rc<ChecksFlat> {
+        let report = self.checks_report();
+        let rkey = self.kb.checks_cache.borrow().as_ref().map(|(k, _)| k.clone()).expect("report cached");
+        let min = self.kb.checks_min;
+        let q = self.filter_query.trim().to_ascii_lowercase();
+        let key = (rkey, min, q.clone());
+        if let Some((k, flat)) = self.kb.checks_flat.borrow().as_ref()
+            && *k == key
+        {
+            return flat.clone();
+        }
+        let keep = |f: &Finding| {
+            f.severity >= min
+                && (q.is_empty()
+                    || f.name.to_ascii_lowercase().contains(&q)
+                    || f.message.to_ascii_lowercase().contains(&q)
+                    || f.namespace.as_deref().is_some_and(|n| n.contains(&q))
+                    || f.subject.as_deref().is_some_and(|s| s.to_ascii_lowercase().contains(&q)))
+        };
+        let mut items = Vec::new();
+        let mut row = 0usize;
+        for (sec, section) in report.sections.iter().enumerate() {
+            let shown: Vec<usize> = section.findings.iter().enumerate().filter(|(_, f)| keep(f)).map(|(i, _)| i).collect();
+            if !q.is_empty() && shown.is_empty() {
+                continue;
+            }
+            items.push(ChecksItem::Section { sec, shown: shown.len() });
+            for f in shown {
+                items.push(ChecksItem::Finding { sec, f, row });
+                row += 1;
+            }
+        }
+        let flat = Rc::new(ChecksFlat { report, items });
+        // Same namespace, floor and filter (a live refresh): keep the scroll position. Anything
+        // else is a new list and starts at the top.
+        let same_view = self.kb.checks_flat.borrow().as_ref().is_some_and(|(k, _)| k.0.1 == key.0.1 && k.1 == key.1 && k.2 == key.2);
+        let n = flat.items.len();
+        if same_view {
+            let top = self.kb.checks_list.logical_scroll_top();
+            self.kb.checks_list.reset(n);
+            if n > 0 {
+                self.kb.checks_list.scroll_to(gpui::ListOffset { item_ix: top.item_ix.min(n - 1), offset_in_item: top.offset_in_item });
+            }
+        } else {
+            self.kb.checks_list.reset(n);
+        }
+        *self.kb.checks_flat.borrow_mut() = Some((key, flat.clone()));
+        flat
+    }
+
     fn checks_report(&self) -> Rc<Report> {
         let ctx = self.active_context_name();
         let pdbs = self
@@ -61,20 +124,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
-        let report = self.checks_report();
         let min = self.kb.checks_min;
-        let q = self.filter_query.trim().to_ascii_lowercase();
-        let keep = |f: &Finding| {
-            f.severity >= min
-                && (q.is_empty()
-                    || f.name.to_ascii_lowercase().contains(&q)
-                    || f.message.to_ascii_lowercase().contains(&q)
-                    || f.namespace.as_deref().is_some_and(|n| n.contains(&q))
-                    || f.subject
-                        .as_deref()
-                        .is_some_and(|s| s.to_ascii_lowercase().contains(&q)))
-        };
-        let scanned: usize = report.sections.iter().map(|s| s.scanned).sum();
+        let flat = (!self.cluster_cold_loading()).then(|| self.checks_flat());
+        let scanned: usize = flat.as_ref().map_or(0, |f| f.report.sections.iter().map(|s| s.scanned).sum());
         let enter_p = tween_from(
             ("checks-in", self.mode_gen),
             0.0,
@@ -134,6 +186,8 @@ impl Workspace {
                 ));
             return widgets::list_page(header, body, &t);
         }
+        let flat = flat.expect("built unless cold loading");
+        let report = &flat.report;
 
         let (g_bg, g_fg) = grade_colors(report.grade());
         let counts = [
@@ -194,12 +248,6 @@ impl Workspace {
                 },
             ));
 
-        let sections: Vec<(&Section, Vec<&Finding>)> = report
-            .sections
-            .iter()
-            .map(|s| (s, s.findings.iter().filter(|f| keep(f)).collect::<Vec<_>>()))
-            .filter(|(_, f)| q.is_empty() || !f.is_empty())
-            .collect();
         let p = tween_from(
             ("checks-rows", min as usize),
             0.0,
@@ -207,15 +255,6 @@ impl Workspace {
             Transition::PANEL,
             window,
         );
-        let mut row_ix = 0usize;
-        let mut list: Vec<AnyElement> = Vec::new();
-        for (section, findings) in sections {
-            list.push(self.render_checks_section_header(section, findings.len(), cx));
-            for f in findings {
-                list.push(self.render_finding_row(row_ix, f, p, cx));
-                row_ix += 1;
-            }
-        }
 
         let body = div()
             .flex()
@@ -224,20 +263,33 @@ impl Workspace {
             .min_h_0()
             .child(summary)
             .child(widgets::hairline(&t))
-            .child(if list.is_empty() {
+            .child(if flat.items.is_empty() {
                 widgets::empty_state("shield-check", "Nothing to show", None, None, &t)
                     .into_any_element()
             } else {
-                div()
-                    .id("checks-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .pb(px(8.0))
-                    .children(list)
-                    .into_any_element()
+                // Only the rows in view are built, so thousands of findings scroll and repaint
+                // as quickly as a handful.
+                gpui::list(
+                    self.kb.checks_list.clone(),
+                    cx.processor(move |this, ix, _window, cx| this.render_checks_item(ix, p, cx)),
+                )
+                .flex_1()
+                .min_h_0()
+                .pb(px(8.0))
+                .into_any_element()
             });
         widgets::list_page(header, body, &t)
+    }
+
+    fn render_checks_item(&mut self, ix: usize, p: f32, cx: &mut Context<Self>) -> AnyElement {
+        let Some(flat) = self.kb.checks_flat.borrow().as_ref().map(|(_, f)| f.clone()) else {
+            return div().into_any_element();
+        };
+        match flat.items.get(ix) {
+            Some(ChecksItem::Section { sec, shown }) => self.render_checks_section_header(&flat.report.sections[*sec], *shown, cx),
+            Some(ChecksItem::Finding { sec, f, row }) => self.render_finding_row(*row, &flat.report.sections[*sec].findings[*f], p, cx),
+            None => div().into_any_element(),
+        }
     }
 
     fn render_checks_section_header(

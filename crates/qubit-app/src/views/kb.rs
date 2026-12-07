@@ -58,6 +58,8 @@ pub(crate) type XrayKey = (u64, ResourceKind, Option<String>);
 /// The tree's key plus the filter text and the collapsed set's generation.
 pub(crate) type XrayFlatKey = (u64, ResourceKind, Option<String>, String, u64);
 pub(crate) type ChecksKey = (u64, Option<String>, bool);
+/// The report's key plus the severity floor and the filter text.
+pub(crate) type ChecksFlatKey = (ChecksKey, qubit_kube::checks::Severity, String);
 
 pub struct KbState {
     // Discovery
@@ -97,6 +99,8 @@ pub struct KbState {
     pub pdbs: Option<(String, Vec<Value>)>,
     pdbs_loading: bool,
     pub(crate) checks_cache: RefCell<Option<(ChecksKey, Rc<Report>)>>,
+    pub(crate) checks_flat: RefCell<Option<(ChecksFlatKey, Rc<super::checks::ChecksFlat>)>>,
+    pub(crate) checks_list: gpui::ListState,
 
     // Permissions
     pub perm_mode: PermMode,
@@ -152,6 +156,8 @@ impl KbState {
             pdbs: None,
             pdbs_loading: false,
             checks_cache: RefCell::new(None),
+            checks_flat: RefCell::new(None),
+            checks_list: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(800.0)),
             perm_mode: PermMode::Subjects,
             perm: None,
             cani_input,
@@ -259,6 +265,8 @@ impl KbState {
         self.perm = None;
         self.xray_collapsed.clear();
         self.xray_collapsed_gen += 1;
+        *self.checks_cache.borrow_mut() = None;
+        *self.checks_flat.borrow_mut() = None;
     }
 }
 
