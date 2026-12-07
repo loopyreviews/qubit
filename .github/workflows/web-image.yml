@@ -101,7 +101,7 @@ jobs:
         run: |
           docker run -d --name qubit-web-smoke --read-only -p 8080:8080 qubit-web:ci
           for i in $(seq 1 20); do curl -sf localhost:8080/healthz && break; sleep 1; done
-          curl -sf -H 'Host: usequbit.app' localhost:8080/ | grep -q 'class="signin"' \
+          curl -sf -H 'Host: usequbit.app' localhost:8080/ | grep -q 'href="/signin"' \
             && curl -sf -H 'Host: usequbit.app' localhost:8080/signin | grep -q 'id="root"' \
             || { docker logs qubit-web-smoke; exit 1; }
       - uses: docker/login-action@v3
