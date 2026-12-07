@@ -3137,10 +3137,32 @@ impl Window {
         frame_index: usize,
         grayscale: bool,
     ) -> Result<()> {
+        self.paint_image_cropped(bounds, None, corner_radii, data, frame_index, grayscale)
+    }
+
+    /// Paint an image laid out at `bounds`, showing only the part inside `crop`.
+    ///
+    /// Unlike a content mask, the crop is applied to the texture, so `corner_radii` round the
+    /// corners of the visible region. `ObjectFit::Cover` relies on this: its image overflows the
+    /// element, and a radius on the overflowing bounds would land off-screen.
+    pub fn paint_image_cropped(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        crop: Option<Bounds<Pixels>>,
+        corner_radii: Corners<Pixels>,
+        data: Arc<RenderImage>,
+        frame_index: usize,
+        grayscale: bool,
+    ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
         let scale_factor = self.scale_factor();
-        let bounds = bounds.scale(scale_factor);
+        let visible = crop.map_or(bounds, |crop| bounds.intersect(&crop));
+        if visible.size.width <= Pixels::ZERO || visible.size.height <= Pixels::ZERO {
+            return Ok(());
+        }
+        let full = bounds;
+        let bounds = visible.scale(scale_factor);
         let params = RenderImageParams {
             image_id: data.id,
             frame_index,
@@ -3158,6 +3180,22 @@ impl Window {
                 )))
             })?
             .expect("Callback above only returns Some");
+        let mut tile = tile;
+        if visible != full {
+            // Sample only the texels behind the visible region.
+            let fx = |p: Pixels| (p - full.origin.x) / full.size.width;
+            let fy = |p: Pixels| (p - full.origin.y) / full.size.height;
+            let (tx, ty) = (tile.bounds.origin.x.0 as f32, tile.bounds.origin.y.0 as f32);
+            let (tw, th) = (tile.bounds.size.width.0 as f32, tile.bounds.size.height.0 as f32);
+            let x0 = (tx + fx(visible.origin.x) * tw).round() as i32;
+            let y0 = (ty + fy(visible.origin.y) * th).round() as i32;
+            let x1 = (tx + fx(visible.right()) * tw).round() as i32;
+            let y1 = (ty + fy(visible.bottom()) * th).round() as i32;
+            tile.bounds = Bounds {
+                origin: point(DevicePixels(x0), DevicePixels(y0)),
+                size: size(DevicePixels((x1 - x0).max(1)), DevicePixels((y1 - y0).max(1))),
+            };
+        }
         let content_mask = self.content_mask().scale(scale_factor);
         let corner_radii = corner_radii.scale(scale_factor);
         let opacity = self.element_opacity();
