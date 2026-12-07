@@ -10,6 +10,13 @@ use qubit_ui::{FONT_MONO, QubitTheme, Transition, qubit_glyph, spx as px, tween_
 const COL_RESOURCE: f32 = 250.0;
 const COL_SHORT: f32 = 150.0;
 const COL_SCOPE: f32 = 96.0;
+const TABLE: &str = "api-resources";
+
+/// The fixed columns' widths: dragged, or the defaults.
+fn col_widths(cx: &gpui::App) -> [f32; 3] {
+    let w = |col, d| crate::columns::width(cx, TABLE, col).unwrap_or(d);
+    [w("RESOURCE", COL_RESOURCE), w("SHORT NAMES", COL_SHORT), w("SCOPE", COL_SCOPE)]
+}
 
 impl Workspace {
     pub(crate) fn render_api_resources(
@@ -65,6 +72,7 @@ impl Workspace {
         }
 
         let empty = groups.is_empty();
+        let widths = col_widths(cx);
         let mut group_els: Vec<gpui::AnyElement> = Vec::new();
         for (gi, (group, version, list)) in groups.into_iter().enumerate() {
             let label = if group.is_empty() {
@@ -74,7 +82,7 @@ impl Workspace {
             };
             let rows: Vec<gpui::AnyElement> = list
                 .into_iter()
-                .map(|k| self.render_api_kind_row(k, cx).into_any_element())
+                .map(|k| self.render_api_kind_row(k, widths, cx).into_any_element())
                 .collect();
             group_els.push(
                 div()
@@ -118,9 +126,14 @@ impl Workspace {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.muted)
                 .child(div().flex_1().child("KIND"))
-                .child(div().w(px(COL_RESOURCE)).child("RESOURCE"))
-                .child(div().w(px(COL_SHORT)).child("SHORT NAMES"))
-                .child(div().w(px(COL_SCOPE)).child("SCOPE"))
+                .children(["RESOURCE", "SHORT NAMES", "SCOPE"].into_iter().zip(widths).map(|(label, w)| {
+                    div()
+                        .relative()
+                        .w(px(w))
+                        .flex_shrink_0()
+                        .child(label)
+                        .child(crate::columns::grip(TABLE, label, crate::columns::Edge::Left, &t, cx))
+                }))
         };
         let body = if empty && self.kb.discovering {
             div()
@@ -130,7 +143,7 @@ impl Workspace {
                 .min_h_0()
                 .child(header_row())
                 .child(super::table::table_skeleton(
-                    &[(0, "", COL_RESOURCE), (1, "", COL_SHORT), (2, "", COL_SCOPE)],
+                    &[(0, "", widths[0]), (1, "", widths[1]), (2, "", widths[2])],
                     window,
                     cx,
                 ))
@@ -178,7 +191,7 @@ impl Workspace {
         widgets::list_page(header, body, &t)
     }
 
-    fn render_api_kind_row(&self, k: &ApiKind, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_api_kind_row(&self, k: &ApiKind, widths: [f32; 3], cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let builtin = k.builtin_view();
         let icon = builtin.map(|b| b.icon()).unwrap_or("table");
@@ -222,7 +235,8 @@ impl Workspace {
         )
         .child(
             div()
-                .w(px(COL_RESOURCE))
+                .w(px(widths[0]))
+                .flex_shrink_0()
                 .truncate()
                 .font_family(FONT_MONO)
                 .text_size(px(11.5))
@@ -231,13 +245,15 @@ impl Workspace {
         )
         .child(
             div()
-                .w(px(COL_SHORT))
+                .w(px(widths[1]))
+                .flex_shrink_0()
                 .overflow_hidden()
                 .child(widgets::chips(&k.short_names, 3, &t)),
         )
         .child(
             div()
-                .w(px(COL_SCOPE))
+                .w(px(widths[2]))
+                .flex_shrink_0()
                 .text_size(px(12.0))
                 .text_color(t.muted)
                 .child(if k.namespaced {

@@ -160,6 +160,8 @@ impl Workspace {
         let kind = self.active_kind;
         let active_group_by = self.group_by;
         let all_columns = self.table_columns();
+        // Dragged widths are kept per kind (per API kind for generic tables).
+        let col_table = format!("resources:{}", self.kubectl_resource_name(kind));
         let inspector_open = self.selected_uid.is_some();
         let hidden_for_kind = self.hidden_columns.get(&kind);
         let hidden_count = hidden_for_kind.map(|s| s.len()).unwrap_or(0);
@@ -188,7 +190,9 @@ impl Workspace {
                 }
             })
             .map(|(ci, (name, w))| {
-                let adj_w = if inspector_open { (*w).min(118.0) } else { *w };
+                // A width someone dragged wins; otherwise the default, narrowed beside the inspector.
+                let adj_w = crate::columns::width(cx, &col_table, name)
+                    .unwrap_or(if inspector_open { (*w).min(118.0) } else { *w });
                 (ci, *name, adj_w)
             })
             .collect();
@@ -553,6 +557,7 @@ impl Workspace {
                                 let grp: SharedString = format!("col-hdr-{ci}").into();
                                 div()
                                     .id(("col-hdr", *ci))
+                                    .relative()
                                     .group(grp.clone())
                                     .w(px(*width))
                                     .flex_shrink_0()
@@ -606,6 +611,7 @@ impl Workspace {
                                             }))
                                             .child(qubit_icon("x", 9.5, t.muted)),
                                     )
+                                    .child(crate::columns::grip(&col_table, col_label, crate::columns::Edge::Left, &t, cx))
                             })),
                     )
                     // Virtualized Uniform List Body (renders only active page; 0 clones on hover/scroll!)

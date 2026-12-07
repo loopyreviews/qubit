@@ -136,6 +136,24 @@ fn read_prefs_file() -> serde_json::Value {
         .unwrap_or_else(|| serde_json::json!({}))
 }
 
+/// One top-level key of the prefs file (beside `settings`).
+pub fn read_pref(key: &str) -> Option<serde_json::Value> {
+    read_prefs_file().get(key).cloned()
+}
+
+/// Set one top-level key of the prefs file, keeping the others. Best effort.
+pub fn write_pref(key: &str, value: serde_json::Value) {
+    let mut prefs = read_prefs_file();
+    prefs[key] = value;
+    let path = prefs_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(bytes) = serde_json::to_vec_pretty(&prefs) {
+        let _ = std::fs::write(path, bytes);
+    }
+}
+
 impl AppSettings {
     /// Snapshot runs (QUBIT_SNAPSHOT) start from the defaults, so screenshots don't depend on
     /// this Mac's choices.

@@ -601,9 +601,14 @@ impl Workspace {
             .font_weight(FontWeight::MEDIUM)
             .text_color(t.muted)
             .child(div().flex_1().child("RESOURCE"))
-            .child(div().w(col_w(170.0)).flex_shrink_0().child("VERBS"))
-            .child(div().w(col_w(110.0)).flex_shrink_0().child("SCOPE"))
-            .child(div().w(col_w(250.0)).flex_shrink_0().child("VIA"));
+            .children([("VERBS", 170.0), ("SCOPE", 110.0), ("VIA", 250.0)].map(|(label, w)| {
+                div()
+                    .relative()
+                    .w(col_width(cx, EFFECTIVE, label, w))
+                    .flex_shrink_0()
+                    .child(label)
+                    .child(crate::columns::grip(EFFECTIVE, label, crate::columns::Edge::Left, &t, cx))
+            }));
         div()
             .flex()
             .flex_col()
@@ -709,7 +714,7 @@ impl Workspace {
             )
             .child(
                 div()
-                    .w(col_w(170.0)).flex_shrink_0()
+                    .w(col_width(cx, EFFECTIVE, "VERBS", 170.0)).flex_shrink_0()
                     .truncate()
                     .text_size(px(12.0))
                     .text_color(t.ink_soft)
@@ -717,7 +722,7 @@ impl Workspace {
             )
             .child(
                 div()
-                    .w(col_w(110.0)).flex_shrink_0()
+                    .w(col_width(cx, EFFECTIVE, "SCOPE", 110.0)).flex_shrink_0()
                     .truncate()
                     .text_size(px(12.0))
                     .text_color(t.muted)
@@ -725,7 +730,7 @@ impl Workspace {
             )
             .child(
                 div()
-                    .w(col_w(250.0)).flex_shrink_0()
+                    .w(col_width(cx, EFFECTIVE, "VIA", 250.0)).flex_shrink_0()
                     .flex()
                     .flex_col()
                     .child(
@@ -790,7 +795,7 @@ impl Workspace {
             gpui::white(),
             None,
         );
-        let col_header = |cols: &[(&'static str, Option<f32>)]| {
+        let col_header = |cx: &gpui::App, table: &'static str, cols: &[(&'static str, Option<f32>)]| {
             div()
                 .flex()
                 .items_center()
@@ -803,7 +808,12 @@ impl Workspace {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.muted)
                 .children(cols.iter().map(|(label, w)| match w {
-                    Some(w) => div().w(col_w(*w)).flex_shrink_0().child(*label),
+                    Some(w) => div()
+                        .relative()
+                        .w(col_width(cx, table, label, *w))
+                        .flex_shrink_0()
+                        .child(*label)
+                        .child(crate::columns::grip(table, label, crate::columns::Edge::Left, &t, cx)),
                     None => div().flex_1().child(*label),
                 }))
         };
@@ -843,7 +853,7 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .gap(px(2.0))
-                            .child(col_header(&[
+                            .child(col_header(cx, BOUND, &[
                                 ("SUBJECT", None),
                                 ("SCOPE", Some(110.0)),
                                 ("VIA", Some(250.0)),
@@ -896,14 +906,14 @@ impl Workspace {
                                         )
                                         .child(
                                             div()
-                                                .w(col_w(110.0)).flex_shrink_0()
+                                                .w(col_width(cx, BOUND, "SCOPE", 110.0)).flex_shrink_0()
                                                 .text_size(px(12.0))
                                                 .text_color(t.muted)
                                                 .child(scope.unwrap_or_else(|| "Cluster".into())),
                                         )
                                         .child(
                                             div()
-                                                .w(col_w(250.0)).flex_shrink_0()
+                                                .w(col_width(cx, BOUND, "VIA", 250.0)).flex_shrink_0()
                                                 .truncate()
                                                 .text_size(px(12.0))
                                                 .text_color(t.ink_soft)
@@ -951,7 +961,7 @@ impl Workspace {
                             .flex()
                             .flex_col()
                             .gap(px(2.0))
-                            .child(col_header(&[("RESOURCE", None), ("VERBS", Some(250.0))]))
+                            .child(col_header(cx, RULES, &[("RESOURCE", None), ("VERBS", Some(250.0))]))
                             .children(rules.into_iter().map(|(res, verbs)| {
                                 div()
                                     .flex()
@@ -971,7 +981,7 @@ impl Workspace {
                                     )
                                     .child(
                                         div()
-                                            .w(col_w(250.0)).flex_shrink_0()
+                                            .w(col_width(cx, RULES, "VERBS", 250.0)).flex_shrink_0()
                                             .truncate()
                                             .text_size(px(12.0))
                                             .text_color(t.ink_soft)
@@ -982,6 +992,18 @@ impl Workspace {
                     }),
             )
             .into_any_element()
+    }
+}
+
+const BOUND: &str = "permissions-bound";
+const EFFECTIVE: &str = "permissions-effective";
+const RULES: &str = "permissions-rules";
+
+/// A column's width: where someone dragged it, else its share of the table.
+fn col_width(cx: &gpui::App, table: &str, col: &str, default: f32) -> gpui::DefiniteLength {
+    match crate::columns::width(cx, table, col) {
+        Some(w) => px(w).into(),
+        None => col_w(default),
     }
 }
 

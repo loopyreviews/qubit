@@ -6,6 +6,7 @@
 mod platform;
 mod kc;
 mod agents;
+mod columns;
 mod onboarding;
 mod settings;
 mod snapshot;
@@ -101,6 +102,7 @@ fn main() {
     Application::new().with_assets(Assets).run(move |cx: &mut App| {
         qubit_ui::init(cx, forced_mode.unwrap_or(Mode::Light));
         workspace::bind_keys(cx);
+        columns::init(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
 
         let asked: Vec<f32> = std::env::var("QUBIT_SIZE")
