@@ -1,5 +1,5 @@
 ---
-title: "Qubit for Mac: SSH, terminals and Kubernetes"
+title: "Qubit: SSH, terminals and Kubernetes"
 sidebarTitle: Qubit
 description: A native app for SSH hosts, terminals and Kubernetes on macOS, Windows and Linux, with an end-to-end encrypted vault you can share with your team.
 icon: house
@@ -8,12 +8,12 @@ icon: house
 <img className="hero light-only" src="/docs/images/hero/exec-light.webp" alt="Qubit inspecting a pod, with a shell open in the container" />
 <img className="hero dark-only" src="/docs/images/hero/exec-dark.webp" alt="Qubit inspecting a pod, with a shell open in the container" />
 
-Qubit is a native Mac app, written in Rust, for the servers and clusters you work on every day:
+Qubit is a native app for macOS, Windows and Linux, written in Rust, for the servers and clusters you work on every day:
 
 - **SSH**: hosts, tabs of terminals, SFTP, port forwarding, snippets, keys.
 - **Kubernetes**: every resource in your clusters, logs, a shell in any pod, Helm and Argo CD.
 - **A vault** for all of it, end-to-end encrypted with post-quantum hybrid cryptography, synced
-  across your Macs and shared with your team.
+  across your computers and shared with your team.
 
 ## Start here
 
@@ -22,7 +22,7 @@ Qubit is a native Mac app, written in Rust, for the servers and clusters you wor
     Install the app, create your vault and connect to your first host.
   </Card>
   <Card title="How Qubit works" icon="workflow" href="/docs/how-it-works">
-    What runs on your Mac, what the server does, and what it can't see.
+    What runs on your computer, what the server does, and what it can't see.
   </Card>
   <Card title="Share with your team" icon="users" href="/docs/teams/organizations">
     Organizations, roles, shared vaults and SSH certificates.
@@ -34,7 +34,8 @@ Qubit is a native Mac app, written in Rust, for the servers and clusters you wor
 
 ## What you need
 
-- **A Mac with Apple silicon.**
+- **A Mac with Apple silicon, a Windows 10 or 11 PC, or a Linux machine** (x86_64 or ARM64;
+  see [Download](/download) for each build's requirements).
 - For Kubernetes, a kubeconfig. Or none: Qubit has a built-in sandbox cluster to try it on.
 - For sync and teams, an account on **Qubit Cloud** or on [your own server](/docs/self-hosting/overview).
-  A vault can also stay on one Mac with no server at all.
+  A vault can also stay on one computer with no server at all.
