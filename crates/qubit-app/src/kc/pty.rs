@@ -7,6 +7,40 @@ pub enum PtyEvent {
 }
 
 pub use imp::LocalPty;
+
+/// The browser runs no local programs.
+#[cfg(target_family = "wasm")]
+mod imp {
+    use super::PtyEvent;
+    use std::ffi::OsString;
+    use std::sync::mpsc::Sender;
+
+    pub struct LocalPty;
+
+    impl LocalPty {
+        pub fn spawn(
+            _program: &str,
+            _args: &[String],
+            _env: &[(String, OsString)],
+            _cwd: Option<&std::path::Path>,
+            _cols: u16,
+            _rows: u16,
+            _tx: Sender<PtyEvent>,
+        ) -> std::io::Result<Self> {
+            Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "Plugins run in the Qubit desktop app"))
+        }
+
+        pub fn write(&mut self, _bytes: &[u8]) {}
+
+        pub fn resize(&self, _cols: u16, _rows: u16) {}
+
+        pub fn try_wait(&mut self) -> Option<Option<i32>> {
+            Some(None)
+        }
+
+        pub fn kill(&mut self) {}
+    }
+}
 #[cfg(windows)]
 pub use imp::fresh_path;
 

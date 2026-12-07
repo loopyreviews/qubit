@@ -12,7 +12,7 @@ use qubit_model::{AccessPolicy, ForwardKind, Invite, ItemId, KeyAlgorithm, Known
 use qubit_ssh::ImportedHost;
 use qubit_ui::{QubitTheme, Transition, alpha, qubit_icon, spx as px, tween, tween_from};
 use std::collections::HashSet;
-use std::time::Instant;
+use web_time::Instant;
 
 // Enter and Escape on a sheet whose focus isn't in one of its text fields (a field handles its
 // own Enter and Escape).

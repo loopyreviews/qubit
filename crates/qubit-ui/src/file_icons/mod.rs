@@ -82,7 +82,9 @@ fn tables() -> &'static [Table; 2] {
 }
 
 /// Compile the rules in the background so the first listing doesn't wait for them.
+/// The browser has no threads: there the rules compile on the first lookup.
 pub fn warm() {
+    #[cfg(not(target_arch = "wasm32"))]
     std::thread::spawn(|| {
         tables();
     });

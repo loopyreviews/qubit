@@ -54,7 +54,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 use terminal::{PendingHostKey, SshTab};
 
 /// Qubit Cloud's sync server. The one place the hosted URL is defined.
@@ -822,8 +822,13 @@ impl SshWorkspace {
             return;
         };
         let (tx, rx) = futures::channel::oneshot::channel();
+        #[cfg(not(target_family = "wasm"))]
         tokio_rt().spawn_blocking(move || {
             let _ = tx.send(tokio::runtime::Handle::current().block_on(f(v)));
+        });
+        #[cfg(target_family = "wasm")]
+        tokio_rt().spawn(async move {
+            let _ = tx.send(f(v).await);
         });
         Self::deliver(rx, done, cx);
     }

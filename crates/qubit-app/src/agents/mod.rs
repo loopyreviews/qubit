@@ -151,7 +151,7 @@ fn remove_cli() -> anyhow::Result<()> {
 }
 
 fn surroundings(path: String) -> Option<skills::Surroundings> {
-    let mut env: HashMap<String, String> = std::env::vars().collect();
+    let mut env: HashMap<String, String> = crate::platform::env_vars();
     let home = PathBuf::from(env.get("HOME").cloned().unwrap_or_default());
     env.insert("PATH".into(), path);
     Some(skills::Surroundings {
@@ -165,7 +165,7 @@ fn surroundings(path: String) -> Option<skills::Surroundings> {
 /// Every agent Qubit knows, found on the login shell's PATH, with whether it has the skill.
 /// Blocking (it runs the login shell and asks Claude Code): call it off the UI thread.
 pub fn detected() -> Vec<AgentInfo> {
-    let env: HashMap<String, String> = std::env::vars().collect();
+    let env: HashMap<String, String> = crate::platform::env_vars();
     let (path, found) = skills::detect(&env);
     let s = surroundings(path);
     found
@@ -184,9 +184,9 @@ pub fn detected() -> Vec<AgentInfo> {
 /// Runs on its own thread, so any executor can await it.
 pub async fn install_all(cli: bool) -> InstallReport {
     let (tx, rx) = oneshot::channel();
-    std::thread::spawn(move || {
+    crate::platform::spawn_thread(move || {
         let cli = cli.then(install_cli);
-        let env: HashMap<String, String> = std::env::vars().collect();
+        let env: HashMap<String, String> = crate::platform::env_vars();
         let (path, found) = skills::detect(&env);
         let s = surroundings(path);
         let mut agents = Vec::new();
@@ -206,7 +206,7 @@ pub async fn install_all(cli: bool) -> InstallReport {
 
 /// One agent's skill in or out.
 fn reconcile_one(kind: AgentKind, install: bool) -> Outcome {
-    let env: HashMap<String, String> = std::env::vars().collect();
+    let env: HashMap<String, String> = crate::platform::env_vars();
     let (path, found) = skills::detect(&env);
     let Some(exe) = found.into_iter().find(|(k, _)| *k == kind).and_then(|(_, e)| e) else {
         return Outcome::Failed(format!("{} isn't installed", kind.name()));
@@ -385,9 +385,9 @@ impl Workspace {
             self.agents.pending.push_back(sample_pending(&which));
             self.agents.sample = true;
         }
-        let snapshot = std::env::var_os("QUBIT_SNAPSHOT").is_some();
-        let forced = std::env::var("QUBIT_AGENT_SERVER").ok().as_deref() == Some("1");
-        if !snapshot || forced {
+        // The socket agents connect to; the browser build has no agents to serve.
+        #[cfg(not(target_family = "wasm"))]
+        if std::env::var_os("QUBIT_SNAPSHOT").is_none() || std::env::var("QUBIT_AGENT_SERVER").ok().as_deref() == Some("1") {
             let path = proto::socket_path(&self.agents.shared.data_dir);
             let backend = Arc::new(backend::AppBackend { shared: self.agents.shared.clone() });
             match tokio_rt().block_on(qubit_agent::server::start(path, backend)) {
@@ -441,7 +441,7 @@ impl Workspace {
                 }
             }
             UiEvent::NeedsUnlock => {
-                #[cfg(debug_assertions)]
+                #[cfg(all(debug_assertions, not(target_family = "wasm")))]
                 debug_unlock(&self.agents.shared);
                 self.set_ssh_mode(true, window, cx);
                 self.show_toast("An agent is waiting: unlock Qubit to let it continue".into(), cx);
@@ -490,6 +490,10 @@ impl Workspace {
 
     /// Looks for the agents and the link again (off the UI thread: it runs a login shell).
     pub(crate) fn agents_refresh_setup(&mut self, cx: &mut Context<Self>) {
+        // No agents run in the browser.
+        if cfg!(target_family = "wasm") {
+            return;
+        }
         // Docs screenshots: the three agents at their usual paths, not this Mac's.
         if std::env::var_os("QUBIT_SNAPSHOT").is_some() && std::env::var("QUBIT_AGENT_SAMPLE").as_deref() == Ok("1") {
             let agent = |kind: AgentKind, path: &str, state: State| AgentInfo {
@@ -510,7 +514,7 @@ impl Workspace {
             return;
         }
         let (tx, rx) = oneshot::channel();
-        std::thread::spawn(move || {
+        crate::platform::spawn_thread(move || {
             let _ = tx.send(Setup { cli: cli_state(), agents: detected() });
         });
         cx.spawn(async move |this, cx| {
@@ -538,7 +542,7 @@ impl Workspace {
         cx.notify();
         let (tx, rx) = oneshot::channel::<Result<String, String>>();
         let r = row.clone();
-        std::thread::spawn(move || {
+        crate::platform::spawn_thread(move || {
             let result = if r == "cli" {
                 if install {
                     match install_cli() {
@@ -601,7 +605,7 @@ impl Workspace {
 
 /// `QUBIT_AGENT_DEBUG_UNLOCK=<password>` types the password a moment after a request finds the
 /// vault locked, for scripted end-to-end runs of a development build (never in a release).
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, not(target_family = "wasm")))]
 fn debug_unlock(shared: &Shared) {
     let (Ok(password), Some(v)) = (std::env::var("QUBIT_AGENT_DEBUG_UNLOCK"), shared.vault.clone()) else { return };
     tokio_rt().spawn_blocking(move || {

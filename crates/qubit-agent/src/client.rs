@@ -9,6 +9,9 @@ use std::path::Path;
 type Stream = std::os::unix::net::UnixStream;
 #[cfg(windows)]
 type Stream = std::fs::File;
+/// The browser (wasm): no sockets; `open` always fails.
+#[cfg(not(any(unix, windows)))]
+type Stream = std::fs::File;
 
 pub struct Client {
     reader: BufReader<Stream>,
@@ -18,6 +21,11 @@ pub struct Client {
 #[cfg(unix)]
 fn open(socket: &Path) -> std::io::Result<Stream> {
     Stream::connect(socket)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn open(_socket: &Path) -> std::io::Result<Stream> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "the qubit command runs with the Qubit desktop app"))
 }
 
 /// Opens the app's named pipe, waiting briefly while every instance is busy.

@@ -17,7 +17,16 @@ base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+# The browser clock: `SystemTime::now()` panics on wasm32-unknown-unknown; re-exports std elsewhere.
+web-time = "1"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { workspace = true, features = ["net", "io-util", "rt", "sync", "time", "macros"], optional = true }
+
+# Browser (wasm32-unknown-unknown): no sockets; `server` keeps its types (Session's channels,
+# Running's JoinHandle) but `start` fails there.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+tokio = { version = "1", default-features = false, features = ["sync", "rt"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

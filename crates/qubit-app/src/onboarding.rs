@@ -54,8 +54,11 @@ fn prefs_path() -> PathBuf {
 }
 
 /// Whether to open the tour at launch: once per Mac, or whenever QUBIT_ONBOARDING=1. Snapshot runs
-/// skip it unless asked.
+/// skip it unless asked. The browser build never shows it: the tour introduces the desktop app.
 pub fn should_show(quiet: bool) -> bool {
+    if cfg!(target_family = "wasm") {
+        return false;
+    }
     if std::env::var("QUBIT_ONBOARDING").as_deref() == Ok("1") {
         return true;
     }

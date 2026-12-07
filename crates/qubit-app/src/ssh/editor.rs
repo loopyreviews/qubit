@@ -12,7 +12,7 @@ use super::{Dropdown, F, SshWorkspace, save_mark, validate};
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*};
 use qubit_model::{Host, HostGroup, ItemId, ItemKind, VaultId, VaultItem};
 use qubit_ui::{QubitTheme, alpha, qubit_icon, qubit_pane, spx as px};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 #[derive(Clone, Debug)]
 pub struct HostDraft {

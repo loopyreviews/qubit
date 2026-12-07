@@ -332,7 +332,7 @@ impl QubitVault {
         self.ensure_no_account()?;
         let (name, email, password) = (name.to_string(), email.to_string(), password.to_string());
         let this = self.clone();
-        let acct = tokio::task::spawn_blocking(move || this.new_account(None, &name, &email, &password)).await??;
+        let acct = blocking(move || this.new_account(None, &name, &email, &password)).await??;
         let kit = RecoveryKit {
             email: acct.header.email.clone(),
             recovery_key: acct.recovery.display(),
@@ -348,7 +348,7 @@ impl QubitVault {
         let anon = self.anon(server_url)?;
         let (name, email, password, base) = (name.to_string(), email.to_string(), password.to_string(), anon.base.clone());
         let this = self.clone();
-        let mut acct = tokio::task::spawn_blocking(move || this.new_account(Some(base), &name, &email, &password)).await??;
+        let mut acct = blocking(move || this.new_account(Some(base), &name, &email, &password)).await??;
         let resp: SessionResponse = anon.post("/auth/register", &acct.request).await?;
         acct.session.body.session_token = Some(Zeroizing::new(resp.token));
         acct.session.auth_key = Some(acct.master.auth_key.clone());
@@ -420,7 +420,7 @@ impl QubitVault {
         let salt = b64d(&pre.kdf_salt)?;
         let pw = password.to_string();
         let kdf = pre.kdf.clone();
-        let master = tokio::task::spawn_blocking(move || crypto::derive_password_keys(&pw, &salt, &kdf)).await??;
+        let master = blocking(move || crypto::derive_password_keys(&pw, &salt, &kdf)).await??;
         let resp: SessionResponse = anon
             .post(
                 "/auth/login",
@@ -452,7 +452,7 @@ impl QubitVault {
         };
         let pw = password.to_string();
         let h2 = header.clone();
-        let local = tokio::task::spawn_blocking(move || -> Result<(SymKey, SymKey)> {
+        let local = blocking(move || -> Result<(SymKey, SymKey)> {
             let master = crypto::derive_password_keys(&pw, &b64d(&h2.kdf_salt)?, &h2.kdf)?;
             let uk = crypto::unwrap_user_key(&master.enc_key, h2.user_id, &b64d(&h2.wrapped_user_key)?)?;
             Ok((uk, master.auth_key))
@@ -503,7 +503,7 @@ impl QubitVault {
         let salt = crypto::random_bytes::<16>();
         let pw = new_password.to_string();
         let kdf2 = kdf.clone();
-        let master = tokio::task::spawn_blocking(move || crypto::derive_password_keys(&pw, &salt, &kdf2)).await??;
+        let master = blocking(move || crypto::derive_password_keys(&pw, &salt, &kdf2)).await??;
 
         let Some(server_url) = server_url else {
             let (mut header, sealed) = {
@@ -582,7 +582,13 @@ impl QubitVault {
             && let Ok(c) = self.client()
             && c.token.is_some()
         {
+            #[cfg(not(target_arch = "wasm32"))]
             let _ = tokio::time::timeout(std::time::Duration::from_secs(5), c.post::<_, OkResponse>("/auth/logout", &())).await;
+            // The browser has no tokio timer: send the logout in the background, don't wait on it.
+            #[cfg(target_arch = "wasm32")]
+            wasm_bindgen_futures::spawn_local(async move {
+                let _ = c.post::<_, OkResponse>("/auth/logout", &()).await;
+            });
         }
         let mut g = self.inner.lock().unwrap();
         store::remove(&g.data_dir)?;
@@ -1431,6 +1437,18 @@ fn decrypted(id: ItemId, i: &LocalItem) -> DecryptedItem {
         updated_at: i.updated_at,
         item: i.item.clone(),
     }
+}
+
+/// CPU-heavy work (Argon2id) on tokio's blocking pool, off the async workers. The browser has no
+/// blocking pool or threads, so there it runs inline.
+#[cfg(not(target_arch = "wasm32"))]
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    Ok(tokio::task::spawn_blocking(f).await?)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn blocking<T>(f: impl FnOnce() -> T) -> Result<T> {
+    Ok(f())
 }
 
 fn device_label() -> String {

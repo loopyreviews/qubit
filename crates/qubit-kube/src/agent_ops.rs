@@ -9,19 +9,25 @@ use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use futures::future::join_all;
 use k8s_openapi::api::core::v1::Pod;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::api::{AttachParams, DeleteParams, DynamicObject, LogParams, Patch, PatchParams};
+#[cfg(not(target_arch = "wasm32"))]
 use kube::config::KubeConfigOptions;
-use kube::discovery::ApiResource;
+use kube::core::ApiResource;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::{Api, Client, Config};
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::agent_ops::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// What a read returns: the object(s) for `--json`, and the text to print.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct AgentOut {
     pub data: Value,
     pub text: String,
@@ -43,6 +49,7 @@ pub fn is_not_found(e: &anyhow::Error) -> bool {
     e.downcast_ref::<NotFound>().is_some()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn api_err(e: kube::Error, what: &str) -> anyhow::Error {
     match e {
         // The server says what is missing (`namespaces "prod" not found`), which may not be `what`.
@@ -57,7 +64,7 @@ fn api_err(e: kube::Error, what: &str) -> anyhow::Error {
 // Contexts and clients
 // ---------------------------------------------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AgentContext {
     pub name: String,
     pub cluster: String,
@@ -98,6 +105,7 @@ pub fn resolve_context(name: Option<&str>) -> Result<String> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// A client for a context. `streaming` drops the read timeout (exec, long logs).
 pub async fn agent_client(context: &str, streaming: bool) -> Result<Client> {
     let kubeconfig = crate::kubeconfig::load_kubeconfig().context("could not read the kubeconfig")?;
@@ -115,7 +123,7 @@ pub async fn agent_client(context: &str, streaming: bool) -> Result<Client> {
 // Discovery
 // ---------------------------------------------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Res {
     pub group: String,
     pub version: String,
@@ -196,13 +204,16 @@ fn to_res(group: &str, version: &str, list: &k8s_openapi::apimachinery::pkg::api
         .collect()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 type Cache = Mutex<HashMap<String, (Instant, Arc<Vec<Res>>)>>;
 
+#[cfg(not(target_arch = "wasm32"))]
 fn cache() -> &'static Cache {
     static C: OnceLock<Cache> = OnceLock::new();
     C.get_or_init(Default::default)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Every resource type the cluster serves at its preferred versions. Cached per context for
 /// five minutes (a new CRD shows up after that, or at once on a miss).
 pub async fn discover(client: &Client, context: &str, fresh: bool) -> Result<Arc<Vec<Res>>> {
@@ -256,6 +267,7 @@ pub fn find_kind(all: &[Res], input: &str) -> Option<Res> {
         .cloned()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn resolve_kind(client: &Client, context: &str, input: &str) -> Result<Res> {
     let all = discover(client, context, false).await?;
     if let Some(r) = find_kind(&all, input) {
@@ -294,6 +306,7 @@ fn enc(s: &str) -> String {
     out
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn get_json(client: &Client, url: &str, table: bool, what: &str) -> Result<Value> {
     let mut req = http::Request::get(url);
     if table {
@@ -393,7 +406,7 @@ fn meta_str<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 // get
 // ---------------------------------------------------------------------------------------------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum GetFormat {
     Table,
     Wide,
@@ -417,6 +430,7 @@ pub fn namespace_for(client: &Client, asked: Option<&str>) -> String {
     asked.filter(|n| !n.is_empty()).map(String::from).unwrap_or_else(|| client.default_namespace().to_string())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn get(client: &Client, context: &str, a: &GetArgs<'_>) -> Result<AgentOut> {
     let res = resolve_kind(client, context, a.kind).await?;
     let ns = namespace_for(client, a.namespace);
@@ -591,6 +605,7 @@ fn pod_summary(o: &Value) -> String {
     s
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn describe(client: &Client, context: &str, kind: &str, name: &str, namespace: Option<&str>) -> Result<AgentOut> {
     let res = resolve_kind(client, context, kind).await?;
     let ns = namespace_for(client, namespace);
@@ -657,6 +672,7 @@ fn event_time(e: &Value) -> Option<String> {
         .find_map(|p| e.pointer(p).and_then(Value::as_str).map(String::from))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn list_events(client: &Client, ns: Option<&str>, field_selector: Option<String>) -> Result<Vec<Value>> {
     let base = match ns {
         Some(ns) => format!("/api/v1/namespaces/{}/events", enc(ns)),
@@ -700,6 +716,7 @@ fn events_table(items: &[Value], with_namespace: bool) -> String {
     render_table(&headers, &rows)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn events(
     client: &Client,
     context: &str,
@@ -741,6 +758,7 @@ pub struct LogArgs<'a> {
     pub timestamps: bool,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn logs(client: &Client, a: &LogArgs<'_>) -> Result<String> {
     let ns = namespace_for(client, a.namespace);
     let pods: Api<Pod> = Api::namespaced(client.clone(), &ns);
@@ -759,6 +777,7 @@ pub async fn logs(client: &Client, a: &LogArgs<'_>) -> Result<String> {
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Runs a command in a container without a TTY, streaming `(fd, bytes)` to `out`, and returns its
 /// exit code (as `kubectl exec` would exit).
 pub async fn exec(
@@ -895,6 +914,7 @@ pub fn describe_manifest(manifest: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn apply(client: &Client, context: &str, namespace: Option<&str>, manifest: &str, dry_run: bool) -> Result<AgentOut> {
     let objects = manifest_objects(manifest)?;
     let ns_default = namespace_for(client, namespace);
@@ -937,6 +957,7 @@ pub async fn apply(client: &Client, context: &str, namespace: Option<&str>, mani
     Ok(AgentOut { data: Value::Array(results), text })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn dyn_api(client: &Client, res: &Res, ns: &str) -> Api<DynamicObject> {
     if res.namespaced {
         Api::namespaced_with(client.clone(), ns, &res.api_resource())
@@ -945,6 +966,7 @@ fn dyn_api(client: &Client, res: &Res, ns: &str) -> Api<DynamicObject> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn delete(client: &Client, context: &str, kind: &str, name: &str, namespace: Option<&str>) -> Result<AgentOut> {
     let res = resolve_kind(client, context, kind).await?;
     let ns = namespace_for(client, namespace);
@@ -956,6 +978,7 @@ pub async fn delete(client: &Client, context: &str, kind: &str, name: &str, name
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// The kind, when it can be scaled (checked before anyone is asked to approve).
 pub async fn scalable(client: &Client, context: &str, kind: &str) -> Result<Res> {
     let res = resolve_kind(client, context, kind).await?;
@@ -965,6 +988,7 @@ pub async fn scalable(client: &Client, context: &str, kind: &str) -> Result<Res>
     Ok(res)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// The kind, when `restart` works on it (checked before anyone is asked to approve).
 pub async fn restartable(client: &Client, context: &str, kind: &str) -> Result<Res> {
     let res = resolve_kind(client, context, kind).await?;
@@ -974,6 +998,7 @@ pub async fn restartable(client: &Client, context: &str, kind: &str) -> Result<R
     Ok(res)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn scale(client: &Client, context: &str, kind: &str, name: &str, namespace: Option<&str>, replicas: i32) -> Result<AgentOut> {
     let res = scalable(client, context, kind).await?;
     let ns = namespace_for(client, namespace);
@@ -988,6 +1013,7 @@ pub async fn scale(client: &Client, context: &str, kind: &str, name: &str, names
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn restart(client: &Client, context: &str, kind: &str, name: &str, namespace: Option<&str>) -> Result<AgentOut> {
     let res = restartable(client, context, kind).await?;
     let ns = namespace_for(client, namespace);

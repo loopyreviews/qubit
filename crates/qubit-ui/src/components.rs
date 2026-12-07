@@ -7,7 +7,9 @@ use gpui::{
     Window, div, img, prelude::*, radians, svg,
 };
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+// std's on native; the browser's clock on wasm, where std's `Instant::now()` panics.
+use web_time::Instant;
 
 /// Crisp monochrome SVG icon from embedded assets.
 pub fn qubit_icon(name: &str, size: f32, color: Hsla) -> gpui::Svg {

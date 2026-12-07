@@ -25,7 +25,8 @@ use qubit_ui::{
     spx as px, tween_from,
 };
 use std::path::PathBuf;
-use std::time::{Instant, SystemTime};
+use std::time::SystemTime;
+use web_time::Instant;
 
 /// A confirmation the user must accept before something changes in the cluster or runs locally.
 #[derive(Clone, Debug)]

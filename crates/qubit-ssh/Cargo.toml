@@ -8,15 +8,23 @@ description = "Native async SSH engine for Qubit: PTY shells, jump hosts, port f
 
 [dependencies]
 anyhow.workspace = true
-chrono.workspace = true
 qubit-model.workspace = true
+# Same version russh pins; listed directly only to enable key generation (`getrandom`) and
+# passphrase encryption for `generate_key`. In the browser it is the whole key tooling.
+ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["std", "getrandom", "encryption", "rsa", "ed25519", "p256", "p384", "rand_core"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+chrono.workspace = true
 tokio = { workspace = true, features = ["net", "fs", "rt", "time", "io-util", "sync", "macros"] }
 # Pure-Rust SSH client (aws-lc-rs crypto backend, hardware AES on Apple Silicon).
 russh = "0.65.4"
 russh-sftp = "4.0.0"
-# Same version russh pins; listed directly only to enable key generation (`getrandom`) and
-# passphrase encryption for `generate_key`.
-ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["std", "getrandom", "encryption", "rsa", "ed25519", "p256", "p384", "rand_core"] }
+
+# Browser (wasm32-unknown-unknown): no sockets, so no SSH connections (see `web.rs`); only the
+# channel types from tokio, and key generation draws from crypto.getRandomValues.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+tokio = { version = "1", default-features = false, features = ["sync"] }
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
 bytes = "1"

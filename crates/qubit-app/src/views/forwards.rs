@@ -54,7 +54,7 @@ impl KubeForward {
 pub struct ForwardState {
     pub list: Vec<KubeForward>,
     pub dns: DnsTable,
-    pub dns_task: Option<tokio::task::JoinHandle<()>>,
+    pub dns_task: Option<crate::workspace::TaskHandle<()>>,
     pub next_id: u64,
     pub helper_ready: bool,
     pub helper_busy: bool,

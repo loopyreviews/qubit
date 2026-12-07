@@ -9,6 +9,11 @@ pub mod motion;
 pub mod selectable;
 pub mod skeleton;
 pub mod syntax;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod terminal;
+/// The browser has no libghostty-vt: a placeholder with the same API.
+#[cfg(target_arch = "wasm32")]
+#[path = "terminal_web.rs"]
 pub mod terminal;
 pub mod theme;
 

@@ -346,7 +346,7 @@ impl SshWorkspace {
                 }
                 let mut tr = super::sftp::Transfer::new(1, "release-2026.12.03.tar.gz".into(), false);
                 (tr.done, tr.total) = (31_400_000, 48_302_112);
-                tr.started = std::time::Instant::now() - std::time::Duration::from_secs(9);
+                tr.started = web_time::Instant::now() - std::time::Duration::from_secs(9);
                 self.transfers.push(tr);
                 let mut up = super::sftp::Transfer::new(2, "3 items".into(), true);
                 (up.done, up.total, up.finished, up.dest) = (2_048_000, 2_048_000, true, "/home/deploy".into());

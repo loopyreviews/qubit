@@ -7,7 +7,9 @@ use crate::spx as px;
 use crate::theme::{Mode, QubitTheme, alpha};
 use gpui::{App, Div, Hsla, Window, div, prelude::*, relative};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+// std's on native; the browser's clock on wasm, where std's `Instant::now()` panics.
+use web_time::Instant;
 
 /// Bone fill on the page, a pane or a card.
 pub fn bone_color(t: &QubitTheme) -> Hsla {

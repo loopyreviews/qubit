@@ -31,6 +31,9 @@ const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/windows/lat
 const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/linux/latest-aarch64.json";
 #[cfg(all(target_os = "linux", not(target_arch = "aarch64")))]
 const FEED_URL: &str = "https://downloads.tryloopy.app/desktop/qubit/linux/latest-x86_64.json";
+/// The browser version is served by its host, which updates with the desktop app.
+#[cfg(target_family = "wasm")]
+const FEED_URL: &str = "";
 const OS_NAME: &str = if cfg!(windows) {
     "Windows"
 } else if cfg!(target_os = "macos") {
@@ -268,6 +271,25 @@ impl Workspace {
     }
 }
 
+#[cfg(target_family = "wasm")]
+fn launch_installer(_dir: &Path, _bundle: &Path, _staged: &Path, _relaunch: bool) -> Result<(), String> {
+    Err("The web version updates with its host".into())
+}
+
+#[cfg(target_family = "wasm")]
+fn running_bundle() -> Result<PathBuf, String> {
+    Err("The web version updates with its host".into())
+}
+
+#[cfg(target_family = "wasm")]
+async fn fetch_and_stage(
+    _feed: &str,
+    _skip_signature: bool,
+    _tx: &tokio::sync::mpsc::UnboundedSender<Progress>,
+) -> anyhow::Result<Option<(String, PathBuf)>> {
+    anyhow::bail!("The web version updates with its host")
+}
+
 #[cfg(unix)]
 fn launch_installer(dir: &Path, bundle: &Path, staged: &Path, relaunch: bool) -> Result<(), String> {
     {
@@ -492,6 +514,7 @@ fn updates_dir() -> PathBuf {
         .join("updates")
 }
 
+#[cfg(not(target_family = "wasm"))]
 async fn fetch_and_stage(
     feed: &str,
     skip_signature: bool,

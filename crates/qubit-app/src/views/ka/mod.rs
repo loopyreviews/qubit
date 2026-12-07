@@ -25,7 +25,7 @@ use qubit_ui::{InputEscaped, InputSubmitted, QubitInput};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------------------------
 // Read-only mode
@@ -451,9 +451,9 @@ impl Workspace {
     }
 
     /// Run a cluster call on the shared runtime and hand its result back on the UI thread.
-    pub(crate) fn ka_spawn<T: Send + 'static>(
+    pub(crate) fn ka_spawn<T: crate::workspace::MaybeSend + 'static>(
         &mut self,
-        fut: impl std::future::Future<Output = T> + Send + 'static,
+        fut: impl std::future::Future<Output = T> + crate::workspace::MaybeSend + 'static,
         cx: &mut Context<Self>,
         done: impl FnOnce(&mut Workspace, T, &mut Context<Workspace>) + 'static,
     ) {
@@ -753,6 +753,7 @@ impl Workspace {
     /// Before quitting: stop forwards and remove node shell pods.
     pub fn ka_shutdown(&mut self) {
         self.ka.forwards.clear();
+        #[cfg(not(target_family = "wasm"))]
         if let Some(shell) = self.ka.node_shell.take() {
             let _ = tokio_rt().block_on(async {
                 tokio::time::timeout(

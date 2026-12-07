@@ -4,6 +4,7 @@
 //! sources by time and toggle timestamps without restarting. While following, a pod watcher
 //! starts streams for pods (and restarted containers) that appear after the stream began.
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::client::{connect_context, connect_context_streaming};
 use crate::types::ResourceKind;
 use anyhow::{Context, Result, bail};
@@ -13,15 +14,20 @@ use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, ReplicaSet, StatefulSet}
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::api::core::v1::{Pod, Service};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::LabelSelector;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::api::{ListParams, LogParams};
+#[cfg(not(target_arch = "wasm32"))]
 use kube::runtime::watcher;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::{Api, Client};
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::logs::*;
 use std::collections::HashSet;
 use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 
 /// Which containers to read from each pod.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ContainerSel {
     /// One container by name (falls back to the pod's first container if absent).
     One(String),
@@ -30,7 +36,7 @@ pub enum ContainerSel {
 }
 
 /// What to stream.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LogScope {
     Pod { namespace: String, pod: String, containers: ContainerSel },
     Workload { kind: ResourceKind, namespace: String, name: String, containers: ContainerSel },
@@ -58,7 +64,7 @@ pub fn kind_has_logs(kind: ResourceKind) -> bool {
     )
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LogOptions {
     /// Lines per container to start from (`None` = everything).
     pub tail_lines: Option<i64>,
@@ -75,7 +81,7 @@ impl Default for LogOptions {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LogLine {
     pub pod: Arc<str>,
     pub container: Arc<str>,
@@ -83,7 +89,7 @@ pub struct LogLine {
     pub text: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum LogEvent {
     Line(LogLine),
     /// A source (pod/container) started streaming.
@@ -137,6 +143,7 @@ pub fn selector_string(sel: &LabelSelector) -> String {
     parts.join(",")
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// The label selector of a workload's pods.
 pub async fn workload_selector(client: Client, kind: ResourceKind, namespace: &str, name: &str) -> Result<String> {
     let sel = match kind {
@@ -220,6 +227,7 @@ fn container_started(pod: &Pod, container: &str) -> (bool, i32) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Stream logs for `scope` into `tx` until every source ends (or forever while following a
 /// workload). Returns when the receiver is dropped.
 pub async fn stream_logs(context: &str, scope: LogScope, opts: LogOptions, tx: UnboundedSender<LogEvent>) -> Result<()> {
@@ -344,6 +352,7 @@ pub async fn stream_logs(context: &str, scope: LogScope, opts: LogOptions, tx: U
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn stream_one(api: Api<Pod>, pod: String, container: String, opts: LogOptions, follow: bool, tx: UnboundedSender<LogEvent>) {
     let lp = LogParams {
         container: Some(container.clone()),

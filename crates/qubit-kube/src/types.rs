@@ -96,7 +96,7 @@ impl ResourceGroup {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ResourceKind {
     Overview,
     Nodes,
@@ -529,7 +529,7 @@ pub struct KubeContextInfo {
     pub is_demo: bool,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ContainerSummary {
     pub name: String,
     pub image: String,
@@ -544,7 +544,7 @@ pub struct ContainerSummary {
     pub ports: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ConditionSummary {
     pub type_: String,
     pub status: String,
@@ -552,7 +552,7 @@ pub struct ConditionSummary {
     pub message: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CrdMeta {
     pub group: String,
     pub version: String,
@@ -561,23 +561,29 @@ pub struct CrdMeta {
     pub namespaced: bool,
 }
 
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ResourceUsage {
     /// CPU utilization percentage (`0.0..=100.0`, or >100 if exceeding request with no limit).
+    #[serde(deserialize_with = "crate::types::nan::f32")]
     pub cpu_pct: f32,
     /// Disk / ephemeral-storage utilization percentage.
+    #[serde(deserialize_with = "crate::types::nan::f32")]
     pub disk_pct: f32,
     /// Memory utilization percentage.
+    #[serde(deserialize_with = "crate::types::nan::f32")]
     pub mem_pct: f32,
     /// Live CPU cores used (e.g. `0.025` = `25m`).
+    #[serde(deserialize_with = "crate::types::nan::f32")]
     pub cpu_cores: f32,
     /// Live Disk / ephemeral-storage used in GiB.
+    #[serde(deserialize_with = "crate::types::nan::f32")]
     pub disk_gib: f32,
     /// Live Memory working set used in GiB.
+    #[serde(deserialize_with = "crate::types::nan::f32")]
     pub mem_gib: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ResourceRow {
     pub uid: String,
     pub kind: ResourceKind,
@@ -652,7 +658,7 @@ impl ResourceRow {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ClusterOverview {
     pub context_name: String,
     pub api_server: String,
@@ -676,13 +682,15 @@ pub struct ClusterOverview {
     pub helm_total: usize,
     pub crds_total: usize,
     pub namespaces_total: usize,
+    #[serde(deserialize_with = "crate::types::nan::f64")]
     pub cpu_capacity_cores: f64,
+    #[serde(deserialize_with = "crate::types::nan::f64")]
     pub mem_capacity_gib: f64,
     pub warning_events: usize,
     pub is_demo: bool,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ClusterSnapshot {
     pub overview: ClusterOverview,
     pub namespaces: Vec<String>,
@@ -708,6 +716,24 @@ impl ClusterSnapshot {
                 .count(),
             _ => rows.len(),
         }
+    }
+}
+
+/// JSON has no NaN or infinity: serde_json writes them as `null`. Read `null` back as NaN, so a
+/// stray NaN in a snapshot or a metrics series doesn't fail the browser build's whole decode.
+pub(crate) mod nan {
+    use serde::{Deserialize, Deserializer};
+
+    pub fn f32<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+        Ok(Option::<f32>::deserialize(d)?.unwrap_or(f32::NAN))
+    }
+
+    pub fn f64<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+        Ok(Option::<f64>::deserialize(d)?.unwrap_or(f64::NAN))
+    }
+
+    pub fn vec_f64<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
+        Ok(Vec::<Option<f64>>::deserialize(d)?.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect())
     }
 }
 

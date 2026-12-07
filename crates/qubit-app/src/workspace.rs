@@ -88,6 +88,7 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 /// Shared multi-threaded Tokio runtime for all Kubernetes HTTP/2, log stream, and exec tasks.
+#[cfg(not(target_family = "wasm"))]
 pub fn tokio_rt() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RT.get_or_init(|| {
@@ -97,6 +98,29 @@ pub fn tokio_rt() -> &'static tokio::runtime::Runtime {
             .build()
             .expect("tokio runtime")
     })
+}
+
+/// `Send` on the desktop, where async work runs on Tokio's threads; nothing in the browser, where
+/// it all runs on the page's one thread (and fetch's futures aren't `Send`).
+#[cfg(not(target_family = "wasm"))]
+pub trait MaybeSend: Send {}
+#[cfg(not(target_family = "wasm"))]
+impl<T: Send> MaybeSend for T {}
+#[cfg(target_family = "wasm")]
+pub trait MaybeSend {}
+#[cfg(target_family = "wasm")]
+impl<T> MaybeSend for T {}
+
+/// A task spawned on `tokio_rt()`.
+#[cfg(not(target_family = "wasm"))]
+pub type TaskHandle<T> = tokio::task::JoinHandle<T>;
+#[cfg(target_family = "wasm")]
+pub type TaskHandle<T> = crate::web::JoinHandle<T>;
+
+/// In the browser: the page's event loop.
+#[cfg(target_family = "wasm")]
+pub fn tokio_rt() -> &'static crate::web::Rt {
+    &crate::web::RT
 }
 
 #[derive(Copy, Clone, Debug, Default)]
@@ -406,6 +430,9 @@ pub struct Workspace {
 
     // Navigation & Filtering
     pub sidebar_open: bool,
+    /// The window is phone-narrow: the sidebar and the inspector slide over the content
+    /// instead of sitting beside it, and picking a view closes the sidebar.
+    pub narrow: bool,
     pub sidebar_width: f32,
     pub inspector_width: f32,
     pub dragging_divider: Option<PaneDivider>,
@@ -671,6 +698,7 @@ impl Workspace {
             toasts_hover: false,
             live_watch: true,
             sidebar_open: true,
+            narrow: false,
             sidebar_width: 236.0,
             inspector_width: 520.0,
             dragging_divider: None,
@@ -812,7 +840,7 @@ impl Workspace {
 
             ws._snapshot_task = Some(cx.spawn_in(window, async move |this, cx| {
                 // Wait until the cluster fetch settles and at least wait_ms has passed (cap: 9s or wait_ms)
-                let started = std::time::Instant::now();
+                let started = web_time::Instant::now();
                 loop {
                     cx.background_executor()
                         .timer(Duration::from_millis(120))
@@ -934,6 +962,9 @@ impl Workspace {
     }
 
     pub fn select_kind(&mut self, kind: ResourceKind, cx: &mut Context<Self>) {
+        if self.narrow {
+            self.sidebar_open = false;
+        }
         if self.active_kind != kind {
             self.active_kind = kind;
             self.selected_uid = None;
@@ -2693,6 +2724,11 @@ impl Focusable for Workspace {
     }
 }
 
+/// Phone width, in layout units (zoom scales those).
+fn is_narrow(window: &Window) -> bool {
+    f32::from(window.viewport_size().width) / (f32::from(window.rem_size()) / 16.0) < 720.0
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_table_cache();
@@ -2701,6 +2737,12 @@ impl Render for Workspace {
         window.set_rem_size(gpui::px(16.0 * anim_zoom));
 
         let t = QubitTheme::of(cx);
+        let narrow = is_narrow(window);
+        // Narrowed to a phone's width (or opened on one): the sidebar gets out of the way.
+        if narrow && !self.narrow {
+            self.sidebar_open = false;
+        }
+        self.narrow = narrow;
         let selected_row = self.selected_resource().cloned();
         if let Some(ref row) = selected_row {
             self.last_inspected_row = Some(row.clone());
@@ -2754,6 +2796,8 @@ impl Render for Workspace {
         let dragging = self.dragging_divider;
         let sidebar_w = self.sidebar_width;
         let inspector_w = self.inspector_width;
+        // On a phone the inspector covers the content rather than squeezing in beside it.
+        let (inspector_row, inspector_over) = if narrow { (None, inspector_row) } else { (inspector_row, None) };
 
         qubit_root(cx)
             .relative()
@@ -2761,9 +2805,9 @@ impl Render for Workspace {
             .flex_col()
             .key_context(if ssh_mode { "QubitWorkspace ssh_mode" } else { "QubitWorkspace" })
             .track_focus(&self.focus_handle)
-            .capture_key_down(move |_, _, _| activity.set(std::time::Instant::now()))
+            .capture_key_down(move |_, _, _| activity.set(web_time::Instant::now()))
             .on_key_down(cx.listener(Self::kc_on_key_down))
-            .capture_any_mouse_down(move |_, _, _| activity_m.set(std::time::Instant::now()))
+            .capture_any_mouse_down(move |_, _, _| activity_m.set(web_time::Instant::now()))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
                 let Some(div) = this.dragging_divider else {
                     return;
@@ -2918,13 +2962,14 @@ impl Render for Workspace {
             // Main Bento Grid Body (resizable panes framed by draggable gutter handles)
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .px(t.pane_gap)
                     .pb(t.pane_gap)
                     .flex()
                     // Smoothly animated & drag-resizable Left Bento Sidebar Rail
-                    .when(sidebar_p > 0.005, |d| {
+                    .when(sidebar_p > 0.005 && !narrow, |d| {
                         let is_active = dragging == Some(PaneDivider::Sidebar);
                         let handle_col = if is_active { t.accent } else { t.rule_strong };
                         d.child(
@@ -3062,6 +3107,55 @@ impl Render for Workspace {
                                         .flex_shrink_0()
                                         .child(self.render_inspector(row, window, cx)),
                                 ),
+                        )
+                    })
+                    .when_some(inspector_over, |d, row| {
+                        d.child(
+                            div()
+                                .id("inspector-over")
+                                .absolute()
+                                .top_0()
+                                .bottom(t.pane_gap)
+                                .left(t.pane_gap)
+                                .right(t.pane_gap)
+                                .occlude()
+                                .opacity(inspector_p.powf(0.75))
+                                .mt(px((1.0 - inspector_p) * 24.0))
+                                .child(self.render_inspector(row, window, cx)),
+                        )
+                    })
+                    .when(narrow && sidebar_p > 0.005, |d| {
+                        d.child(
+                            div()
+                                .id("sidebar-scrim")
+                                .absolute()
+                                .inset_0()
+                                .bg(gpui::black().opacity(0.32 * sidebar_p))
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.sidebar_open = false;
+                                        cx.stop_propagation();
+                                        cx.notify();
+                                    }),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("sidebar-over")
+                                .absolute()
+                                .top_0()
+                                .bottom(t.pane_gap)
+                                .left(t.pane_gap)
+                                .ml(px(-(1.0 - sidebar_p) * 280.0))
+                                .w(px(sidebar_w.min(280.0)))
+                                .occlude()
+                                .child(if ssh_mode {
+                                    self.ssh
+                                        .update(cx, |s, cx| s.render_sidebar(window, cx).into_any_element())
+                                } else {
+                                    self.render_sidebar(window, cx).into_any_element()
+                                }),
                         )
                     }),
             )

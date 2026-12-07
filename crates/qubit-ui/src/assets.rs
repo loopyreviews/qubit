@@ -241,5 +241,10 @@ pub fn fonts() -> Vec<Cow<'static, [u8]>> {
         Cow::Borrowed(include_bytes!("../assets/fonts/file-icons/mfizz.ttf").as_slice()),
         Cow::Borrowed(include_bytes!("../assets/fonts/file-icons/devopicons.ttf").as_slice()),
         Cow::Borrowed(include_bytes!("../assets/fonts/file-icons/octicons.ttf").as_slice()),
+        // The browser has no system monospace face (OFL, from Zed's assets).
+        #[cfg(target_family = "wasm")]
+        Cow::Borrowed(include_bytes!("../assets/fonts/lilex/Lilex-Regular.ttf").as_slice()),
+        #[cfg(target_family = "wasm")]
+        Cow::Borrowed(include_bytes!("../assets/fonts/lilex/Lilex-Bold.ttf").as_slice()),
     ]
 }

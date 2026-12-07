@@ -3,16 +3,20 @@
 //! format (`as=Table`, the same columns `kubectl get` prints), dynamic delete, and k9s-style
 //! kind aliases (`po`, `deploy`, `svc`, user aliases from `~/.config/qubit/aliases.yaml`).
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::client::connect_context;
 use crate::types::*;
 use anyhow::{Context, Result};
+#[cfg(not(target_arch = "wasm32"))]
 use kube::api::{Api, DeleteParams, DynamicObject};
-use kube::discovery::ApiResource;
+use kube::core::ApiResource;
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::discovery::*;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 /// One kind the cluster serves, at its preferred version.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ApiKind {
     pub group: String,
     pub version: String,
@@ -133,6 +137,7 @@ pub fn builtin_view_for(group: &str, plural: &str) -> Option<ResourceKind> {
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Discover every listable kind the cluster serves (preferred version per group). Groups whose
 /// discovery fails (an aggregated API that is down) are skipped and named in the warnings.
 pub async fn discover_api_kinds(
@@ -235,7 +240,7 @@ pub fn sort_kinds(kinds: &mut [ApiKind]) {
 }
 
 /// A column of a generic table, as the API server prints it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ApiColumn {
     pub name: String,
     pub type_: String,
@@ -246,12 +251,13 @@ pub struct ApiColumn {
 }
 
 /// Rows of one discovered kind plus the columns to show beside Name and Age.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct ApiTable {
     pub columns: Vec<ApiColumn>,
     pub rows: Vec<ResourceRow>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// List every object of a kind as rows, with the server's printer columns
 /// (`Accept: application/json;as=Table`), falling back to a plain list.
 pub async fn list_api_objects(
@@ -520,6 +526,7 @@ pub fn derive_status(obj: &Value, conditions: &[ConditionSummary]) -> String {
     "Active".into()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Delete one object of a discovered kind.
 pub async fn delete_api_object(
     context_name: &str,
@@ -795,6 +802,8 @@ fn alias_target_word(target: &str) -> String {
 }
 
 /// Read `~/.config/qubit/aliases.yaml` (k9s `aliases.yaml` format: `aliases: { dp: deployments }`).
+/// In the browser build, what the host read at bootstrap.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn load_user_aliases() -> BTreeMap<String, String> {
     let Some(home) = std::env::var_os("HOME") else {
         return BTreeMap::new();

@@ -24,7 +24,7 @@ use qubit_ui::{
 use std::collections::{HashSet, VecDeque};
 use std::ops::Range;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 /// A character's width in the log's 11.5px monospace font.
 const CHAR_W: f32 = 6.9;
@@ -1330,7 +1330,7 @@ impl Workspace {
 
     fn kc_close_menu(&mut self, cx: &mut Context<Self>) {
         if let Some(m) = self.kc.menu.take() {
-            self.kc.menu_closed = Some((m, std::time::Instant::now()));
+            self.kc.menu_closed = Some((m, web_time::Instant::now()));
             cx.notify();
         }
     }

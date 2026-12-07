@@ -10,9 +10,11 @@ use crate::types::ResourceKind;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::plugins::*;
 
 /// Where a plugin or hotkey was defined.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ConfigSource {
     K9s,
     Qubit,
@@ -28,7 +30,7 @@ impl ConfigSource {
 }
 
 /// One k9s plugin entry.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Plugin {
     pub name: String,
     pub shortcut: Option<Shortcut>,
@@ -67,7 +69,7 @@ impl Plugin {
 }
 
 /// A k9s hotkey: a key that jumps to a view.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hotkey {
     pub name: String,
     pub shortcut: Option<Shortcut>,
@@ -88,7 +90,7 @@ pub enum HotkeyTarget {
 }
 
 /// A parsed key chord (`Ctrl-L`, `Shift-D`, `a`).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Shortcut {
     pub ctrl: bool,
     pub shift: bool,
@@ -364,7 +366,7 @@ pub fn qubit_config_dir(home: &Path) -> PathBuf {
 }
 
 /// Everything read from disk: plugins, hotkeys, and any file that failed to parse.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct ExtensionConfig {
     pub plugins: Vec<Plugin>,
     pub hotkeys: Vec<Hotkey>,
@@ -383,7 +385,9 @@ impl ExtensionConfig {
     }
 }
 
-/// Load from the real environment (`$HOME`, `$XDG_CONFIG_HOME`, `$K9S_CONFIG_DIR`).
+/// Load from the real environment (`$HOME`, `$XDG_CONFIG_HOME`, `$K9S_CONFIG_DIR`). In the browser
+/// build, what the host read at bootstrap.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn load_extensions() -> ExtensionConfig {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
@@ -757,6 +761,10 @@ fn shell_quote(s: &str) -> String {
 /// helm, anything on client-go) target Qubit's active context when it is listed first in
 /// `KUBECONFIG`. The user's own files are never modified. Returns the `KUBECONFIG` value to export.
 pub fn context_kubeconfig(context: &str, dir: &Path) -> std::io::Result<String> {
+    // Plugins run on the user's machine; the browser has no files (and `split_paths` panics there).
+    if cfg!(target_arch = "wasm32") {
+        return Err(std::io::Error::new(std::io::ErrorKind::Unsupported, crate::remote::DESKTOP_ONLY));
+    }
     let base = crate::kubeconfig::kubeconfig_env();
     std::fs::create_dir_all(dir)?;
     let safe: String = context

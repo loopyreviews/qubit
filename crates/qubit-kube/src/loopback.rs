@@ -30,6 +30,22 @@ pub fn address(n: u8) -> Ipv4Addr {
     Ipv4Addr::new(127, 77, 0, n)
 }
 
+/// In the browser there is no machine to set up: never ready, and installing says why.
+#[cfg(target_arch = "wasm32")]
+pub fn ready() -> bool {
+    false
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn install() -> Result<()> {
+    Err(anyhow::anyhow!(crate::remote::DESKTOP_ONLY))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn uninstall() -> Result<()> {
+    Err(anyhow::anyhow!(crate::remote::DESKTOP_ONLY))
+}
+
 /// Whether the aliases and the resolver are in place.
 #[cfg(windows)]
 pub fn ready() -> bool {

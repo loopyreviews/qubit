@@ -21,7 +21,7 @@ use qubit_ui::{
     Spring, qubit_icon, qubit_obsidian_pane, qubit_spinner, spring, spring_from, spring_track, spx as px, tween, tween_from,
 };
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 pub struct PromptReq {
     pub name: String,

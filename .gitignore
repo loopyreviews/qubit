@@ -6,3 +6,6 @@
 
 # Agent worktrees
 .claude/worktrees/
+
+# scripts/build-web.sh output
+/dist/

@@ -4,25 +4,33 @@
 //! Every entry point takes the context name and `is_demo`; on the built-in demo cluster nothing is
 //! sent anywhere and the call either succeeds as a no-op or says it isn't available there.
 
-use crate::client::{ExecSessionEvent, ExecSessionHandle, connect_context, connect_context_streaming};
+use crate::client::{ExecSessionEvent, ExecSessionHandle};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::client::{connect_context, connect_context_streaming};
 use crate::types::ResourceKind;
 use anyhow::{Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use k8s_openapi::api::batch::v1::{CronJob, Job, JobSpec};
 use k8s_openapi::api::core::v1::{Node, Pod};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
-use kube::api::{
-    AttachParams, DeleteParams, DynamicObject, EvictParams, ListParams, Patch, PatchParams,
-    PostParams, PropagationPolicy, TerminalSize,
-};
-use kube::core::GroupVersionKind;
-use kube::discovery::ApiResource;
+#[cfg(not(target_arch = "wasm32"))]
+use kube::api::{AttachParams, DynamicObject, EvictParams, ListParams, Patch, PatchParams, PostParams, TerminalSize};
+use kube::core::params::{DeleteParams, PropagationPolicy};
+use kube::core::{ApiResource, GroupVersionKind};
+#[cfg(not(target_arch = "wasm32"))]
 use kube::{Api, Client};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::actions::*;
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+#[cfg(not(target_arch = "wasm32"))]
 const FIELD_MANAGER: &str = "qubit-ide";
 
 // ---------------------------------------------------------------------------------------------
@@ -95,6 +103,7 @@ pub fn supports_set_image(kind: ResourceKind) -> bool {
     )
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn dyn_api(client: Client, ar: &ApiResource, namespace: Option<&str>) -> Api<DynamicObject> {
     match namespace {
         Some(ns) => Api::namespaced_with(client, ns, ar),
@@ -102,6 +111,7 @@ fn dyn_api(client: Client, ar: &ApiResource, namespace: Option<&str>) -> Api<Dyn
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Short, readable text for a kube error: the API's own message where there is one.
 pub fn kube_error_text(e: &kube::Error) -> String {
     match e {
@@ -110,6 +120,7 @@ pub fn kube_error_text(e: &kube::Error) -> String {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn api_code(e: &kube::Error) -> Option<u16> {
     match e {
         kube::Error::Api(ae) => Some(ae.code),
@@ -133,6 +144,7 @@ pub fn editable_yaml(obj: &Value) -> String {
     serde_yaml::to_string(&v).unwrap_or_else(|e| format!("# YAML serialization error: {e}"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Fresh copy of the object from the API server (for its current resourceVersion), as editable
 /// YAML. On the demo cluster the row's own JSON is used.
 pub async fn fetch_for_edit(
@@ -163,7 +175,7 @@ pub async fn fetch_for_edit(
 }
 
 /// Why an apply didn't go through.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ApplyError {
     /// Someone changed the object since it was opened (409); reload and edit again.
     Conflict(String),
@@ -182,7 +194,7 @@ impl std::fmt::Display for ApplyError {
 }
 
 /// What the edited YAML names, checked against what was opened.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EditTarget {
     pub api_version: String,
     pub kind: String,
@@ -220,7 +232,7 @@ pub fn parse_edited_yaml(yaml: &str, opened: Option<&EditTarget>) -> Result<(Val
 }
 
 /// Outcome of a successful apply.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ApplyOutcome {
     Applied,
     Unchanged,
@@ -228,6 +240,7 @@ pub enum ApplyOutcome {
     Demo,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Replace the object with the edited YAML. The YAML's `resourceVersion` makes the API server
 /// refuse the write (409) if the object changed since it was opened.
 pub async fn apply_edited_yaml(
@@ -298,6 +311,7 @@ pub fn set_image_patch(kind: ResourceKind, container: &str, image: &str, init: b
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Set a container's image on a Pod, Deployment, StatefulSet, DaemonSet or CronJob.
 #[allow(clippy::too_many_arguments)]
 pub async fn set_image(
@@ -339,6 +353,7 @@ pub fn manual_job_name(cronjob: &str, suffix: &str) -> String {
     format!("{}{tail}", head.trim_end_matches('-'))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn random_suffix(len: usize) -> String {
     const ALPHABET: &[u8] = b"bcdfghjklmnpqrstvwxz2456789";
     let mut seed = Utc::now().timestamp_nanos_opt().unwrap_or(0) as u64 ^ (std::process::id() as u64) << 17;
@@ -392,6 +407,7 @@ pub fn job_from_cronjob(cj: &CronJob, job_name: &str, now: DateTime<Utc>) -> Res
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Run a CronJob now. Returns the new Job's name.
 pub async fn trigger_cronjob(context_name: &str, is_demo: bool, namespace: &str, name: &str) -> Result<String> {
     let job_name = manual_job_name(name, &random_suffix(5));
@@ -412,6 +428,7 @@ pub async fn trigger_cronjob(context_name: &str, is_demo: bool, namespace: &str,
     Ok(job_name)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Suspend or resume a CronJob.
 pub async fn set_cronjob_suspend(
     context_name: &str,
@@ -436,7 +453,7 @@ pub async fn set_cronjob_suspend(
 // ---------------------------------------------------------------------------------------------
 
 /// What happens to the objects a deleted object owns.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Cascade {
     /// Delete now, dependents in the background (kubectl's default).
     #[default]
@@ -447,7 +464,7 @@ pub enum Cascade {
     Orphan,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct DeleteOptions {
     /// Delete immediately (grace period 0), like `kubectl delete --force --grace-period=0`.
     pub force: bool,
@@ -466,6 +483,7 @@ pub fn delete_params(opts: DeleteOptions) -> DeleteParams {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Delete any table kind with a cascade policy and optional force.
 pub async fn delete_with_options(
     context_name: &str,
@@ -492,6 +510,7 @@ pub async fn delete_with_options(
 // Nodes: cordon, drain
 // ---------------------------------------------------------------------------------------------
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Mark a node unschedulable (cordon) or schedulable again (uncordon).
 pub async fn set_node_unschedulable(context_name: &str, is_demo: bool, node: &str, on: bool) -> Result<()> {
     if is_demo {
@@ -505,7 +524,7 @@ pub async fn set_node_unschedulable(context_name: &str, is_demo: bool, node: &st
     Ok(())
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DrainOptions {
     /// Skip DaemonSet-managed pods instead of refusing to drain.
     pub ignore_daemonsets: bool,
@@ -532,7 +551,7 @@ impl Default for DrainOptions {
 }
 
 /// Which pods a drain evicts, which it skips, and which stop it (kubectl's drain filters).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DrainPlan {
     /// `namespace/name`.
     pub evict: Vec<String>,
@@ -611,7 +630,7 @@ pub fn plan_drain(pods: &[Pod], opts: &DrainOptions) -> DrainPlan {
 }
 
 /// Progress of a drain, streamed to the UI.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DrainEvent {
     Cordoned,
     Planned(DrainPlan),
@@ -626,6 +645,7 @@ pub enum DrainEvent {
     Error(String),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Cordon, then evict every pod the plan allows (honouring PodDisruptionBudgets: a 429 is retried
 /// every few seconds until the timeout), then wait for them to be gone.
 pub async fn drain_node(
@@ -656,6 +676,7 @@ pub async fn drain_node(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn drain_live(
     context_name: &str,
     node: &str,
@@ -809,6 +830,7 @@ pub fn node_shell_pod_name(node: &str, suffix: &str) -> String {
     format!("{}{tail}", base.trim_end_matches('-'))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Start a node shell pod and wait until it runs. Returns `(namespace, pod)`.
 pub async fn create_node_shell(
     context_name: &str,
@@ -862,6 +884,7 @@ pub async fn create_node_shell(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Delete a pod immediately (grace period 0). Used to clean up node shell pods.
 pub async fn delete_pod_now(context_name: &str, is_demo: bool, namespace: &str, name: &str) -> Result<()> {
     if is_demo {
@@ -905,6 +928,7 @@ pub fn container_tty_stdin(pod_json: &Value, container: &str) -> (bool, bool) {
     (flag("tty"), flag("stdin"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Open an interactive session (exec with a command, or attach) and stream it like
 /// `spawn_pod_exec_session`, so it drops into the same terminal.
 #[allow(clippy::too_many_arguments)]
@@ -939,6 +963,7 @@ pub fn spawn_pod_tty_session(
     (ExecSessionHandle::from_channels(stdin_tx, resize_tx, shutdown_tx), event_rx)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments)]
 async fn run_tty_session(
     context_name: String,

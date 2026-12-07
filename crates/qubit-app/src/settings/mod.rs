@@ -14,7 +14,7 @@ use qubit_ui::{InputChanged, InputEscaped, Mode, QubitInput, QubitTheme};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Instant;
+use web_time::Instant;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

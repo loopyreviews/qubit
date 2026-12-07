@@ -14,6 +14,7 @@
 //! Releases with rollback or delete hooks are not run natively ([`HelmOpError::NeedsHelm`]); the
 //! caller shells out to `helm` when it is installed.
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::client::connect_context;
 use crate::helm::decode_release_bytes;
 use anyhow::{Context, Result, anyhow};
@@ -23,12 +24,15 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use k8s_openapi::ByteString;
 use k8s_openapi::api::core::v1::Secret;
-use kube::api::{
-    ApiResource, DeleteParams, DynamicObject, GroupVersionKind, ListParams, Patch, PatchParams,
-    PostParams, PropagationPolicy,
-};
+#[cfg(not(target_arch = "wasm32"))]
+use kube::api::{ApiResource, DeleteParams, DynamicObject, ListParams, Patch, PatchParams, PostParams, PropagationPolicy};
+use kube::core::GroupVersionKind;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::discovery::{Scope, pinned_kind};
+#[cfg(not(target_arch = "wasm32"))]
 use kube::{Api, Client};
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::helm_ops::*;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
@@ -38,7 +42,7 @@ pub const RELEASE_SECRET_TYPE: &str = "helm.sh/release.v1";
 const FIELD_MANAGER: &str = "helm";
 
 /// One revision of a release, decoded from its Secret.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct HelmRevision {
     pub version: i64,
     pub status: String,
@@ -179,7 +183,7 @@ pub fn release_secret(release: &Value, extra_labels: &[(&str, String)]) -> Resul
     let mut data = BTreeMap::new();
     data.insert("release".to_string(), ByteString(encode_release(release)?.into_bytes()));
     Ok(Secret {
-        metadata: kube::api::ObjectMeta {
+        metadata: kube::core::ObjectMeta {
             name: Some(release_secret_name(name, version)),
             namespace: release.get("namespace").and_then(|v| v.as_str()).map(String::from),
             labels: Some(labels),
@@ -408,6 +412,7 @@ impl From<anyhow::Error> for HelmOpError {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl From<kube::Error> for HelmOpError {
     fn from(e: kube::Error) -> Self {
         Self::Failed(e.into())
@@ -415,7 +420,7 @@ impl From<kube::Error> for HelmOpError {
 }
 
 /// What an operation did.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct HelmOpOutcome {
     pub summary: String,
     pub via_helm: bool,
@@ -424,6 +429,7 @@ pub struct HelmOpOutcome {
     pub kept: Vec<String>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn list_revisions(client: Client, namespace: &str, name: &str) -> Result<Vec<(Secret, HelmRevision)>> {
     let api: Api<Secret> = Api::namespaced(client, namespace);
     let lp = ListParams::default().labels(&format!("owner=helm,name={name}"));
@@ -444,12 +450,14 @@ async fn list_revisions(client: Client, namespace: &str, name: &str) -> Result<V
     Ok(out)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Every revision of a release, newest first.
 pub async fn release_history(context: &str, namespace: &str, name: &str) -> Result<Vec<HelmRevision>> {
     let (client, _) = connect_context(context).await?;
     Ok(list_revisions(client, namespace, name).await?.into_iter().map(|(_, r)| r).collect())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Helm's `Secrets.Update`: rewrite a revision's Secret with the new release body and labels.
 async fn update_revision(api: &Api<Secret>, existing: &Secret, release: &Value) -> Result<()> {
     let mut fresh = release_secret(release, &[("modifiedAt", Utc::now().timestamp().to_string())])?;
@@ -461,6 +469,7 @@ async fn update_revision(api: &Api<Secret>, existing: &Secret, release: &Value) 
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn create_revision(api: &Api<Secret>, release: &Value) -> Result<Secret> {
     let fresh = release_secret(release, &[("createdAt", Utc::now().timestamp().to_string())])?;
     api
@@ -469,11 +478,13 @@ async fn create_revision(api: &Api<Secret>, release: &Value) -> Result<Secret> {
         .context("recording the new release revision")
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 struct Resolver {
     client: Client,
     cache: HashMap<(String, String, String), (ApiResource, bool)>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Resolver {
     async fn resolve(&mut self, obj: &ManifestObject) -> Result<(ApiResource, bool)> {
         let gvk = obj.gvk();
@@ -498,10 +509,12 @@ impl Resolver {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn is_not_found(e: &kube::Error) -> bool {
     matches!(e, kube::Error::Api(a) if a.code == 404)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Apply `target` over `current` like Helm's `kube.Client.Update`.
 async fn apply_manifests(
     client: Client,
@@ -581,6 +594,7 @@ async fn apply_manifests(
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Roll a release back to `to_version` natively (see the module docs).
 pub async fn rollback(context: &str, namespace: &str, name: &str, to_version: i64) -> std::result::Result<HelmOpOutcome, HelmOpError> {
     let (client, _) = connect_context(context).await?;
@@ -635,6 +649,7 @@ pub async fn rollback(context: &str, namespace: &str, name: &str, to_version: i6
     Ok(outcome)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Uninstall a release natively (see the module docs). History is not kept, as with `helm uninstall`.
 pub async fn uninstall(context: &str, namespace: &str, name: &str) -> std::result::Result<HelmOpOutcome, HelmOpError> {
     let (client, _) = connect_context(context).await?;
@@ -696,7 +711,8 @@ pub async fn uninstall(context: &str, namespace: &str, name: &str) -> std::resul
 
 // ---------- helm binary fallback ----------
 
-/// `helm` on PATH (or Homebrew's), if installed.
+/// `helm` on PATH (or Homebrew's), if installed. In the browser build, the host's (from bootstrap).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn helm_binary() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let exe = if cfg!(windows) { "helm.exe" } else { "helm" };
@@ -706,6 +722,7 @@ pub fn helm_binary() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn run_helm(args: &[String]) -> Result<String> {
     let bin = helm_binary().ok_or_else(|| anyhow!("helm is not installed"))?;
     let args = args.to_vec();
@@ -721,6 +738,7 @@ async fn run_helm(args: &[String]) -> Result<String> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn rollback_with_helm(context: &str, namespace: &str, name: &str, to_version: i64) -> Result<HelmOpOutcome> {
     run_helm(&[
         "rollback".into(), name.into(), to_version.to_string(), "-n".into(), namespace.into(),
@@ -730,6 +748,7 @@ pub async fn rollback_with_helm(context: &str, namespace: &str, name: &str, to_v
     Ok(HelmOpOutcome { summary: format!("Rolled back {name} to revision {to_version} with helm"), via_helm: true, ..Default::default() })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn uninstall_with_helm(context: &str, namespace: &str, name: &str) -> Result<HelmOpOutcome> {
     run_helm(&["uninstall".into(), name.into(), "-n".into(), namespace.into(), "--kube-context".into(), context.into()]).await?;
     Ok(HelmOpOutcome { summary: format!("Uninstalled {name} with helm"), via_helm: true, ..Default::default() })

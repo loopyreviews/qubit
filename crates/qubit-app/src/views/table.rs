@@ -179,7 +179,10 @@ impl Workspace {
                     GroupBy::Cell(_, grp_col) if *name == grp_col => return false,
                     _ => {}
                 }
-                if !inspector_open {
+                if self.narrow {
+                    // A phone: the name, and whether it's healthy and how old.
+                    *name == "Status" || *name == "Type" || *name == "Age"
+                } else if !inspector_open {
                     true
                 } else {
                     *name == "Status"
@@ -191,13 +194,19 @@ impl Workspace {
             })
             .map(|(ci, (name, w))| {
                 // A width someone dragged wins; otherwise the default, narrowed beside the inspector.
-                let adj_w = crate::columns::width(cx, &col_table, name)
-                    .unwrap_or(if inspector_open { (*w).min(118.0) } else { *w });
+                let adj_w = if self.narrow {
+                    // On a phone the name gets the room; the status pill is enough without its counts.
+                    (*w).min(if *name == "Age" { 52.0 } else { 132.0 })
+                } else {
+                    crate::columns::width(cx, &col_table, name)
+                        .unwrap_or(if inspector_open { (*w).min(118.0) } else { *w })
+                };
                 (ci, *name, adj_w)
             })
             .collect();
 
-        let show_inline_ns = active_group_by != GroupBy::Namespace;
+        // On a phone the name column is too narrow for both: keep the name.
+        let show_inline_ns = active_group_by != GroupBy::Namespace && !self.narrow;
         let total_all = self.snapshot.rows(kind).len();
         let shown_count = self.table_cache.filtered_count;
         let total_pages = self.table_cache.total_pages;
@@ -362,7 +371,8 @@ impl Workspace {
                                 )
                             })
                             // Group By dropdown pill (arranges table into collapsible sidebar-style groups)
-                            .child({
+                            // Phones skip grouping: the filter field takes the row.
+                            .when(!self.narrow, |d| d.child({
                                 let is_grouped = active_group_by != GroupBy::None;
                                 let picker_open = self.popover == ActivePopover::GroupByPicker;
                                 div()
@@ -490,7 +500,7 @@ impl Workspace {
                                                 .child(qubit_icon("x", 11.5, t.muted)),
                                         )
                                     })
-                            }),
+                            }))
                     ),
             )
             // Flat Card Table Surface (zero border, zero shadow)

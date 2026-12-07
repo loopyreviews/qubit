@@ -3,12 +3,18 @@
 //! local-only named pipe, and each client's process token must carry this user's SID. Each
 //! connection carries one request; the `Backend` answers it through a `Session`.
 
-use crate::proto::{self, ClientFrame, ErrorCode, Frame, PROTOCOL_VERSION, Request};
+//!
+//! In the browser (wasm) there are no sockets: the types are the same, and `start` fails.
+
+#[cfg(not(target_arch = "wasm32"))]
+use crate::proto::{self, ErrorCode, PROTOCOL_VERSION};
+use crate::proto::{ClientFrame, Frame, Request};
 use anyhow::Result;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, watch};
 
@@ -66,6 +72,7 @@ impl Session {
 }
 
 /// Serves one connection. `allowed` is the same-user check's answer for its peer.
+#[cfg(not(target_arch = "wasm32"))]
 async fn serve_one<S>(stream: S, backend: Arc<dyn Backend>, allowed: bool)
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
@@ -163,10 +170,18 @@ impl Drop for Running {
 }
 
 /// Binds and serves on the current tokio runtime.
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn start(path: PathBuf, backend: Arc<dyn Backend>) -> Result<Running> {
     let listener = bind(&path).await?;
     let task = tokio::spawn(serve(listener, backend));
     Ok(Running { path, task })
+}
+
+/// The browser has no sockets for the `qubit` command to reach.
+#[cfg(target_arch = "wasm32")]
+pub async fn start(path: PathBuf, backend: Arc<dyn Backend>) -> Result<Running> {
+    let _ = (path, backend);
+    anyhow::bail!("The qubit command works with the Qubit desktop app")
 }
 
 #[cfg(unix)]

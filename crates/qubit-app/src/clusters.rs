@@ -297,7 +297,7 @@ fn copy_image(context: &str, src: &Path) -> Result<PathBuf, String> {
     let dir = qubit_vault::QubitVault::default_data_dir().join("cluster-icons");
     std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't save the picture: {e}"))?;
     let safe: String = context.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let stamp = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     // A new name each time, so the image cache never shows the old picture.
     let dest = dir.join(format!("{safe}-{stamp}.{ext}"));
     std::fs::copy(src, &dest).map_err(|e| format!("Couldn't save the picture: {e}"))?;

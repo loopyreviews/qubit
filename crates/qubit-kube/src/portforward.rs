@@ -3,21 +3,28 @@
 //! workloads are resolved to a pod and container port the way kubectl does it; when the pod goes
 //! away the forward re-resolves (or waits for the pod to come back) instead of dying.
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::client::connect_context_streaming;
 use crate::types::ResourceKind;
 use anyhow::{Result, anyhow, bail};
 use k8s_openapi::api::core::v1::{Pod, Service};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::LabelSelector;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::api::{DynamicObject, ListParams};
+#[cfg(not(target_arch = "wasm32"))]
 use kube::{Api, Client};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::net::{TcpListener, TcpStream};
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::portforward::*;
 
 /// Kinds a port forward can target.
 pub fn supports_port_forward(kind: ResourceKind) -> bool {
@@ -253,6 +260,7 @@ impl Drop for ForwardHandle {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn resolve(client: &Client, req: &ForwardRequest) -> Result<(String, u16)> {
     let pods: Api<Pod> = Api::namespaced(client.clone(), &req.namespace);
     let err = |e: kube::Error| anyhow!(crate::actions::kube_error_text(&e));
@@ -302,6 +310,7 @@ async fn resolve(client: &Client, req: &ForwardRequest) -> Result<(String, u16)>
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Bind 127.0.0.1 and start forwarding. Fails fast if the port is taken or the target has no pod.
 pub async fn start_forward(req: ForwardRequest) -> Result<ForwardHandle> {
     let listener = TcpListener::bind(("127.0.0.1", req.local_port)).await.map_err(|e| {
@@ -331,6 +340,7 @@ pub async fn start_forward(req: ForwardRequest) -> Result<ForwardHandle> {
     Ok(ForwardHandle { local_port, stats, shutdown: Some(shutdown_tx) })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Every few seconds, check the pod is still there; re-resolve when it isn't.
 async fn watch_target(
     client: Client,
@@ -372,6 +382,7 @@ async fn watch_target(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn accept_loop(
     listener: TcpListener,
     client: Client,
@@ -399,6 +410,7 @@ async fn accept_loop(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn forward_conn(
     sock: TcpStream,
     client: &Client,
@@ -435,6 +447,7 @@ async fn forward_conn(
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Copy both ways until either side closes, counting bytes.
 async fn pump<U>(sock: TcpStream, upstream: U, stats: &Arc<ForwardStats>, mut shutdown: tokio::sync::watch::Receiver<bool>)
 where
@@ -478,6 +491,7 @@ where
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Demo cluster: a tiny local HTTP server stands in for the pod.
 async fn demo_accept_loop(listener: TcpListener, stats: Arc<ForwardStats>, mut shutdown: tokio::sync::watch::Receiver<bool>) {
     loop {

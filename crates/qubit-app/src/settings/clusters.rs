@@ -11,7 +11,7 @@ use gpui::{
 use qubit_kube::KubeContextInfo;
 use qubit_ui::{QubitTheme, Transition, alpha, qubit_icon, spx as px, tween_from};
 use std::path::PathBuf;
-use std::time::Instant;
+use web_time::Instant;
 
 impl Workspace {
     /// Read which kubeconfig files there are and how many contexts each has.

@@ -2,10 +2,14 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use qubit_model::{KeyAlgorithm, SshKey};
+#[cfg(not(target_arch = "wasm32"))]
 use russh::keys::{Algorithm, Certificate, EcdsaCurve, HashAlg, PrivateKey, PublicKey};
+// The same types: russh re-exports this exact (pinned) ssh-key version.
 use ssh_key::LineEnding;
 use ssh_key::getrandom::SysRng;
 use ssh_key::rand_core::UnwrapErr;
+#[cfg(target_arch = "wasm32")]
+use ssh_key::{Algorithm, Certificate, EcdsaCurve, HashAlg, PrivateKey, PublicKey};
 
 /// `SHA256:<base64>` fingerprint of a public key, exactly as `ssh-keygen -l` prints it.
 pub fn fingerprint(key: &PublicKey) -> String {
@@ -13,6 +17,7 @@ pub fn fingerprint(key: &PublicKey) -> String {
 }
 
 /// Base64 blob (the middle field of an `authorized_keys` / `known_hosts` line).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // only connections use it
 pub fn public_key_base64(key: &PublicKey) -> String {
     let line = key.to_openssh().unwrap_or_default();
     line.split_whitespace()
@@ -112,6 +117,7 @@ pub fn import_private_key(label: &str, pem: &str, passphrase: Option<&str>) -> R
 }
 
 /// Decode an OpenSSH, PKCS#1/PKCS#8 PEM or PuTTY private key, decrypting it with `passphrase`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn decode_private_key(pem: &str, passphrase: Option<&str>) -> Result<PrivateKey> {
     let pem = pem.trim();
     if pem.is_empty() {
@@ -131,6 +137,32 @@ pub fn decode_private_key(pem: &str, passphrase: Option<&str>) -> Result<Private
     }
 }
 
+/// The browser build has no russh, whose decoder reads the PEM and PuTTY formats: only OpenSSH
+/// keys (encrypted or not) are read there.
+#[cfg(target_arch = "wasm32")]
+pub fn decode_private_key(pem: &str, passphrase: Option<&str>) -> Result<PrivateKey> {
+    let pem = pem.trim();
+    if pem.is_empty() {
+        bail!("the private key is empty");
+    }
+    if !pem.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----") {
+        bail!(
+            "only OpenSSH private keys can be read here; import PEM, PKCS#8 and PuTTY keys in the Qubit desktop app"
+        );
+    }
+    let key = PrivateKey::from_openssh(pem)
+        .map_err(|e| anyhow!("could not read the private key: {e}"))?;
+    if !key.is_encrypted() {
+        return Ok(key);
+    }
+    let Some(pass) = non_empty(passphrase) else {
+        bail!("this private key is encrypted: a passphrase is required")
+    };
+    key.decrypt(pass)
+        .map_err(|e| anyhow!("wrong passphrase for this private key ({e})"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn looks_encrypted(pem: &str) -> bool {
     if pem.contains("ENCRYPTED") || pem.contains("Proc-Type: 4,ENCRYPTED") {
         return true;
@@ -141,12 +173,14 @@ fn looks_encrypted(pem: &str) -> bool {
 }
 
 /// Parse an OpenSSH certificate line (`*-cert-v01@openssh.com AAAA... comment`).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // only connections use it
 pub fn parse_certificate(text: &str) -> Result<Certificate> {
     Certificate::from_openssh(text.trim())
         .map_err(|e| anyhow!("could not read the certificate: {e}"))
 }
 
 /// Short human description of a key for error messages, e.g. `ED25519 SHA256:abc...`.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // only connections use it
 pub fn describe(key: &PublicKey) -> String {
     format!("{} {}", key.algorithm().as_str(), fingerprint(key))
 }

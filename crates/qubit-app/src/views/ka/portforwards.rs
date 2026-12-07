@@ -15,7 +15,7 @@ use qubit_ui::{Ease, FONT_MONO, QubitTheme, Transition, qubit_icon, qubit_spinne
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 pub struct Forward {
     pub id: u64,
@@ -116,10 +116,20 @@ pub fn bench_url(port: u16, path: &str) -> String {
     format!("http://127.0.0.1:{port}{p}")
 }
 
+#[cfg(not(target_family = "wasm"))]
+fn is_connect(e: &reqwest::Error) -> bool {
+    e.is_connect()
+}
+
+#[cfg(target_family = "wasm")]
+fn is_connect(_: &reqwest::Error) -> bool {
+    false
+}
+
 fn short_error(e: &reqwest::Error) -> String {
     if e.is_timeout() {
         "Timed out".into()
-    } else if e.is_connect() {
+    } else if cfg!(not(target_family = "wasm")) && is_connect(e) {
         "Connection refused".into()
     } else {
         let mut s = e.to_string();
@@ -133,9 +143,11 @@ fn short_error(e: &reqwest::Error) -> String {
 }
 
 async fn run_bench(url: String, cfg: BenchConfig, done: Arc<AtomicU64>) -> Result<BenchResult, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .pool_max_idle_per_host(cfg.concurrency as usize)
+    let builder = reqwest::Client::builder();
+    // The browser's fetch has neither (and can't reach a forward on this Mac anyway).
+    #[cfg(not(target_family = "wasm"))]
+    let builder = builder.timeout(Duration::from_secs(10)).pool_max_idle_per_host(cfg.concurrency as usize);
+    let client = builder
         .build()
         .map_err(|e| e.to_string())?;
     let next = Arc::new(AtomicU64::new(0));
@@ -143,7 +155,7 @@ async fn run_bench(url: String, cfg: BenchConfig, done: Arc<AtomicU64>) -> Resul
     let workers = (0..cfg.concurrency.min(cfg.requests)).map(|_| {
         let (client, url, next, done) = (client.clone(), url.clone(), next.clone(), done.clone());
         let n = cfg.requests;
-        tokio::spawn(async move {
+        crate::workspace::tokio_rt().spawn(async move {
             let mut out = Vec::new();
             while next.fetch_add(1, Ordering::Relaxed) < n {
                 let t0 = Instant::now();

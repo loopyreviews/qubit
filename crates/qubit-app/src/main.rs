@@ -1,5 +1,9 @@
 // No console window behind the app on Windows (`--probe` output still goes to a redirected stream).
 #![cfg_attr(windows, windows_subsystem = "windows")]
+// In the browser, `start` below is the entry point.
+#![cfg_attr(target_family = "wasm", no_main)]
+// The browser build leaves out the desktop-only paths (agents socket, updater, PTYs) that use these.
+#![cfg_attr(target_family = "wasm", allow(dead_code, unused_imports, unused_variables))]
 
 //! Qubit — Native GPUI Kubernetes IDE styled 1:1 after https://www.Qubit design system.
 
@@ -14,6 +18,8 @@ mod snapshot;
 mod ssh;
 mod updater;
 mod views;
+#[cfg(target_family = "wasm")]
+mod web;
 mod workspace;
 
 use gpui::{
@@ -23,9 +29,11 @@ use gpui::{
 use qubit_ui::{Assets, Mode};
 use workspace::{Quit, Workspace};
 
+#[cfg(not(target_family = "wasm"))]
 /// `QUBIT_LOG=debug` (or info, warn, error) prints gpui's and Qubit's log to stderr.
 struct StderrLog(log::LevelFilter);
 
+#[cfg(not(target_family = "wasm"))]
 impl log::Log for StderrLog {
     fn enabled(&self, m: &log::Metadata) -> bool {
         m.level() <= self.0
@@ -38,6 +46,7 @@ impl log::Log for StderrLog {
     fn flush(&self) {}
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn init_log() {
     let Some(level) = std::env::var("QUBIT_LOG").ok().and_then(|v| v.parse::<log::LevelFilter>().ok()) else { return };
     if log::set_boxed_logger(Box::new(StderrLog(level))).is_ok() {
@@ -45,6 +54,7 @@ fn init_log() {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn main() {
     init_log();
     qubit_kube::ensure_cli_path();
@@ -99,7 +109,24 @@ fn main() {
         Some("dark") => Some(Mode::Dark),
         _ => None,
     };
+    run(forced_mode, quiet);
+}
 
+/// The browser build: reach the host on your Mac first (the contexts list is read synchronously
+/// as the workspace opens), then the same app as on the desktop.
+#[cfg(target_family = "wasm")]
+#[wasm_bindgen::prelude::wasm_bindgen(start)]
+pub fn start() {
+    gpui_platform::web_init();
+    wasm_bindgen_futures::spawn_local(async {
+        if let Err(e) = web::connect().await {
+            log::error!("couldn't reach the Qubit host: {e:#}");
+        }
+        run(None, false);
+    });
+}
+
+fn run(forced_mode: Option<Mode>, quiet: bool) {
     gpui_platform::application().with_assets(Assets).run(move |cx: &mut App| {
         qubit_ui::init(cx, forced_mode.unwrap_or(Mode::Light));
         workspace::bind_keys(cx);
@@ -125,7 +152,8 @@ fn main() {
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(16.0), px(15.0))),
             }),
-            window_min_size: Some(size(px(960.0), px(640.0))),
+            // A phone's browser is narrower than any desktop window (and QUBIT_SIZE can ask for one).
+            window_min_size: (!cfg!(target_family = "wasm") && asked.len() != 2).then(|| size(px(960.0), px(640.0))),
             focus: !quiet,
             // Linux: matches the installed app.tryloopy.qubit.desktop, so the dock shows Qubit's icon.
             app_id: Some("app.tryloopy.qubit".into()),

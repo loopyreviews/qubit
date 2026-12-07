@@ -11,6 +11,7 @@ members = [
     "crates/qubit-wasm",
     "crates/qubit-agent",
     "crates/qubit-cli",
+    "crates/qubit-web",
 ]
 exclude = ["vendor"]
 
@@ -58,6 +59,13 @@ debug = "line-tables-only"
 
 # The dashboard's WebAssembly (crates/qubit-wasm, website/app/scripts/build-wasm.sh): release speed
 # for Argon2id, no debug info, one codegen unit and full LTO for size.
+# The app in the browser (scripts/build-web.sh): release speed without the long full-LTO link.
+[profile.web]
+inherits = "release"
+debug = false
+lto = false
+codegen-units = 16
+
 [profile.wasm]
 inherits = "release"
 debug = false

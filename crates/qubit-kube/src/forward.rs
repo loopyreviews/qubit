@@ -5,10 +5,12 @@
 //! dropped on failure) and opens its own `pods/portforward` stream, so a forward to a service or a
 //! deployment follows its pods through rollouts and crashes without being restarted.
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::client::connect_context_streaming;
 use crate::types::ResourceKind;
 use anyhow::{Context as _, Result, anyhow, bail};
 use k8s_openapi::api::core::v1::Pod;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::api::{Api, ListParams};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -16,7 +18,10 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::net::{TcpListener, TcpStream};
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::forward::*;
 
 /// How a port reaches the pod: a number, or a container port's name (a service's `targetPort`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,9 +157,11 @@ pub struct ForwardHandle {
     pub stats: Arc<ForwardStats>,
     /// `(remote port, local address)` for each port that is listening.
     pub bound: Vec<(u16, SocketAddr)>,
+    #[cfg(not(target_arch = "wasm32"))]
     tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for ForwardHandle {
     fn drop(&mut self) {
         for t in &self.tasks {
@@ -163,6 +170,7 @@ impl Drop for ForwardHandle {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 struct Shared {
     plan: ForwardPlan,
     client: Option<kube::Client>,
@@ -171,6 +179,7 @@ struct Shared {
     rr: AtomicUsize,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Start forwarding `plan` on `ip` (a 127.77.0.x alias, or 127.0.0.1 without the helper).
 /// Each port listens on its own number where it can, else on a free one. Must run on Tokio.
 pub async fn start_forward(context: &str, is_demo: bool, plan: ForwardPlan, ip: Ipv4Addr) -> Result<ForwardHandle> {
@@ -228,6 +237,7 @@ pub async fn start_forward(context: &str, is_demo: bool, plan: ForwardPlan, ip: 
     Ok(ForwardHandle { plan, stats, bound, tasks })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn serve(mut conn: TcpStream, shared: &Shared, port: &PlanPort) -> Result<()> {
     let Some(client) = shared.client.clone() else {
         return serve_demo(conn, shared).await;
@@ -254,6 +264,7 @@ async fn serve(mut conn: TcpStream, shared: &Shared, port: &PlanPort) -> Result<
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// A ready pod behind the forward, reused for a few seconds so a page's burst of connections
 /// costs one list, and spread over replicas in turn.
 async fn pick_pod(client: &kube::Client, shared: &Shared) -> Result<(String, Value)> {
@@ -302,6 +313,7 @@ fn named_port(spec: &Value, name: &str) -> Option<u16> {
         .map(|n| n as u16)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Demo clusters have no pods to reach: answer with a small page so the forward can be tried.
 async fn serve_demo(mut conn: TcpStream, shared: &Shared) -> Result<()> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

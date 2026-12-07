@@ -3,7 +3,9 @@
 //! Zero overhead once settled; silky-smooth ProMotion transitions when state changes.
 
 use gpui::{ElementId, Window};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+// std's on native; the browser's clock on wasm, where std's `Instant::now()` panics.
+use web_time::Instant;
 
 /// Cubic-bezier timing curve `(x1, y1, x2, y2)`.
 #[derive(Copy, Clone, PartialEq, Debug)]

@@ -36,6 +36,15 @@ pub fn wildcard_match(pattern: &str, text: &str) -> bool {
     inner(pattern.as_bytes(), text.as_bytes())
 }
 
+/// `host` for port 22, `[host]:port` otherwise (the `known_hosts` convention).
+pub fn host_label(host: &str, port: u16) -> String {
+    if port == 22 {
+        host.to_string()
+    } else {
+        format!("[{host}]:{port}")
+    }
+}
+
 fn has_wildcard(s: &str) -> bool {
     s.contains('*') || s.contains('?')
 }

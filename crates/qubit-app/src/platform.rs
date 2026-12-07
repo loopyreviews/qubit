@@ -58,6 +58,11 @@ pub fn open_file(path: &Path) -> std::io::Result<()> {
     if st.success() { Ok(()) } else { Err(std::io::Error::other("couldn't open an editor")) }
 }
 
+#[cfg(target_family = "wasm")]
+pub fn open_file(_path: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "Files open in the Qubit desktop app"))
+}
+
 #[cfg(target_os = "macos")]
 pub fn open_file(path: &Path) -> std::io::Result<()> {
     let st = Command::new("open").arg(path).status()?;
@@ -69,4 +74,21 @@ pub fn open_file(path: &Path) -> std::io::Result<()> {
 pub fn open_file(path: &Path) -> std::io::Result<()> {
     let st = Command::new("xdg-open").arg(path).status()?;
     if st.success() { Ok(()) } else { Err(std::io::Error::other("couldn't open an editor")) }
+}
+
+/// Run blocking work off the UI thread. The browser has no threads to spare, and what this runs
+/// there (file and process lookups) fails at once, so it runs in place.
+pub fn spawn_thread(f: impl FnOnce() + Send + 'static) {
+    #[cfg(not(target_family = "wasm"))]
+    std::thread::spawn(f);
+    #[cfg(target_family = "wasm")]
+    f();
+}
+
+/// This process's environment; the browser has none (and `std::env::vars` panics there).
+pub fn env_vars() -> std::collections::HashMap<String, String> {
+    #[cfg(not(target_family = "wasm"))]
+    return std::env::vars().collect();
+    #[cfg(target_family = "wasm")]
+    return std::collections::HashMap::new();
 }

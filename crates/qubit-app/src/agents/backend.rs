@@ -14,7 +14,7 @@ use qubit_model::{DecryptedItem, Host, ItemId, VaultItem, VaultState};
 use qubit_vault::QubitVault;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use web_time::{Duration, SystemTime};
 
 /// How long a request waits for the owner to answer the approval prompt.
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
@@ -57,6 +57,8 @@ struct Log {
     outcome: Option<String>,
 }
 
+// The agents socket is desktop only (see `agents_start`), so the browser build never serves it.
+#[cfg(not(target_family = "wasm"))]
 impl Backend for AppBackend {
     fn handle(self: Arc<Self>, request: Request, session: Session) -> BoxFuture {
         Box::pin(async move {
@@ -777,7 +779,7 @@ impl AppBackend {
                 let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(u8, Vec<u8>)>();
                 let client2 = client.clone();
                 let ns2 = target.namespace.clone();
-                let task = tokio::spawn(async move {
+                let task = crate::workspace::tokio_rt().spawn(async move {
                     ko::exec(&client2, ns2.as_deref(), &pod, container.as_deref(), command, stdin, tx).await
                 });
                 let gone = s.gone();

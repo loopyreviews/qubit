@@ -26,7 +26,10 @@ pub const FONT_SANS: &str = "Suisse Intl";
 
 /// The system monospace face for code and terminals: Menlo on macOS, Consolas on Windows (every
 /// version has it), DejaVu Sans Mono on Linux (Ubuntu's default; Menlo is drawn from it).
-pub const FONT_MONO: &str = if cfg!(windows) {
+/// In the browser there are no system faces, so it is the embedded Lilex.
+pub const FONT_MONO: &str = if cfg!(target_family = "wasm") {
+    "Lilex"
+} else if cfg!(windows) {
     "Consolas"
 } else if cfg!(target_os = "macos") {
     "Menlo"

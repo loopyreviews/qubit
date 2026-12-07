@@ -9,6 +9,11 @@ description = "1:1 Qubit design system website design system and component kit f
 [dependencies]
 anyhow.workspace = true
 fancy-regex = "0.14"
-ghostty-vt.workspace = true
 gpui.workspace = true
 unicode-segmentation.workspace = true
+# std's clock on native; the browser's on wasm, where std's `Instant::now()` panics.
+web-time = "1"
+
+# libghostty-vt is built with Zig for the host: the browser build uses `terminal_web.rs`.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ghostty-vt.workspace = true

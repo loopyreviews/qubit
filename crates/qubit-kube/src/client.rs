@@ -20,18 +20,26 @@ use k8s_openapi::api::networking::v1::{Ingress, NetworkPolicy};
 use k8s_openapi::api::rbac::v1::{ClusterRole, ClusterRoleBinding, Role, RoleBinding};
 use k8s_openapi::api::storage::v1::StorageClass;
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::api::{
     AttachParams, DeleteParams, DynamicObject, ListParams, LogParams, Patch, PatchParams,
     TerminalSize,
 };
+#[cfg(not(target_arch = "wasm32"))]
 use kube::config::KubeConfigOptions;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::discovery::ApiResource;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::{Api, Client, Config};
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::client::*;
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Build a `kube::Client` for a named context with crisp timeouts so unreachable clusters fail fast.
 pub async fn connect_context(context_name: &str) -> Result<(Client, String)> {
     let kubeconfig = crate::kubeconfig::load_kubeconfig().context("could not read the kubeconfig")?;
@@ -50,6 +58,7 @@ pub async fn connect_context(context_name: &str) -> Result<(Client, String)> {
     Ok((client, server))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Build a `kube::Client` for long-lived interactive streams (WebSocket exec / log follow)
 /// without an idle read timeout so persistent shells stay open while the user is on the tab.
 pub async fn connect_context_streaming(context_name: &str) -> Result<(Client, String)> {
@@ -69,6 +78,7 @@ pub async fn connect_context_streaming(context_name: &str) -> Result<(Client, St
     Ok((client, server))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Stream a cluster snapshot in two progressive stages so the UI paints in ~200–350ms:
 /// - Stage 1 (fast path): apiserver version + Nodes, Namespaces, Pods, Deployments, Services, Events
 /// - Stage 2 (background fill): DaemonSets, StatefulSets, ReplicaSets, Jobs, CronJobs, Ingresses,
@@ -468,6 +478,7 @@ pub async fn fetch_cluster_progressive(
     }));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Fetch a complete cluster snapshot (used by CLI `--probe`).
 pub async fn fetch_cluster_snapshot(context_name: &str, is_demo: bool) -> Result<ClusterSnapshot> {
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -482,6 +493,7 @@ pub async fn fetch_cluster_snapshot(context_name: &str, is_demo: bool) -> Result
     last.context("no cluster snapshot produced")
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Stream live container logs (or fetch tail) from a Pod.
 pub async fn fetch_pod_logs_stream(
     context_name: &str,
@@ -564,6 +576,7 @@ pub async fn fetch_pod_logs_stream(
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Execute a command directly inside a Pod container via native Kubernetes WebSocket exec.
 pub async fn exec_pod_command(
     context_name: &str,
@@ -672,6 +685,7 @@ impl Drop for ExecSessionHandle {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Spawn a persistent interactive PTY shell inside a Pod container over Kubernetes WebSocket exec.
 /// Returns a handle for sending stdin/resize events and an unbounded receiver for PTY output.
 pub fn spawn_pod_exec_session(
@@ -729,6 +743,7 @@ pub fn spawn_pod_exec_session(
     )
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments)]
 async fn run_live_pty_session(
     context_name: String,
@@ -857,6 +872,7 @@ async fn run_live_pty_session(
     let _ = tokio::time::timeout(Duration::from_millis(500), attached.join()).await;
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Interactive in-memory demo PTY with persistent cwd, command history, and Tab completion.
 async fn run_demo_pty_session(
     pod_name: String,
@@ -1065,6 +1081,7 @@ async fn run_demo_pty_session(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Scale a Deployment or StatefulSet to `replicas`.
 pub async fn scale_workload(
     context_name: &str,
@@ -1096,6 +1113,7 @@ pub async fn scale_workload(
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Trigger a Kubernetes rolling restart (`kubectl rollout restart`) by patching `restartedAt`.
 pub async fn rollout_restart(
     context_name: &str,
@@ -1142,6 +1160,7 @@ pub async fn rollout_restart(
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Delete a Kubernetes resource by kind/namespace/name.
 pub async fn delete_resource(
     context_name: &str,
@@ -1200,6 +1219,7 @@ pub async fn delete_resource(
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Lists Argo CD Applications in every namespace as raw JSON.
 async fn list_argo_apps(client: Client) -> kube::Result<Vec<serde_json::Value>> {
     let ar = ApiResource {
@@ -1218,6 +1238,7 @@ async fn list_argo_apps(client: Client) -> kube::Result<Vec<serde_json::Value>> 
         .collect())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// List live instances of any CustomResourceDefinition dynamically via `Api<DynamicObject>`.
 pub async fn list_crd_instances(
     context_name: &str,
@@ -1263,6 +1284,7 @@ pub async fn list_crd_instances(
     Ok(out)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Fetch live pod CPU, Disk (ephemeral-storage), and Memory usage from `metrics.k8s.io/v1beta1`.
 /// Returns an empty map gracefully when `metrics-server` is not installed in the cluster.
 async fn fetch_pod_metrics(client: Client) -> HashMap<(String, String), (f64, f64, f64)> {
@@ -1308,6 +1330,7 @@ async fn fetch_pod_metrics(client: Client) -> HashMap<(String, String), (f64, f6
     out
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Fetch live node CPU, Disk, and Memory usage from `metrics.k8s.io/v1beta1`.
 async fn fetch_node_metrics(client: Client) -> HashMap<String, (f64, f64, f64)> {
     let ar = ApiResource {
@@ -1347,6 +1370,7 @@ async fn fetch_node_metrics(client: Client) -> HashMap<String, (f64, f64, f64)> 
     out
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Fetch live per-node and per-pod Disk (ephemeral-storage), CPU, and Memory stats via
 /// kubelet `/api/v1/nodes/{node}/proxy/stats/summary` in parallel with a tight timeout.
 /// Silently skips nodes when RBAC forbids `nodes/proxy`.
@@ -1450,12 +1474,14 @@ async fn fetch_kubelet_stats(
 
 // ---------- Resource Row Converters ----------
 
+#[cfg(not(target_arch = "wasm32"))]
 fn map_to_vec(m: &Option<BTreeMap<String, String>>) -> Vec<(String, String)> {
     m.as_ref()
         .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
         .unwrap_or_default()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn meta_uid(m: &kube::api::ObjectMeta, prefix: &str) -> String {
     m.uid.clone().unwrap_or_else(|| {
         format!(
@@ -1466,10 +1492,12 @@ fn meta_uid(m: &kube::api::ObjectMeta, prefix: &str) -> String {
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn meta_age(m: &kube::api::ObjectMeta) -> (String, i64) {
     format_age(m.creation_timestamp.as_ref().map(|t| t.0))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_node(
     n: &Node,
     node_metrics: &HashMap<String, (f64, f64, f64)>,
@@ -1591,6 +1619,7 @@ fn row_from_node(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_namespace(n: &Namespace) -> ResourceRow {
     let name = n.metadata.name.clone().unwrap_or_default();
     let (age, ts) = meta_age(&n.metadata);
@@ -1633,6 +1662,7 @@ fn row_from_namespace(n: &Namespace) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_pod(
     p: &Pod,
     pod_metrics: &HashMap<(String, String), (f64, f64, f64)>,
@@ -1877,6 +1907,7 @@ fn row_from_pod(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_deployment(d: &Deployment) -> ResourceRow {
     let name = d.metadata.name.clone().unwrap_or_default();
     let ns = d.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -1962,6 +1993,7 @@ fn row_from_deployment(d: &Deployment) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_daemonset(d: &DaemonSet) -> ResourceRow {
     let name = d.metadata.name.clone().unwrap_or_default();
     let ns = d.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -1998,6 +2030,7 @@ fn row_from_daemonset(d: &DaemonSet) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_statefulset(s: &StatefulSet) -> ResourceRow {
     let name = s.metadata.name.clone().unwrap_or_default();
     let ns = s.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2037,6 +2070,7 @@ fn row_from_statefulset(s: &StatefulSet) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_replicaset(r: &ReplicaSet) -> ResourceRow {
     let name = r.metadata.name.clone().unwrap_or_default();
     let ns = r.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2086,6 +2120,7 @@ fn row_from_replicaset(r: &ReplicaSet) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_job(j: &Job) -> ResourceRow {
     let name = j.metadata.name.clone().unwrap_or_default();
     let ns = j.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2142,6 +2177,7 @@ fn row_from_job(j: &Job) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_cronjob(c: &CronJob) -> ResourceRow {
     let name = c.metadata.name.clone().unwrap_or_default();
     let ns = c.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2178,6 +2214,7 @@ fn row_from_cronjob(c: &CronJob) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_service(s: &Service) -> ResourceRow {
     let name = s.metadata.name.clone().unwrap_or_default();
     let ns = s.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2230,6 +2267,7 @@ fn row_from_service(s: &Service) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_ingress(i: &Ingress) -> ResourceRow {
     let name = i.metadata.name.clone().unwrap_or_default();
     let ns = i.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2286,6 +2324,7 @@ fn row_from_ingress(i: &Ingress) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_endpoints(e: &Endpoints) -> ResourceRow {
     let name = e.metadata.name.clone().unwrap_or_default();
     let ns = e.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2329,6 +2368,7 @@ fn row_from_endpoints(e: &Endpoints) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_netpol(np: &NetworkPolicy) -> ResourceRow {
     let name = np.metadata.name.clone().unwrap_or_default();
     let ns = np.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2373,6 +2413,7 @@ fn row_from_netpol(np: &NetworkPolicy) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_configmap(c: &ConfigMap) -> ResourceRow {
     let name = c.metadata.name.clone().unwrap_or_default();
     let ns = c.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2406,6 +2447,7 @@ fn row_from_configmap(c: &ConfigMap) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_secret(s: &Secret) -> ResourceRow {
     let name = s.metadata.name.clone().unwrap_or_default();
     let ns = s.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2452,6 +2494,7 @@ fn row_from_secret(s: &Secret) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_hpa(h: &HorizontalPodAutoscaler) -> ResourceRow {
     let name = h.metadata.name.clone().unwrap_or_default();
     let ns = h.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2492,6 +2535,7 @@ fn row_from_hpa(h: &HorizontalPodAutoscaler) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_pvc(p: &PersistentVolumeClaim) -> ResourceRow {
     let name = p.metadata.name.clone().unwrap_or_default();
     let ns = p.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2533,6 +2577,7 @@ fn row_from_pvc(p: &PersistentVolumeClaim) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_pv(p: &PersistentVolume) -> ResourceRow {
     let name = p.metadata.name.clone().unwrap_or_default();
     let (age, ts) = meta_age(&p.metadata);
@@ -2588,6 +2633,7 @@ fn row_from_pv(p: &PersistentVolume) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_storageclass(sc: &StorageClass) -> ResourceRow {
     let name = sc.metadata.name.clone().unwrap_or_default();
     let (age, ts) = meta_age(&sc.metadata);
@@ -2621,6 +2667,7 @@ fn row_from_storageclass(sc: &StorageClass) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_sa(sa: &ServiceAccount) -> ResourceRow {
     let name = sa.metadata.name.clone().unwrap_or_default();
     let ns = sa.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2653,6 +2700,7 @@ fn row_from_sa(sa: &ServiceAccount) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_role(r: &Role) -> ResourceRow {
     let name = r.metadata.name.clone().unwrap_or_default();
     let ns = r.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2684,6 +2732,7 @@ fn row_from_role(r: &Role) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_clusterrole(r: &ClusterRole) -> ResourceRow {
     let name = r.metadata.name.clone().unwrap_or_default();
     let (age, ts) = meta_age(&r.metadata);
@@ -2714,6 +2763,7 @@ fn row_from_clusterrole(r: &ClusterRole) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_rolebinding(r: &RoleBinding) -> ResourceRow {
     let name = r.metadata.name.clone().unwrap_or_default();
     let ns = r.metadata.namespace.clone().unwrap_or_else(|| "default".into());
@@ -2746,6 +2796,7 @@ fn row_from_rolebinding(r: &RoleBinding) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_clusterrolebinding(r: &ClusterRoleBinding) -> ResourceRow {
     let name = r.metadata.name.clone().unwrap_or_default();
     let (age, ts) = meta_age(&r.metadata);
@@ -2777,6 +2828,7 @@ fn row_from_clusterrolebinding(r: &ClusterRoleBinding) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_event(e: &Event) -> ResourceRow {
     let ns = e.metadata.namespace.clone().unwrap_or_else(|| "default".into());
     let reason = e.reason.clone().unwrap_or_else(|| "Event".into());
@@ -2821,6 +2873,7 @@ fn row_from_event(e: &Event) -> ResourceRow {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn row_from_crd(c: &CustomResourceDefinition) -> ResourceRow {
     let name = c.metadata.name.clone().unwrap_or_default();
     let (age, ts) = meta_age(&c.metadata);

@@ -24,7 +24,7 @@ use qubit_ui::{
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 const ROW_H: f32 = 34.0;
 

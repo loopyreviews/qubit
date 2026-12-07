@@ -1,5 +1,6 @@
 //! Thin HTTP client for the `qubit-server` JSON API.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
 use anyhow::Result;
@@ -40,15 +41,27 @@ pub fn server_error(err: &anyhow::Error) -> Option<&ServerError> {
 /// offline and local data is still fine to use.
 pub fn is_offline(err: &anyhow::Error) -> bool {
     err.chain().any(|e| {
-        e.downcast_ref::<reqwest::Error>()
-            .is_some_and(|r| r.is_connect() || r.is_timeout() || r.is_request())
+        e.downcast_ref::<reqwest::Error>().is_some_and(is_network_error)
     })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_network_error(r: &reqwest::Error) -> bool {
+    r.is_connect() || r.is_timeout() || r.is_request()
+}
+
+/// In the browser a failed `fetch` (offline, DNS, TLS, CORS) is a request error; reqwest has no
+/// separate connect error there.
+#[cfg(target_arch = "wasm32")]
+fn is_network_error(r: &reqwest::Error) -> bool {
+    r.is_timeout() || r.is_request()
 }
 
 pub(crate) fn is_unauthorized(err: &anyhow::Error) -> bool {
     server_error(err).is_some_and(|e| e.status == 401 && e.code == codes::UNAUTHORIZED)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent(concat!("qubit-vault/", env!("CARGO_PKG_VERSION")))
@@ -56,6 +69,13 @@ pub(crate) fn http_client() -> reqwest::Client {
         .timeout(Duration::from_secs(120))
         .build()
         .expect("HTTP client")
+}
+
+/// The browser's fetch: it sends its own User-Agent (setting one would add a CORS preflight
+/// header the server must allow) and has no connect or overall timeout knobs.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn http_client() -> reqwest::Client {
+    reqwest::Client::builder().build().expect("HTTP client")
 }
 
 /// Normalize a server URL: trims whitespace and trailing slashes; requires http(s).

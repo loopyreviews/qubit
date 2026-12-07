@@ -349,6 +349,15 @@ fn administrator_outcome(code: Option<i32>, stderr: &str) -> Result<(), LinkErro
 /// The real file system and macOS's password prompt (on Windows, the user's `PATH`).
 pub struct SystemLinks;
 
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+
+/// The browser (wasm) has no file system to link in.
+#[cfg(not(any(unix, windows)))]
+fn symlink(_target: &Path, _link: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "the qubit command needs the Qubit desktop app"))
+}
+
 #[cfg(not(windows))]
 impl Links for SystemLinks {
     fn has_entry(&self, path: &Path) -> bool {
@@ -371,7 +380,7 @@ impl Links for SystemLinks {
         if self.has_entry(path) {
             std::fs::remove_file(path).map_err(map)?;
         }
-        std::os::unix::fs::symlink(target, path).map_err(map)
+        symlink(target, path).map_err(map)
     }
 
     #[cfg(not(target_os = "macos"))]

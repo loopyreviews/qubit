@@ -11,3 +11,8 @@ serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 uuid = { version = "1", features = ["v4", "serde"] }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+# The browser's crypto.getRandomValues for uuid's v4 ids, and Date.now() for chrono's Utc::now().
+uuid = { version = "1", features = ["js"] }
+chrono = { workspace = true, features = ["wasmbind"] }

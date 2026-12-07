@@ -1,10 +1,14 @@
 //! Kubeconfig discovery and PATH enrichment for macOS `.app` bundle launches.
 
 use crate::types::KubeContextInfo;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::config::Kubeconfig;
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::kubeconfig::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Ensure standard Homebrew / macOS / AWS / GKE / Rancher binary directories are on PATH
 /// so kubeconfig exec credential plugins (like `aws eks get-token`) work even when launched
 /// directly from Finder or `open Qubit.app`.
@@ -59,8 +63,10 @@ pub fn ensure_cli_path() {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 static EXTRA: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Kubeconfig files added in the app, read after `$KUBECONFIG` / `~/.kube/config`.
 pub fn set_extra_kubeconfigs(paths: Vec<PathBuf>) {
     if let Ok(mut e) = EXTRA.write() {
@@ -68,6 +74,7 @@ pub fn set_extra_kubeconfigs(paths: Vec<PathBuf>) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// The files `$KUBECONFIG` names (else `~/.kube/config`).
 pub fn base_kubeconfig_paths() -> Vec<PathBuf> {
     match std::env::var_os("KUBECONFIG") {
@@ -76,6 +83,7 @@ pub fn base_kubeconfig_paths() -> Vec<PathBuf> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Every kubeconfig file in the order they're merged (the first to name a context wins): the
 /// usual ones, then the added ones.
 pub fn kubeconfig_paths() -> Vec<PathBuf> {
@@ -88,12 +96,14 @@ pub fn kubeconfig_paths() -> Vec<PathBuf> {
     out
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// The `KUBECONFIG` value for tools Qubit starts (kubectl, helm, plugins), so they see the added
 /// files too.
 pub fn kubeconfig_env() -> String {
     std::env::join_paths(kubeconfig_paths()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Every readable kubeconfig file merged into one, as kubectl merges `KUBECONFIG`.
 pub fn load_kubeconfig() -> anyhow::Result<Kubeconfig> {
     let mut merged: Option<Kubeconfig> = None;
@@ -122,11 +132,13 @@ pub fn load_kubeconfig() -> anyhow::Result<Kubeconfig> {
     merged.ok_or_else(|| last_err.unwrap_or_else(|| anyhow::anyhow!("no kubeconfig found (~/.kube/config)")))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// The contexts one kubeconfig file defines, for the settings list. `None` when it can't be read.
 pub fn contexts_in(path: &std::path::Path) -> Option<Vec<String>> {
     Kubeconfig::read_from(path).ok().map(|c| c.contexts.into_iter().map(|c| c.name).collect())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Load all contexts from `$KUBECONFIG` / `~/.kube/config` and the added files, plus a built-in
 /// Offline Demo entry.
 pub fn list_contexts() -> Vec<KubeContextInfo> {
@@ -167,19 +179,25 @@ pub fn list_contexts() -> Vec<KubeContextInfo> {
     out.sort_by(|a, b| b.is_current.cmp(&a.is_current).then_with(|| a.name.cmp(&b.name)));
 
     // Always append an instant local Demo Cluster for offline inspection & testing.
-    out.push(KubeContextInfo {
+    out.push(demo_context(out.is_empty()));
+
+    out
+}
+
+/// The built-in demo cluster's entry in [`list_contexts`].
+pub(crate) fn demo_context(is_current: bool) -> KubeContextInfo {
+    KubeContextInfo {
         name: "qubit-demo (sandbox)".into(),
         cluster: "eks-us-west-2-prod".into(),
         user: "qubit-admin".into(),
         namespace: None,
         server: "https://k8s.qubit.internal:6443".into(),
-        is_current: out.is_empty(),
+        is_current,
         is_demo: true,
-    });
-
-    out
+    }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn default_kubeconfig_path() -> PathBuf {
     if let Some(p) = std::env::var_os("KUBECONFIG") {
         if let Some(first) = std::env::split_paths(&p).next() {

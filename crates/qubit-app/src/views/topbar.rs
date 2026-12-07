@@ -37,16 +37,16 @@ impl Workspace {
         let mark_only = avail < 860.0;
         let ns_icon = avail < 740.0;
         let palette_icon = avail < 660.0;
+        // A phone: no wordmark and no mode switch (SSH needs the desktop app anyway), so the
+        // context pill keeps a readable name.
+        let phone = avail < 560.0;
         let seg_w: [f32; 2] = if icon_modes { [34.0, 34.0] } else { [104.0, 66.0] };
         // The left group never shrinks past the sum of its pieces' smallest widths (the context
         // pills truncate down to theirs), so the search pill can't slide over them.
         let has_toggle = !ssh_mode || ssh_unlocked;
         let left_min = if has_toggle { 38.0 } else { 12.0 }
-            + if mark_only { 37.0 } else { 97.0 }
-            + 8.0
-            + 4.0
-            + seg_w[0]
-            + seg_w[1]
+            + if phone { 0.0 } else if mark_only { 37.0 } else { 97.0 }
+            + if phone { 0.0 } else { 8.0 + 4.0 + seg_w[0] + seg_w[1] }
             + if ssh_mode { 0.0 } else { 8.0 + 92.0 + 8.0 + if ns_icon { 54.0 } else { 78.0 } };
         let mode_switch = div()
             .relative()
@@ -178,7 +178,7 @@ impl Workspace {
                         ))
                     })
                     // Qubit Script Brand Wordmark
-                    .child(
+                    .when(!phone, |d| d.child(
                         div()
                             .id("brand-home")
                             .flex_shrink_0()
@@ -203,8 +203,8 @@ impl Workspace {
                             } else {
                                 qubit_lockup(25.7, &t)
                             })),
-                    )
-                    .child(div().flex_shrink_0().child(mode_switch))
+                    ))
+                    .when(!phone, |d| d.child(div().flex_shrink_0().child(mode_switch)))
                     .when(ssh_mode, |d| {
                         d.child(self.ssh.update(cx, |s, cx| s.render_vault_pill(window, cx)))
                     })

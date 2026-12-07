@@ -7,7 +7,10 @@
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 use std::sync::{Arc, RwLock};
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::net::UdpSocket;
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::dns::*;
 
 pub const DNS_PORT: u16 = if cfg!(windows) { 53 } else { 53535 };
 
@@ -31,6 +34,7 @@ impl DnsTable {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Answer `.qubit` queries on 127.0.0.1:[`DNS_PORT`] until the task is dropped. Must run on Tokio.
 pub async fn serve_dns(table: DnsTable) -> std::io::Result<()> {
     let sock = UdpSocket::bind((DNS_ADDR, DNS_PORT)).await?;

@@ -42,7 +42,6 @@ serde.workspace = true
 serde_json.workspace = true
 uuid = { version = "1", features = ["v4", "serde"] }
 
-tokio = { workspace = true, optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"], optional = true }
 
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"], optional = true }
@@ -60,6 +59,19 @@ data-encoding = { version = "2", optional = true }
 subtle = { version = "2.6", optional = true }
 hmac = { version = "0.13", optional = true }
 sha1 = { version = "0.11", optional = true }
+
+# Native: the app's multi-threaded tokio runtime runs the async methods and spawn_blocking.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { workspace = true, optional = true }
+
+# Browser (wasm32-unknown-unknown): tokio supports only its runtime-free parts there; reqwest
+# uses fetch, randomness comes from crypto.getRandomValues, the clock from Date.now().
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+tokio = { version = "1", default-features = false, features = ["sync"], optional = true }
+wasm-bindgen-futures = "0.4"
+getrandom = { version = "0.4", features = ["wasm_js"] }
+uuid = { version = "1", features = ["js"] }
+chrono = { workspace = true, features = ["wasmbind"] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -20,7 +20,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+// std's on native; the browser's clock on wasm, where std's `Instant::now()` panics.
+use web_time::Instant;
 
 // ---------------------------------------------------------------------------------------------
 // States and outcomes
@@ -602,7 +604,8 @@ fn extract_path(output: &str) -> Option<String> {
 /// `~/.zshrc` adds Homebrew and version managers), then the plain login shell's, then ours.
 /// On Windows the app's `PATH` is already the user's: no login shell to ask.
 pub fn login_shell_path(env: &HashMap<String, String>) -> String {
-    if cfg!(windows) {
+    // In the browser (wasm) there is no shell to ask, nor threads to ask it on.
+    if cfg!(any(windows, target_arch = "wasm32")) {
         return env.get("PATH").or_else(|| env.get("Path")).cloned().unwrap_or_default();
     }
     let inherited = env.get("PATH").cloned().unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin".into());
@@ -632,6 +635,12 @@ pub fn locate(name: &str, path: &str) -> Option<PathBuf> {
     path.split(':').filter(|d| !d.is_empty()).map(|d| Path::new(d).join(name)).find(|p| {
         std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     })
+}
+
+/// The browser (wasm) has no programs to find.
+#[cfg(not(any(unix, windows)))]
+pub fn locate(_name: &str, _path: &str) -> Option<PathBuf> {
+    None
 }
 
 /// `name` on `path` (`;`-separated) with each of `PATHEXT`'s extensions (`claude.exe`, `codex.cmd`).

@@ -1,7 +1,7 @@
 //! Establishing an authenticated connection: DNS, TCP, ProxyJump chains, host-key verification
 //! and the authentication method cascade. Shared by shells, SFTP and port forwards.
 
-use crate::import::wildcard_match;
+use crate::import::{host_label, wildcard_match};
 use crate::keys;
 use crate::{ForwardEvent, HostKeyReply, SshAuth, SshConfig, SshEvent};
 use anyhow::{Context, Result, anyhow, bail};
@@ -77,15 +77,6 @@ impl Sink {
 pub(crate) struct ForwardedChannel {
     pub channel: Channel<client::Msg>,
     pub reply: client::ChannelOpenHandle,
-}
-
-/// `host` for port 22, `[host]:port` otherwise (the `known_hosts` convention).
-pub fn host_label(host: &str, port: u16) -> String {
-    if port == 22 {
-        host.to_string()
-    } else {
-        format!("[{host}]:{port}")
-    }
 }
 
 fn effective_port(port: u16) -> u16 {

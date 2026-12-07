@@ -9,7 +9,7 @@ use qubit_kube::metrics::{self, ContainerUsage, MetricsSource, PodUsage, Range, 
 use qubit_kube::{ContainerSummary, ResourceKind, ResourceRow, parse_cpu_cores, parse_memory_gib};
 use qubit_ui::{FONT_MONO, FONT_SANS, QubitTheme, alpha, hex, qubit_card, spx as px};
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 const REFRESH: Duration = Duration::from_secs(15);

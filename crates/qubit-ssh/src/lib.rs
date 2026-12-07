@@ -15,24 +15,39 @@
 //! for the jump, then Connecting..Authenticating for the target. `Output` may also carry the
 //! server's pre-auth banner before `Connected`.
 
+#[cfg(not(target_arch = "wasm32"))]
 mod connect;
+#[cfg(not(target_arch = "wasm32"))]
 mod exec;
+#[cfg(not(target_arch = "wasm32"))]
 mod forward;
 mod import;
 mod keys;
+#[cfg(not(target_arch = "wasm32"))]
 mod session;
+#[cfg(not(target_arch = "wasm32"))]
 mod sftp;
+/// The browser build (wasm32): no sockets, so connections fail with a message saying SSH runs in
+/// the desktop app. Keys and the config / known_hosts parsers work as on desktop.
+#[cfg(target_arch = "wasm32")]
+mod web;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
+#[cfg(not(target_arch = "wasm32"))]
+use anyhow::bail;
+#[cfg(not(target_arch = "wasm32"))]
 use connect::Connection;
 use qubit_model::{
     ForwardKind, HostKeyInfo, KeyAlgorithm, KnownHost, RemoteEntry, SshKey, SshStatus,
 };
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
-use tokio::sync::{mpsc, oneshot, watch};
+#[cfg(not(target_arch = "wasm32"))]
+use tokio::sync::watch;
+use tokio::sync::{mpsc, oneshot};
 
-pub use connect::host_label;
+pub use import::host_label;
 pub use keys::fingerprint_of;
 
 /// Everything needed to open one SSH connection. Built by the app from vault items.
@@ -125,6 +140,7 @@ pub struct SshSessionHandle {
     resize_tx: mpsc::UnboundedSender<(u16, u16)>,
     prompt_tx: mpsc::UnboundedSender<Vec<String>>,
     shutdown_tx: Option<oneshot::Sender<()>>,
+    #[cfg(not(target_arch = "wasm32"))]
     conn_rx: watch::Receiver<Option<Arc<Connection>>>,
 }
 
@@ -145,6 +161,12 @@ impl SshSessionHandle {
 
     /// Open an SFTP subsystem on this same connection. Waits for authentication to finish if
     /// needed. The SFTP session keeps the connection open even if the shell exits.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn sftp(&self) -> Result<SftpSession> {
+        Err(web::unavailable())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn sftp(&self) -> Result<SftpSession> {
         let mut rx = self.conn_rx.clone();
         let conn = loop {
@@ -172,6 +194,15 @@ impl Drop for SshSessionHandle {
 }
 
 /// Open an interactive shell. Events arrive on the returned receiver until `Exit`.
+#[cfg(target_arch = "wasm32")]
+pub fn spawn_ssh_session(
+    config: SshConfig,
+) -> (SshSessionHandle, mpsc::UnboundedReceiver<SshEvent>) {
+    web::spawn_ssh_session(config)
+}
+
+/// Open an interactive shell. Events arrive on the returned receiver until `Exit`.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn spawn_ssh_session(
     config: SshConfig,
 ) -> (SshSessionHandle, mpsc::UnboundedReceiver<SshEvent>) {
@@ -227,13 +258,19 @@ pub async fn exec(
     stdin: Option<Vec<u8>>,
     out: mpsc::UnboundedSender<ExecOutput>,
 ) -> Result<Option<u32>> {
-    exec::exec(config, command, stdin, out).await
+    #[cfg(not(target_arch = "wasm32"))]
+    return exec::exec(config, command, stdin, out).await;
+    #[cfg(target_arch = "wasm32")]
+    return web::exec(config, command, stdin, out);
 }
 
 /// An SFTP session on a connection of its own, opened unattended like `exec`. The connection
 /// closes when the session is dropped.
 pub async fn connect_sftp(config: SshConfig) -> Result<SftpSession> {
-    exec::connect_sftp(config).await
+    #[cfg(not(target_arch = "wasm32"))]
+    return exec::connect_sftp(config).await;
+    #[cfg(target_arch = "wasm32")]
+    return web::connect_sftp(config);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -243,8 +280,13 @@ pub async fn connect_sftp(config: SshConfig) -> Result<SftpSession> {
 /// An SFTP channel on an open connection. Every method takes `&self` and requests are
 /// pipelined, so several operations can run concurrently from an `Arc<SftpSession>`.
 pub struct SftpSession {
+    #[cfg(not(target_arch = "wasm32"))]
     inner: Arc<russh_sftp::client::SftpSession>,
+    #[cfg(not(target_arch = "wasm32"))]
     conn: Arc<Connection>,
+    /// None can exist in the browser: every way to open one fails there.
+    #[cfg(target_arch = "wasm32")]
+    never: std::convert::Infallible,
 }
 
 impl SftpSession {
@@ -384,7 +426,10 @@ pub fn spawn_port_forward(
 ) -> (ForwardHandle, mpsc::UnboundedReceiver<ForwardEvent>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
+    #[cfg(not(target_arch = "wasm32"))]
     tokio::spawn(forward::run_forward(config, spec, tx, shutdown_rx));
+    #[cfg(target_arch = "wasm32")]
+    web::run_forward(config, spec, tx, shutdown_rx);
     (
         ForwardHandle {
             shutdown_tx: Some(shutdown_tx),

@@ -6,18 +6,23 @@
 //! only; the app keeps a short history). Disk and volume fill come from the kubelet's
 //! `/stats/summary`, which every cluster has.
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::client::connect_context;
 use crate::types::{parse_cpu_cores, parse_memory_gib};
 use anyhow::{Context as _, Result, bail};
+#[cfg(not(target_arch = "wasm32"))]
 use kube::Client;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::api::{Api, ApiResource, DynamicObject};
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::metrics::*;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::time::Duration;
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SourceKind {
     Prometheus,
     VictoriaMetrics,
@@ -25,7 +30,7 @@ pub enum SourceKind {
 }
 
 /// A Prometheus-compatible endpoint reached through `services/<name>:<port>/proxy`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MetricsSource {
     pub kind: SourceKind,
     pub namespace: String,
@@ -52,7 +57,7 @@ impl MetricsSource {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Range {
     #[default]
     Hour,
@@ -78,7 +83,7 @@ impl Range {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct ContainerUsage {
     pub name: String,
     pub cpu_cores: Option<f64>,
@@ -87,19 +92,23 @@ pub struct ContainerUsage {
     pub throttled: Option<f64>,
     /// Writable layer plus logs.
     pub disk_bytes: Option<f64>,
+    #[serde(deserialize_with = "crate::types::nan::vec_f64")]
     pub cpu_series: Vec<f64>,
+    #[serde(deserialize_with = "crate::types::nan::vec_f64")]
     pub mem_series: Vec<f64>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct VolumeUsage {
     pub name: String,
     pub pvc: Option<String>,
+    #[serde(deserialize_with = "crate::types::nan::f64")]
     pub used_bytes: f64,
+    #[serde(deserialize_with = "crate::types::nan::f64")]
     pub capacity_bytes: f64,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct PodUsage {
     pub containers: Vec<ContainerUsage>,
     pub net_rx: Option<f64>,
@@ -108,6 +117,7 @@ pub struct PodUsage {
     pub range: Range,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Find a Prometheus or VictoriaMetrics the cluster runs and check that it answers.
 pub async fn detect_source(client: &Client) -> Option<MetricsSource> {
     let svcs: Api<k8s_openapi::api::core::v1::Service> = Api::all(client.clone());
@@ -145,6 +155,7 @@ pub async fn detect_source(client: &Client) -> Option<MetricsSource> {
     None
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn get_json(client: &Client, path: String) -> Result<Value> {
     let req = http::Request::get(path).body(Vec::new())?;
     let v = tokio::time::timeout(Duration::from_secs(8), client.request::<Value>(req)).await.context("timed out")??;
@@ -163,6 +174,7 @@ fn enc(q: &str) -> String {
     out
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// An instant query, as `(labels, value)` pairs.
 pub async fn query(client: &Client, src: &MetricsSource, q: &str) -> Result<Vec<(HashMap<String, String>, f64)>> {
     let v = get_json(client, format!("{}/api/v1/query?query={}", src.base(), enc(q))).await?;
@@ -181,6 +193,7 @@ pub async fn query(client: &Client, src: &MetricsSource, q: &str) -> Result<Vec<
         .collect())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// A range query over `secs` with 60 points.
 async fn query_range(client: &Client, src: &MetricsSource, q: &str, secs: u64) -> Result<Vec<(HashMap<String, String>, Vec<f64>)>> {
     let end = chrono::Utc::now().timestamp();
@@ -219,6 +232,7 @@ fn by_container(rows: Vec<(HashMap<String, String>, f64)>) -> HashMap<String, f6
     rows.into_iter().filter_map(|(l, v)| Some((l.get("container")?.clone(), v))).collect()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Usage for one pod's containers. `source` is the cached detection result: `None` means not
 /// looked for yet; the returned one should be cached for next time.
 pub async fn pod_usage(
@@ -337,6 +351,7 @@ fn apply_kubelet(usage: &mut PodUsage, k: Option<KubeletPod>) {
     usage.volumes = k.volumes;
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn kubelet_pod_stats(client: &Client, node: &str, namespace: &str, pod: &str) -> Result<KubeletPod> {
     let v = get_json(client, format!("/api/v1/nodes/{node}/proxy/stats/summary")).await?;
     let p = v
@@ -376,6 +391,7 @@ async fn kubelet_pod_stats(client: &Client, node: &str, namespace: &str, pod: &s
     Ok(KubeletPod { containers, volumes })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn metrics_server_pod(client: &Client, namespace: &str, pod: &str) -> Result<HashMap<String, (f64, f64)>> {
     let ar = ApiResource {
         group: "metrics.k8s.io".into(),

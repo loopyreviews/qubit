@@ -3,6 +3,7 @@
 //! checks, evaluated locally from the snapshot and, on a live cluster, by the API server
 //! (SelfSubjectAccessReview / SubjectAccessReview).
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::client::connect_context;
 use crate::types::*;
 use anyhow::Result;
@@ -10,12 +11,16 @@ use k8s_openapi::api::authorization::v1::{
     ResourceAttributes, SelfSubjectAccessReview, SelfSubjectAccessReviewSpec, SubjectAccessReview,
     SubjectAccessReviewSpec,
 };
+#[cfg(not(target_arch = "wasm32"))]
 use kube::Api;
+#[cfg(not(target_arch = "wasm32"))]
 use kube::api::PostParams;
+#[cfg(target_arch = "wasm32")]
+pub use crate::remote::web::rbac::*;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum SubjectKind {
     ServiceAccount,
     User,
@@ -40,7 +45,7 @@ impl SubjectKind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Subject {
     pub kind: SubjectKind,
     pub name: String,
@@ -424,7 +429,7 @@ pub fn known_subjects(snap: &ClusterSnapshot) -> Vec<Subject> {
 }
 
 /// A can-i question.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AccessQuery {
     pub verb: String,
     pub group: String,
@@ -520,6 +525,7 @@ pub fn local_can_i<'a>(rules: &'a [EffectiveRule], q: &AccessQuery) -> Option<&'
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// The API server's answer: `(allowed, reason)`. With no subject, asks about the current user.
 pub async fn server_can_i(
     context_name: &str,
