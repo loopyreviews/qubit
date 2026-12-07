@@ -72,14 +72,16 @@ export function accountMenu(button: HTMLButtonElement, name: string, email: stri
         headers: { Accept: "application/json", "X-Qubit-Web": "1" },
         credentials: "same-origin",
       }).then(
-        (r) => r.ok,
+        // The proxy clears the session cookies on every logout answer (even a 401 or 5xx), so any
+        // answer means signed out here, as the dashboard's signOut treats it.
+        () => true,
         () => false,
       );
       if (ok) {
         location.reload();
         return;
       }
-      // Still signed in: say so, and let them try again.
+      // The request never got through, so the session is untouched: say so, and allow a retry.
       outLabel.textContent = "Couldn't sign out. Try again";
       out.disabled = false;
     },
