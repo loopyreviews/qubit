@@ -66,36 +66,61 @@ enum ClientKind {
 struct CachedClient {
     client: Client,
     server: String,
-    /// Hash of the merged kubeconfig the client was built from: an edited kubeconfig (new
-    /// credentials, a new server) gets a fresh client.
-    kubeconfig: u64,
-    /// The other half is held by a task on the runtime that built the client. `kube::Client`
+    /// [`kubeconfig_fingerprint`] when the client was built: an edited kubeconfig, or a renewed
+    /// certificate, key or token file it points to, gets a fresh client.
+    fingerprint: u64,
+    /// The receiving half is held by a task on the runtime that built the client. `kube::Client`
     /// runs its request queue on that runtime, so once the runtime shuts down (tests, `--probe`)
-    /// that task is dropped, this becomes the only reference, and the client is rebuilt.
-    alive: std::sync::Arc<()>,
+    /// that task is dropped, this sender reports closed, and the client is rebuilt. Dropping the
+    /// entry drops the sender, which ends the task.
+    runtime: tokio::sync::oneshot::Sender<()>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl CachedClient {
-    fn usable(&self, kubeconfig: u64) -> bool {
-        self.kubeconfig == kubeconfig && std::sync::Arc::strong_count(&self.alive) > 1
+    fn usable(&self, fingerprint: u64) -> bool {
+        self.fingerprint == fingerprint && !self.runtime.is_closed()
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-type ClientCache = std::sync::Mutex<HashMap<(String, ClientKind), CachedClient>>;
+type Slot = std::sync::Arc<tokio::sync::Mutex<Option<CachedClient>>>;
 
 #[cfg(not(target_arch = "wasm32"))]
-fn client_cache() -> &'static ClientCache {
-    static CACHE: std::sync::OnceLock<ClientCache> = std::sync::OnceLock::new();
-    CACHE.get_or_init(Default::default)
+/// One slot per (context, kind). A slot's async lock is held while its client is built, so
+/// callers that miss at the same time wait for one build instead of each making a client.
+fn client_slot(key: (String, ClientKind)) -> Slot {
+    static SLOTS: std::sync::OnceLock<std::sync::Mutex<HashMap<(String, ClientKind), Slot>>> =
+        std::sync::OnceLock::new();
+    SLOTS.get_or_init(Default::default).lock().unwrap().entry(key).or_default().clone()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn kubeconfig_hash(kubeconfig: &kube::config::Kubeconfig) -> u64 {
+/// Identifies the kubeconfig on disk without parsing it: every kubeconfig file, and every
+/// certificate, key and token file the merged config names, by path, size and modification time.
+/// (Hashing the parsed config would not do: it holds `HashMap`s, which serialise in a different
+/// order on each load, and it names files whose contents can change in place.)
+fn kubeconfig_fingerprint(kubeconfig: &kube::config::Kubeconfig) -> u64 {
     use std::hash::{Hash, Hasher};
+    let mut files: Vec<std::path::PathBuf> = crate::kubeconfig::kubeconfig_paths();
+    for c in &kubeconfig.clusters {
+        files.extend(c.cluster.as_ref().and_then(|c| c.certificate_authority.clone()).map(Into::into));
+    }
+    for a in &kubeconfig.auth_infos {
+        if let Some(a) = &a.auth_info {
+            for f in [&a.client_certificate, &a.client_key, &a.token_file].into_iter().flatten() {
+                files.push(f.into());
+            }
+        }
+    }
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    serde_json::to_string(kubeconfig).unwrap_or_default().hash(&mut h);
+    for f in files {
+        f.hash(&mut h);
+        if let Ok(m) = std::fs::metadata(&f) {
+            m.len().hash(&mut h);
+            m.modified().ok().hash(&mut h);
+        }
+    }
     h.finish()
 }
 
@@ -104,32 +129,31 @@ fn kubeconfig_hash(kubeconfig: &kube::config::Kubeconfig) -> u64 {
 /// changes or the runtime it was built on goes away.
 async fn cached_client(context_name: &str, kind: ClientKind) -> Result<(Client, String)> {
     let kubeconfig = crate::kubeconfig::load_kubeconfig().context("could not read the kubeconfig")?;
-    let hash = kubeconfig_hash(&kubeconfig);
-    let key = (context_name.to_string(), kind);
-    if let Some(c) = client_cache().lock().unwrap().get(&key) {
-        if c.usable(hash) {
-            return Ok((c.client.clone(), c.server.clone()));
-        }
+    let fingerprint = kubeconfig_fingerprint(&kubeconfig);
+    let slot = client_slot((context_name.to_string(), kind));
+    let mut entry = slot.lock().await;
+    if let Some(c) = entry.as_ref().filter(|c| c.usable(fingerprint)) {
+        return Ok((c.client.clone(), c.server.clone()));
     }
     let (client, server) = build_client(kubeconfig, context_name, kind).await?;
-    let alive = runtime_canary();
-    client_cache().lock().unwrap().insert(
-        key,
-        CachedClient { client: client.clone(), server: server.clone(), kubeconfig: hash, alive },
-    );
+    *entry = Some(CachedClient {
+        client: client.clone(),
+        server: server.clone(),
+        fingerprint,
+        runtime: runtime_watch(),
+    });
     Ok((client, server))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// An `Arc` whose second reference lives as long as the current Tokio runtime.
-fn runtime_canary() -> std::sync::Arc<()> {
-    let alive = std::sync::Arc::new(());
-    let held = alive.clone();
+/// A sender that reports closed once the current Tokio runtime shuts down. Dropping it ends the
+/// task it watches with.
+fn runtime_watch() -> tokio::sync::oneshot::Sender<()> {
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     tokio::spawn(async move {
-        let _held = held;
-        std::future::pending::<()>().await;
+        let _ = rx.await;
     });
-    alive
+    tx
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -3045,13 +3069,13 @@ mod client_cache_tests {
         tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
     }
 
-    fn entry(kubeconfig: u64) -> CachedClient {
+    fn entry(fingerprint: u64) -> CachedClient {
         let cfg = Config::new("https://127.0.0.1:1".parse().unwrap());
         CachedClient {
             client: Client::try_from(cfg).unwrap(),
             server: "https://127.0.0.1:1/".into(),
-            kubeconfig,
-            alive: runtime_canary(),
+            fingerprint,
+            runtime: runtime_watch(),
         }
     }
 
@@ -3060,12 +3084,47 @@ mod client_cache_tests {
         let rt = runtime();
         let c = rt.block_on(async {
             let c = entry(7);
-            tokio::task::yield_now().await; // let the canary task start
+            tokio::task::yield_now().await; // let the watch task start
             c
         });
         assert!(c.usable(7));
         assert!(!c.usable(8), "an edited kubeconfig must get a new client");
         drop(rt);
         assert!(!c.usable(7), "a client whose runtime shut down must be rebuilt");
+    }
+
+    #[test]
+    fn dropping_the_watch_ends_its_task() {
+        let rt = runtime();
+        rt.block_on(async {
+            let alive = || tokio::runtime::Handle::current().metrics().num_alive_tasks();
+            let watch = runtime_watch();
+            tokio::task::yield_now().await;
+            assert_eq!(alive(), 1);
+            drop(watch); // what replacing or dropping a cache entry does
+            for _ in 0..10 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(alive(), 0, "a dropped entry must not leave its watch task running");
+        });
+    }
+
+    #[test]
+    fn fingerprint_is_stable_and_tracks_referenced_files() {
+        let dir = std::env::temp_dir().join(format!("qubit-fp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cert = dir.join("client.crt");
+        std::fs::write(&cert, "one").unwrap();
+        let yaml = format!(
+            "apiVersion: v1\nkind: Config\nclusters: []\ncontexts: []\nusers:\n- name: u\n  user:\n    client-certificate: {}\n    exec:\n      apiVersion: client.authentication.k8s.io/v1\n      command: aws\n      env:\n      - name: A\n        value: \"1\"\n      - name: B\n        value: \"2\"\n",
+            cert.display()
+        );
+        let kc: kube::config::Kubeconfig = serde_yaml::from_str(&yaml).unwrap();
+        let first = kubeconfig_fingerprint(&kc);
+        let again: kube::config::Kubeconfig = serde_yaml::from_str(&yaml).unwrap();
+        assert_eq!(first, kubeconfig_fingerprint(&again), "an unchanged kubeconfig must fingerprint the same");
+        std::fs::write(&cert, "renewed certificate").unwrap();
+        assert_ne!(first, kubeconfig_fingerprint(&kc), "a renewed certificate file must change the fingerprint");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
