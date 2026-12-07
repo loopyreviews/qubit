@@ -2252,6 +2252,7 @@ impl Workspace {
             (n, true) => n as f32 * TOAST_SLOT - 8.0,
             (n, false) => 36.0 + TOAST_PEEK * (n - 1).min(2) as f32,
         };
+        let stack_target = stack_h;
         let stack_h = tween(("toast-stack-h", 0usize), stack_h, Transition::PANEL, window);
         let stack_w = widths.iter().copied().fold(0.0, f32::max);
 
@@ -2383,7 +2384,6 @@ impl Workspace {
                 .w(px(w))
                 .h(px(36.0))
                 .overflow_hidden()
-                .occlude()
                 .opacity(p * shown)
                 .rounded(px(999.0))
                 .flex()
@@ -2400,7 +2400,11 @@ impl Workspace {
             .bottom(px(18.0))
             .right(px(18.0))
             .w(px(stack_w))
-            .h(px(stack_h.max(0.0)))
+            // Fanned out, the hover area is the whole fan at once rather than following it up, so
+            // the pointer never falls out of it mid-animation. The pills don't block the pointer
+            // themselves: the stack does, so it stays hovered over a pill and in the gaps between.
+            .h(px(if fanned { stack_target.max(stack_h) } else { stack_h }.max(0.0)))
+            .occlude()
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if this.toasts_hover != *hovered {
                     this.toasts_hover = *hovered;

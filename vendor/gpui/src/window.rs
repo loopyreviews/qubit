@@ -1269,9 +1269,12 @@ impl Window {
     }
 }
 
+/// What became of an input event dispatched to a window.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct DispatchEventResult {
+pub struct DispatchEventResult {
+    /// No handler stopped it, so the platform may handle it too.
     pub propagate: bool,
+    /// A handler prevented its default behavior.
     pub default_prevented: bool,
 }
 

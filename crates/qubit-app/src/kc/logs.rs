@@ -28,6 +28,8 @@ use std::time::{Duration, Instant};
 
 /// A character's width in the log's 11.5px monospace font.
 const CHAR_W: f32 = 6.9;
+/// The container column's widest; longer names end in an ellipsis.
+const CTR_MAX_CHARS: usize = 10;
 
 /// Lines kept in memory; older lines are dropped from the front.
 pub const MAX_LINES: usize = 200_000;
@@ -249,7 +251,8 @@ impl LogView {
     /// The pod and container columns' widths, sized to the longest name.
     fn column_widths(&self) -> (f32, f32) {
         let pod = self.pods.iter().map(|p| p.short.chars().count()).max().unwrap_or(4).clamp(3, 22) as f32 * CHAR_W;
-        let ctr = self.containers_seen.iter().map(|c| c.chars().count()).max().unwrap_or(3).clamp(3, 18) as f32 * CHAR_W;
+        // Capped short: one long sidecar name shouldn't push every line's message far right.
+        let ctr = self.containers_seen.iter().map(|c| c.chars().count()).max().unwrap_or(3).clamp(3, CTR_MAX_CHARS) as f32 * CHAR_W;
         (pod, ctr)
     }
 
@@ -359,6 +362,9 @@ impl LogView {
         }
         let now = Utc::now();
         for l in &mut batch {
+            if let Some(plain) = strip_ansi(&l.text) {
+                l.text = plain;
+            }
             if l.ts.is_none() {
                 l.ts = Some(self.lines.back().and_then(|b| b.ts).unwrap_or(now));
             }
@@ -763,8 +769,7 @@ impl Workspace {
                     div()
                         .flex_shrink_0()
                         .w(px(ctr_w))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
+                        .truncate()
                         .text_color(alpha(t.obsidian_ink, 0.5))
                         .child(l.container.to_string()),
                 )
@@ -1336,8 +1341,64 @@ impl Workspace {
     }
 }
 
+/// The line without terminal escape sequences (colours, cursor moves), or None when it has none.
+/// Many servers colour their logs for a terminal; drawn as text, the codes would show as
+/// `[33;1m` noise around the message.
+fn strip_ansi(s: &str) -> Option<String> {
+    if !s.contains('\x1b') {
+        return None;
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\x1b' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            // CSI: parameters and intermediates, then one final byte in @..~.
+            Some('[') => {
+                for c in chars.by_ref() {
+                    if ('@'..='~').contains(&c) {
+                        break;
+                    }
+                }
+            }
+            // OSC (titles, links): up to BEL or ESC \.
+            Some(']') => {
+                while let Some(c) = chars.next() {
+                    if c == '\x07' {
+                        break;
+                    }
+                    if c == '\x1b' {
+                        chars.next_if_eq(&'\\');
+                        break;
+                    }
+                }
+            }
+            // Charset and similar (ESC ( B): one intermediate, then the final character.
+            Some(c) if (' '..='/').contains(&c) => {
+                chars.next();
+            }
+            // Any other escape is two characters long.
+            _ => {}
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn strips_terminal_colours() {
+        assert_eq!(super::strip_ansi("plain"), None);
+        assert_eq!(
+            super::strip_ansi("\x1b[33;1m[02:29:57 WARN]\x1b[m [ClientGuard]: flood\x1b[0m").as_deref(),
+            Some("[02:29:57 WARN] [ClientGuard]: flood")
+        );
+        assert_eq!(super::strip_ansi("\x1b]0;title\x07ok\x1b(B!").as_deref(), Some("ok!"));
+    }
+
     use super::*;
     use chrono::TimeZone;
 

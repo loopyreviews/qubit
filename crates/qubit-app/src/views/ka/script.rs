@@ -8,7 +8,8 @@
 //! `toggle:<n>` (nth switch in the open sheet), `ro` (toggle read-only), `ctx` (context picker),
 //! `toast:<text>`, `fan` (spread the toast stack as if hovered), `hscroll:<px>` (slide the log lines sideways), `zoom:<factor>`, `switch:<context>`,
 //! `shot:<png path>` (capture the window as it is now), `wait:<ms>`, `profile` (the profile menu),
-//! `addkc:<kubeconfig path>`, `look:<context>|<name>|<glyph>|<#color>`, `editctx:<context>` (its editor in Settings).
+//! `addkc:<kubeconfig path>`, `look:<context>|<name>|<glyph>|<#color>`, `editctx:<context>` (its editor in Settings),
+//! `mouse:<x>,<y>` (move the pointer there, in window points, through the real hit test).
 
 use super::KaAction;
 use super::modals::KaModal;
@@ -140,6 +141,22 @@ impl Workspace {
             "editctx" => self.open_cluster_editor(arg.to_string(), window, cx),
             "toast" => self.show_toast(arg.to_string(), cx),
             "fan" => self.toasts_hover = true,
+            "mouse" => {
+                let mut xy = arg.split(',').filter_map(|v| v.trim().parse::<f32>().ok());
+                if let (Some(x), Some(y)) = (xy.next(), xy.next()) {
+                    // After this update returns: the event reaches this view's own listeners.
+                    window.defer(cx, move |window, cx| {
+                        window.dispatch_event(
+                            gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                                position: gpui::point(gpui::px(x), gpui::px(y)),
+                                pressed_button: None,
+                                modifiers: gpui::Modifiers::default(),
+                            }),
+                            cx,
+                        );
+                    });
+                }
+            }
             "switch" => {
                 if let Some(i) = self.contexts.iter().position(|c| c.name == arg) {
                     self.switch_context(i, cx);
