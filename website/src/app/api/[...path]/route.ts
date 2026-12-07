@@ -55,12 +55,24 @@ function publicUrl(request: Request): URL {
   return new URL(url.pathname + url.search, `${proto}://${host}`);
 }
 
+// api-proxy.js tells the Qubit server the visitor's IP (rate limits, session and audit records)
+// from cf-connecting-ip, which a Cloudflare edge used to set. Here nothing guarantees that, so a
+// visitor's own cf-connecting-ip is dropped and the address the gateway appended to
+// X-Forwarded-For (its last entry; anything before it came from the client) is used instead.
+function clientIpHeaders(incoming: Headers): Headers {
+  const headers = new Headers(incoming);
+  headers.delete("cf-connecting-ip");
+  const hop = incoming.get("x-forwarded-for")?.split(",").at(-1)?.trim();
+  if (hop) headers.set("cf-connecting-ip", hop);
+  return headers;
+}
+
 async function handle(request: Request): Promise<Response> {
   const body = await readBody(request);
   if (body === "too-large") return tooLarge();
   const forwarded = new Request(publicUrl(request), {
     method: request.method,
-    headers: request.headers,
+    headers: clientIpHeaders(request.headers),
     body: body as BodyInit | null,
   });
   return proxyApi(forwarded, env);

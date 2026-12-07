@@ -122,6 +122,12 @@ try {
   }
 
   console.log("Redirects and internal routes");
+  for (const host of ["www.usequbit.app", "docs.usequbit.app"]) {
+    const r = await raw("//evil.example/x", { host });
+    // Next itself may first collapse the slashes (308 to a path); either way it stays on our hosts.
+    const safe = !!r.location && (r.location.startsWith("https://usequbit.app/") || /^\/(?!\/)/.test(r.location));
+    check(`${host}//evil.example/x stays on usequbit.app`, (r.status === 301 || r.status === 308) && safe, `${r.status} ${r.location}`);
+  }
   for (const [host, path, to] of [
     ["www.usequbit.app", "/download?x=1", "https://usequbit.app/download?x=1"],
     ["docs.usequbit.app", "/", "https://usequbit.app/docs"],
@@ -327,6 +333,13 @@ try {
     const r = await get("/api/v1/account", { cookie: `${jar}; other=1`, authorization: "Bearer forged" });
     const acct = await r.json();
     const sent = seen.at(-1)?.headers ?? {};
+    {
+      seen = [];
+      const ip = await get("/api/v1/server", { "cf-connecting-ip": "6.6.6.6", "x-forwarded-for": "6.6.6.6, 203.0.113.7" });
+      await ip.arrayBuffer();
+      const xff = seen.at(-1)?.headers["x-forwarded-for"];
+      check("upstream gets the gateway's client IP, never the visitor's cf-connecting-ip", xff === "203.0.113.7", xff);
+    }
     check("cookie -> Bearer: GET /api/v1/account 200", r.status === 200 && acct.email === "ada@acme.dev", `${r.status}`);
     check("upstream gets Bearer from the cookie, not the browser's Authorization", sent.authorization === `Bearer ${token}`, sent.authorization);
     check("upstream gets no Cookie header", !sent.cookie);

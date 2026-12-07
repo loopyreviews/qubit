@@ -41,8 +41,10 @@ export function proxy(request: NextRequest) {
   const host = (request.headers.get("host") ?? "").split(":")[0];
 
   if (host === `www.${APEX}` || host === `docs.${APEX}`) {
-    const to = new URL(url.pathname + url.search, `https://${APEX}`);
-    if (host === `docs.${APEX}`) to.pathname = url.pathname === "/" ? "/docs" : `/docs${url.pathname}`;
+    // Set the path on a fixed origin: parsing it as a URL would make //evil.example/x a host.
+    const to = new URL(`https://${APEX}`);
+    to.pathname = host !== `docs.${APEX}` ? url.pathname : url.pathname === "/" ? "/docs" : `/docs${url.pathname}`;
+    to.search = url.search;
     return NextResponse.redirect(to, 301);
   }
 
