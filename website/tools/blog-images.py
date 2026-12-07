@@ -1,6 +1,6 @@
 """Blog images. Usage (repo root): python3 website/tools/blog-images.py
 
-1. Copies the app screenshots the posts use from the docs (docs-site/public/images/app/<name>-{light,dark}.webp,
+1. Copies the app screenshots the posts use from the docs (website/public/docs/images/app/<name>-{light,dark}.webp,
    1600x1013 window captures with transparent corners) to website/src/assets/blog-<name>-*.webp.
 2. Renders each post's social card (website/src/assets/og-<slug>.jpg, 1200x630): the post's
    gradient, the Qubit lockup, the post's title and its cover screenshot, drawn by headless Chrome.
@@ -20,7 +20,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / "website" / "src" / "assets"
 CONTENT = ROOT / "website" / "src" / "content"
-SHOTS = ROOT / "docs-site" / "public" / "images" / "app"
+SHOTS = ROOT / "website" / "public" / "docs" / "images" / "app"
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
 def frontmatter(path):

@@ -13,7 +13,8 @@
     "verify-wasm": "node scripts/verify-wasm.mjs",
     "verify-kdf": "node scripts/verify-kdf.mjs",
     "dashboard:svgs": "node scripts/dashboard-svgs.mjs",
-    "build:dashboard": "sh scripts/build-wasm.sh && vite build --config dashboard/vite.config.ts"
+    "build:dashboard": "sh scripts/build-wasm.sh && vite build --config dashboard/vite.config.ts",
+    "dev:dashboard": "node mock/dev.mjs"
   },
   "engines": {
     "node": ">=22"

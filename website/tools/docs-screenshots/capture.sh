@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Regenerates every screenshot and render in docs-site/public/images from the real app and the real
+# Regenerates every screenshot and render in website/public/docs/images from the real app and the real
 # dashboard, so the docs never show a mock-up.
 #
-#   docs-site/scripts/capture.sh            # everything
-#   ONLY=app docs-site/scripts/capture.sh   # app | dashboard | render (render reuses the last raw PNGs)
+#   website/tools/docs-screenshots/capture.sh            # everything
+#   ONLY=app website/tools/docs-screenshots/capture.sh   # app | dashboard | render (render reuses the last raw PNGs)
 #
 # Needs: macOS, Rust (cargo), Node 24+, Google Chrome, Python 3 with Pillow.
 #
@@ -11,15 +11,16 @@
 #    light and dark. SSH screens use the throwaway demo vault (QUBIT_SSH_DEMO=1); organization screens
 #    also start a fresh qubit-server on a temporary SQLite database for each shot, because the demo
 #    signs Ada up there and creates "Acme Robotics" (crates/qubit-app/src/ssh/demo.rs).
-# 2. dashboard: runs website/app's mock API and Vite (npm run dev), then its own
+# 2. dashboard: runs website's mock API and Vite (npm run dev:dashboard), then its own
 #    scripts/screenshots.mjs, which drives headless Chrome.
 # 3. render: scripts/render.py turns the raw PNGs into the webp files the pages use: plain rounded
 #    shots, and hero shots on the welcome tour's colour tiles (scripts/onboarding-art.py's palettes).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-DOCS="$ROOT/docs-site"
-RAW="${RAW:-$DOCS/.capture}"   # raw PNGs (git-ignored); kept so `ONLY=render` can re-render quickly
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../../.." && pwd)"
+DOCS="$ROOT/website/public/docs"
+RAW="${RAW:-$HERE/.capture}"   # raw PNGs (git-ignored); kept so `ONLY=render` can re-render quickly
 ONLY="${ONLY:-all}"
 SIZE="${QUBIT_SIZE:-1200x760}"  # logical window size; snapshots are 2x
 PORT=18787
@@ -104,14 +105,14 @@ if want app; then
     QUBIT_KA="kind:services;find:api-gateway;action:pf;type:remote=8080;submit;wait:400;kind:deployments;find:checkout;action:pf;type:remote=3000;submit;wait:400;view:pf;bench;submit;wait:1500;close;wait:6000"
   snap k8s-helm-history "${K[@]}" QUBIT_VIEW=helm QUBIT_INSPECT=0 QUBIT_KC_TAB=history QUBIT_SNAPSHOT_DELAY_MS=3000
   # The row menu with sample k9s plugins (scripts/k9s/plugins.yaml).
-  snap k8s-plugins "${K[@]}" K9S_CONFIG_DIR="$DOCS/scripts/k9s" QUBIT_VIEW=pods QUBIT_INSPECT=0 QUBIT_KC_ROW_MENU=1 QUBIT_SNAPSHOT_DELAY_MS=2500
+  snap k8s-plugins "${K[@]}" K9S_CONFIG_DIR="$HERE/k9s" QUBIT_VIEW=pods QUBIT_INSPECT=0 QUBIT_KC_ROW_MENU=1 QUBIT_SNAPSHOT_DELAY_MS=2500
 
   snap k8s-xray "${K[@]}" QUBIT_VIEW=xray QUBIT_XRAY=deploy QUBIT_SNAPSHOT_DELAY_MS=2500
   snap k8s-checks "${K[@]}" QUBIT_VIEW=checks QUBIT_SNAPSHOT_DELAY_MS=2500
   snap k8s-permissions "${K[@]}" QUBIT_VIEW=rbac QUBIT_RBAC=sa:production/ci-deployer QUBIT_SNAPSHOT_DELAY_MS=2500
 
   # Agents: sample agents, made-up contexts and the demo vault's hosts, in a throwaway data folder.
-  AG=(QUBIT_DATA_DIR="$(mktemp -d)" KUBECONFIG="$DOCS/scripts/kubeconfig-sample.yaml" QUBIT_SSH_DEMO=1 QUBIT_AGENT_SAMPLE=1)
+  AG=(QUBIT_DATA_DIR="$(mktemp -d)" KUBECONFIG="$HERE/kubeconfig-sample.yaml" QUBIT_SSH_DEMO=1 QUBIT_AGENT_SAMPLE=1)
   snap agents-access "${K[@]}" "${AG[@]}" QUBIT_AGENTS=access QUBIT_SNAPSHOT_DELAY_MS=3000
   snap agents-approval "${K[@]}" QUBIT_AGENT_APPROVAL=kube QUBIT_SNAPSHOT_DELAY_MS=1500
 
@@ -137,17 +138,17 @@ if want app; then
 fi
 
 # ---------------------------------------------------------------------------------------------
-# The web dashboard (website/app against its mock API)
+# The web dashboard (website/src/dashboard against its mock API)
 # ---------------------------------------------------------------------------------------------
 
 if want dashboard; then
-  APP="$ROOT/website/app"
+  APP="$ROOT/website"
   [[ -d "$APP/node_modules" ]] || npm ci --prefix "$APP" --no-audit --no-fund
   rm -rf "$RAW/dashboard" && mkdir -p "$RAW/dashboard"
-  (cd "$APP" && PORT=5199 MOCK_PORT=18788 npm run dev >"$RAW/dashboard-dev.log" 2>&1 </dev/null) &
+  (cd "$APP" && PORT=5199 MOCK_PORT=18788 npm run dev:dashboard >"$RAW/dashboard-dev.log" 2>&1 </dev/null) &
   dev_pid=$!
   # A second mock playing a fresh self-hosted server, for the setup wizard.
-  (cd "$APP" && PORT=5198 MOCK_PORT=18789 MOCK_FRESH=1 npm run dev >"$RAW/dashboard-fresh-dev.log" 2>&1 </dev/null) &
+  (cd "$APP" && PORT=5198 MOCK_PORT=18789 MOCK_FRESH=1 npm run dev:dashboard >"$RAW/dashboard-fresh-dev.log" 2>&1 </dev/null) &
   fresh_pid=$!
   for _ in $(seq 1 200); do curl -sf localhost:5199/signin >/dev/null && curl -sf localhost:5198/setup >/dev/null && break; sleep 0.3; done
   (cd "$APP" && ONLY="${ONLY_SHOTS:-}" node scripts/screenshots.mjs "$RAW/dashboard" http://localhost:5199 http://localhost:5198)
@@ -160,5 +161,5 @@ fi
 # ---------------------------------------------------------------------------------------------
 
 if want render; then
-  python3 "$DOCS/scripts/render.py" "$RAW" "$DOCS/public/images"
+  python3 "$HERE/render.py" "$RAW" "$DOCS/images"
 fi

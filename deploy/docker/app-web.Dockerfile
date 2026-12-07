@@ -13,7 +13,7 @@
 #   docker run -p 8787:8787 -v ~/.kube/config:/kube/config:ro -e KUBECONFIG=/kube/config \
 #     -e QUBIT_WEB_LOGIN_HEADER=x-forwarded-email qubit-app-web
 #
-# See docs-site/pages/self-hosting/web-app.mdx.
+# See website/src/content/docs/self-hosting/web-app.mdx.
 
 ARG RUST_VERSION=1
 

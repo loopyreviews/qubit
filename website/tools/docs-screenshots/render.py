@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Turns capture.sh's raw PNGs into the webp files the docs pages use.
 
-Usage: python3 docs-site/scripts/render.py <raw dir> <docs-site/public/images>
+Usage: python3 website/tools/docs-screenshots/render.py <raw dir> <website/public/docs/images>
 
 - images/app/<shot>-<light|dark>.webp: the Mac app's own window, its rounded corners made
   transparent. Shots of a sheet (a modal) are cropped to the sheet and a margin of the dimmed window
   around it, so its text stays readable at the docs' column width.
 - images/hero/<shot>-<light|dark>.webp: a window floating on one of the welcome tour's colour tiles
   (the palettes in scripts/onboarding-art.py), drawn as HTML and captured with headless Chrome.
-- images/dashboard/<shot>-<light|dark>.webp: website/app's own screenshots (scripts/screenshots.mjs).
+- images/dashboard/<shot>-<light|dark>.webp: the dashboard's own screenshots (scripts/screenshots.mjs).
 - Placeholders for dashboard screens that don't exist yet (setup wizard, sign-in links, Server page):
   a labelled grey card, written only when the real file is missing, so the build passes and the
   screenshot can simply replace it.
@@ -93,7 +93,7 @@ SELF_HOSTED = [
     ("admin-server", "admin-wide"),
     ("admin-email", "admin-edit-wide"),
 ]
-# website/app/scripts/screenshots.mjs shots the pages use: (output name, source stem).
+# website/scripts/screenshots.mjs shots the pages use: (output name, source stem).
 DASHBOARD = [
     ("signin", "signin-desktop"),
     ("signin-totp", None),  # not captured by screenshots.mjs; skipped when missing
