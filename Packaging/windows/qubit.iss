@@ -1,5 +1,6 @@
 ; Per-user Qubit installer (Inno Setup 6). scripts\bundle-windows.ps1 passes AppVersion, SourceDir
-; (the built Qubit folder), OutDir and Icon.
+; (the built Qubit folder), OutDir and Icon. The wizard art beside this file comes from
+; scripts/installer-art.py, one BMP per DPI scale; Inno Setup picks the closest.
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
@@ -30,6 +31,10 @@ UninstallDisplayName=Qubit
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; The side panel shows on the finish page (the welcome page stays off to keep the install short),
+; the small logo in the header while it installs.
+WizardImageFile=wizard-100.bmp,wizard-125.bmp,wizard-150.bmp,wizard-175.bmp,wizard-200.bmp,wizard-225.bmp,wizard-250.bmp
+WizardSmallImageFile=wizard-small-100.bmp,wizard-small-125.bmp,wizard-small-150.bmp,wizard-small-175.bmp,wizard-small-200.bmp,wizard-small-225.bmp,wizard-small-250.bmp
 CloseApplications=yes
 RestartApplications=no
 ChangesEnvironment=yes

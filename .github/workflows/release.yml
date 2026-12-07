@@ -1,0 +1,427 @@
+name: release
+
+# A versioned release: push a tag vX.Y.Z (matching /VERSION) and this builds every download, the
+# container images and the update feeds, and publishes them as the GitHub Release vX.Y.Z.
+#
+#   macOS      Qubit-X.Y.Z-macOS-arm64.dmg, Qubit-X.Y.Z-macOS-arm64.zip (what the updater installs)
+#   Windows    Qubit-X.Y.Z-windows-x64-setup.exe, Qubit-X.Y.Z-windows-x64.zip (what the updater installs)
+#   Linux      qubit_X.Y.Z_{amd64,arm64}.deb, Qubit-X.Y.Z-linux-{x86_64,aarch64}.AppImage
+#   Browser    Qubit-X.Y.Z-browser.tar.gz (scripts/build-web.sh's dist/web) and
+#              qubit-web-X.Y.Z-linux-{x86_64,aarch64}.tar.gz (the host that serves it)
+#   Feeds      latest-macos.json, latest-windows.json, latest-linux-{x86_64,aarch64}.json: the
+#              in-app updater's feeds (crates/qubit-app/src/updater.rs), pointing at this release
+#   SHA256SUMS of all of the above
+#   Images     ghcr.io/loopyreviews/qubit-{server,web,docs,app-web}:X.Y.Z, :X.Y and :latest
+#              (a prerelease such as v0.6.0-rc.1 gets its full version only and is marked prerelease)
+#
+# Run it by hand (workflow_dispatch) for a dry run: it builds everything, uploads the files as a
+# workflow artifact and publishes nothing.
+#
+# Signing is optional and only happens when the secrets exist:
+#   macOS    MACOS_CERTIFICATE_P12 (base64 of a Developer ID Application .p12) and
+#            MACOS_CERTIFICATE_PASSWORD sign it; APPLE_API_KEY_P8 (the App Store Connect API key's
+#            .p8 text), APPLE_API_KEY_ID and APPLE_API_ISSUER_ID also notarize it. The macOS feed
+#            is written only for a notarized build: the updater refuses anything else.
+#   Windows  WINDOWS_CERTIFICATE_PFX (base64 of a code-signing .pfx) and WINDOWS_CERTIFICATE_PASSWORD.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to dry-run (defaults to /VERSION; must match it)"
+        type: string
+        required: false
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  meta:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      image-tags: ${{ steps.v.outputs.image_tags }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag against /VERSION
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          file="$(tr -d '[:space:]' < VERSION)"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#v}"
+            publish=true
+          else
+            version="${INPUT_VERSION:-$file}"
+            version="${version#v}"
+            publish=false
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::'$version' is not a version (X.Y.Z or X.Y.Z-pre)"; exit 1
+          fi
+          if [ "$version" != "$file" ]; then
+            echo "::error::Tag v$version does not match VERSION ($file). Bump VERSION, commit, and tag that commit."
+            exit 1
+          fi
+          case "$version" in
+            *-*) prerelease=true; image_tags="$version" ;;
+            *) prerelease=false; image_tags="$version ${version%.*} latest" ;;
+          esac
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "prerelease=$prerelease"
+            echo "image_tags=$image_tags"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Qubit $version" >> "$GITHUB_STEP_SUMMARY"
+          echo "publish: $publish, prerelease: $prerelease, image tags: $image_tags" >> "$GITHUB_STEP_SUMMARY"
+
+  macos:
+    needs: meta
+    runs-on: macos-latest
+    outputs:
+      notarized: ${{ steps.sign.outputs.notarized }}
+    env:
+      SIGN: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && 'true' || 'false' }}
+      NOTARIZE: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.APPLE_API_KEY_P8 != '' && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-macos
+      # scripts/bundle.sh packs the .dmg with `uvx dmgbuild`.
+      - uses: astral-sh/setup-uv@v6
+      - name: Import the Developer ID certificate and notary key
+        id: sign
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          if [ "$SIGN" != true ]; then
+            echo "No MACOS_CERTIFICATE_P12 secret: building an ad-hoc signed, un-notarized app."
+            echo "notarized=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/qubit-signing.keychain-db"
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')"
+          if [ -z "$identity" ]; then echo "::error::MACOS_CERTIFICATE_P12 holds no Developer ID Application identity"; exit 1; fi
+          echo "LOOPY_SIGNING_IDENTITY=$identity" >> "$GITHUB_ENV"
+          if [ "$NOTARIZE" = true ]; then
+            printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+            xcrun notarytool store-credentials qubit-notary --key "$RUNNER_TEMP/AuthKey.p8" \
+              --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" --keychain "$keychain"
+            rm -f "$RUNNER_TEMP/AuthKey.p8"
+            echo "LOOPY_NOTARY_PROFILE=qubit-notary" >> "$GITHUB_ENV"
+            echo "LOOPY_NOTARY_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+            echo "notarized=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No APPLE_API_KEY_P8 secret: signing without notarizing."
+            echo "notarized=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build Qubit.app, the .dmg and the .zip
+        run: scripts/bundle.sh dist
+      - name: Collect
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          mkdir -p out
+          mv dist/Qubit-macOS-arm64.dmg "out/Qubit-$VERSION-macOS-arm64.dmg"
+          mv "dist/Qubit-$VERSION-macOS-arm64.zip" out/
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove the signing keychain
+        if: always() && env.SIGN == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/qubit-signing.keychain-db" || true
+
+  windows:
+    needs: meta
+    runs-on: windows-latest
+    env:
+      SIGN: ${{ secrets.WINDOWS_CERTIFICATE_PFX != '' && 'true' || 'false' }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-windows
+      # Pinned: the wizard art in Packaging/windows is sized for Inno Setup 6.6 and later, and
+      # scripts/bundle-windows.ps1 looks for "Inno Setup 6".
+      - name: Install Inno Setup
+        run: choco install innosetup --version 6.7.1 --no-progress -y
+      - name: Import the code-signing certificate
+        if: env.SIGN == 'true'
+        env:
+          WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP cert.pfx
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX))
+          $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $pfx
+          "QUBIT_SIGN_CERT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+          # signtool ships with the Windows SDK, which isn't on PATH.
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          $signtool.DirectoryName >> $env:GITHUB_PATH
+      - name: Build Qubit, the zip and the installer
+        run: |
+          # The zip must come from Windows' own bsdtar (what the updater unpacks with), not Git's GNU tar.
+          $env:PATH = "$env:SystemRoot\System32;$env:PATH"
+          ./scripts/bundle-windows.ps1 -Out dist
+      - name: Collect
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          foreach ($f in "Qubit-$env:VERSION-windows-x64-setup.exe", "Qubit-$env:VERSION-windows-x64.zip") {
+            if (-not (Test-Path "dist\$f")) { throw "missing dist\$f" }
+            Move-Item "dist\$f" out\
+          }
+          Get-ChildItem out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Ubuntu 22.04 for glibc 2.35, the oldest the .deb and AppImage support.
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            build-essential pkg-config clang cmake libssl-dev \
+            libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libasound2-dev libzstd-dev \
+            imagemagick file
+      # libghostty-vt has no prebuilt library for Linux, so ghostty-vt-sys builds it with Zig 0.17.
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-linux-${{ matrix.arch }}
+      - name: Build Qubit, the qubit command and the qubit-web host
+        run: cargo build --release -p qubit-app -p qubit-cli -p qubit-web
+      - name: Pack the .deb and the AppImage
+        run: scripts/bundle-linux.sh dist --skip-build
+      - name: Collect
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p out host
+          mv dist/linux/*.deb dist/linux/*.AppImage out/
+          install -m 755 target/release/qubit-web host/qubit-web
+          strip --strip-debug host/qubit-web
+          printf '%s' "$VERSION" > host/VERSION
+          tar -C host -czf "out/qubit-web-$VERSION-linux-$ARCH.tar.gz" qubit-web VERSION
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  browser:
+    needs: meta
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-browser
+      # The wasm-bindgen version scripts/build-web.sh checks for.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - name: Install wasm-opt and brotli
+        env:
+          BINARYEN: version_123  # as deploy/docker/app-web.Dockerfile
+        run: |
+          sudo apt-get install -y -q --no-install-recommends brotli
+          base="https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN"
+          file="binaryen-$BINARYEN-x86_64-linux.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$file" "$base/$file"
+          curl -fsSL "$base/$file.sha256" | awk '{ print $1 }' > "$RUNNER_TEMP/sum"
+          echo "$(cat "$RUNNER_TEMP/sum")  $RUNNER_TEMP/$file" | sha256sum -c
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/$file"
+          echo "$RUNNER_TEMP/binaryen-$BINARYEN/bin" >> "$GITHUB_PATH"
+      - name: Build the browser version
+        run: scripts/build-web.sh "$PWD/dist/web"
+      - name: Collect
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          mkdir -p out
+          tar -C dist -czf "out/Qubit-$VERSION-browser.tar.gz" web
+          ls -l out dist/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-browser
+          path: out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  server-image:
+    needs: meta
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/server-image.yml
+    with:
+      version: ${{ needs.meta.outputs.version }}
+      tags: ${{ needs.meta.outputs.image-tags }}
+      publish: ${{ needs.meta.outputs.publish == 'true' }}
+
+  web-image:
+    needs: meta
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/web-image.yml
+    with:
+      version: ${{ needs.meta.outputs.version }}
+      tags: ${{ needs.meta.outputs.image-tags }}
+      publish: ${{ needs.meta.outputs.publish == 'true' }}
+
+  docs-image:
+    needs: meta
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docs-image.yml
+    with:
+      version: ${{ needs.meta.outputs.version }}
+      tags: ${{ needs.meta.outputs.image-tags }}
+      publish: ${{ needs.meta.outputs.publish == 'true' }}
+
+  app-web-image:
+    needs: meta
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/app-web-image.yml
+    with:
+      version: ${{ needs.meta.outputs.version }}
+      tags: ${{ needs.meta.outputs.image-tags }}
+      publish: ${{ needs.meta.outputs.publish == 'true' }}
+
+  release:
+    needs: [meta, macos, windows, linux, browser, server-image, web-image, docs-image, app-web-image]
+    # Anything that failed or was cancelled stops the release.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      TAG: ${{ needs.meta.outputs.tag }}
+      PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+      PUBLISH: ${{ needs.meta.outputs.publish }}
+      NOTARIZED: ${{ needs.macos.outputs.notarized }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          pattern: release-*
+          merge-multiple: true
+      - name: Write the update feeds and SHA256SUMS
+        working-directory: release
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          # The updater's feed (crates/qubit-app/src/updater.rs): {version, url, sha256, size}.
+          feed() { # $1: feed file, $2: the download it points at
+            [ -f "$2" ] || { echo "::error::missing $2"; exit 1; }
+            jq -n --arg version "$VERSION" --arg url "$base/$2" \
+              --arg sha256 "$(sha256sum "$2" | cut -d' ' -f1)" --argjson size "$(stat -c %s "$2")" \
+              '{version: $version, url: $url, sha256: $sha256, size: $size}' > "$1"
+          }
+          # macOS installs only a build signed with Loopy's Developer ID and notarized.
+          if [ "$NOTARIZED" = true ]; then
+            feed latest-macos.json "Qubit-$VERSION-macOS-arm64.zip"
+          else
+            echo "::warning::The macOS build is not notarized, so there is no latest-macos.json: the updater would refuse it."
+          fi
+          feed latest-windows.json "Qubit-$VERSION-windows-x64.zip"
+          feed latest-linux-x86_64.json "Qubit-$VERSION-linux-x86_64.AppImage"
+          feed latest-linux-aarch64.json "Qubit-$VERSION-linux-aarch64.AppImage"
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          {
+            echo "### Release files"
+            echo '```'
+            ls -l
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the dry run's files
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dry-run-${{ needs.meta.outputs.version }}
+          path: release/*
+          retention-days: 7
+      - name: Publish the GitHub Release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: release
+        run: |
+          flags=(--verify-tag --title "Qubit $VERSION" --generate-notes)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          # A draft first, so the release only appears once every file is attached.
+          gh release create "$TAG" --draft "${flags[@]}" -- *
+          gh release edit "$TAG" --draft=false

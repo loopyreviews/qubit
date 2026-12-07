@@ -3,6 +3,8 @@ name: server-image
 # Builds the multi-arch qubit-server image, with the web dashboard baked in. Pushes ghcr.io/loopyreviews/qubit-server:<sha> and
 # :latest on main; pull requests only build. Each architecture builds natively (no QEMU), then a
 # final job stitches the per-arch digests into one manifest list.
+# A release (release.yml) calls it to push :X.Y.Z, :X.Y and :latest as well (the full version alone
+# for a prerelease).
 
 on:
   push:
@@ -31,6 +33,21 @@ on:
       - "deploy/docker/**"
       - ".github/workflows/server-image.yml"
   workflow_dispatch:
+  # The release workflow (release.yml) calls this with the release's version and image tags.
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version (X.Y.Z), stamped on the image"
+        type: string
+        required: true
+      tags:
+        description: "Space-separated tags to push besides :<sha> (e.g. \"0.5.0 0.5 latest\")"
+        type: string
+        required: true
+      publish:
+        description: "Push the image (false builds only)"
+        type: boolean
+        default: false
 
 concurrency:
   group: server-image-${{ github.ref }}
@@ -41,7 +58,10 @@ permissions:
 
 env:
   IMAGE: ghcr.io/loopyreviews/qubit-server
-  PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+  # Called by a release: push when it says so. Otherwise: push on main, never for pull requests.
+  PUSH: ${{ inputs.version != '' && inputs.publish || inputs.version == '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+  # Tags besides :<sha>. Main moves :latest; a release names its own.
+  TAGS: ${{ inputs.version != '' && inputs.tags || 'latest' }}
 
 jobs:
   test:
@@ -95,6 +115,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ inputs.version }}
           cache-from: type=gha,scope=server-${{ env.PLATFORM_PAIR }}
           cache-to: type=gha,mode=max,scope=server-${{ env.PLATFORM_PAIR }}
           outputs: ${{ env.PUSH == 'true' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) || 'type=cacheonly' }}
@@ -132,7 +153,7 @@ jobs:
           retention-days: 1
 
   merge:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: inputs.version != '' && inputs.publish || inputs.version == '' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -150,12 +171,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Create manifest list (:<sha> and :latest)
+      - name: Create manifest list (:<sha> and :latest, or a release's own tags)
         working-directory: /tmp/digests
         run: |
-          docker buildx imagetools create \
-            -t "${IMAGE}:${GITHUB_SHA}" \
-            -t "${IMAGE}:latest" \
-            $(printf "${IMAGE}@sha256:%s " *)
+          tags=(-t "${IMAGE}:${GITHUB_SHA}")
+          for tag in ${TAGS}; do tags+=(-t "${IMAGE}:${tag}"); done
+          # shellcheck disable=SC2046 # one argument per digest file
+          docker buildx imagetools create "${tags[@]}" $(printf "${IMAGE}@sha256:%s " *)
       - name: Inspect
         run: docker buildx imagetools inspect "${IMAGE}:${GITHUB_SHA}"
