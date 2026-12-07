@@ -3,7 +3,7 @@
 // Also writes llms.txt, the site's map for AI assistants, from the pages and the blog's posts.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chrome, cta, card, esc, fullRows, head, ORIGIN, picture } from "../blog/render.mjs";
+import { card, chrome, cta, esc, fullRows, head, ORIGIN, picture, trimSprite } from "../blog/render.mjs";
 
 const DOCS = "https://docs.usequbit.app";
 
@@ -81,7 +81,7 @@ ${fullRows(posts).map((p) => card(p)).join("\n")}
 </main>
 
 ${tail}`;
-    await writeFile(join(out, `${page.slug}.html`), html);
+    await writeFile(join(out, `${page.slug}.html`), trimSprite(html));
   }
 
   return pages;

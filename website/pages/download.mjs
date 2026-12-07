@@ -4,7 +4,7 @@
 // starts that download. Without JavaScript it is macOS's steps and the full list of links.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chrome, esc, head } from "../blog/render.mjs";
+import { chrome, esc, head, trimSprite } from "../blog/render.mjs";
 
 const BASE = "https://downloads.usequbit.app/latest";
 const DOCS = "https://docs.usequbit.app";
@@ -197,6 +197,13 @@ function body() {
     </ul>
   </section>
 
+  <section class="tile prose dl-about" aria-labelledby="dl-about-title">
+    <h2 class="title" id="dl-about-title">What you’re installing</h2>
+    <p>Qubit is one native app for Kubernetes clusters, SSH hosts and terminals. It reads every cluster in your kubeconfig, keeps your hosts and keys in an end-to-end encrypted vault you can share with your team, and opens a shell on a server or inside a pod without leaving the app.</p>
+    <p>On a Mac, Qubit keeps itself up to date. It checks for a new release when it starts and every four hours, downloads it in the background, and installs it when you restart or quit, and only if the build passes Gatekeeper and carries our Apple Developer ID.</p>
+    <p>Qubit’s source is on <a href="https://github.com/loopyreviews/qubit">GitHub</a>, and the <a href="${DOCS}/quickstart">quickstart</a> walks through connecting your first cluster and host.</p>
+  </section>
+
   <section class="tile dl-while" aria-labelledby="dl-while-title">
     <h2 class="dl-while-title" id="dl-while-title">While Qubit installs</h2>
     <ul class="dl-links">
@@ -218,14 +225,14 @@ export async function buildDownload({ out }) {
     image: "/assets/og.jpg",
     imageAlt: "Qubit's cluster overview on a pastel blue gradient.",
     type: "website",
+    // A WebPage, not a SoftwareApplication: Google requires ratings or reviews on that type, and Qubit
+    // has none to give.
     jsonld: {
       "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      name: "Qubit",
-      applicationCategory: "DeveloperApplication",
-      operatingSystem: "macOS, Windows, Linux",
-      downloadUrl: "https://usequbit.app/download",
-      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      "@type": "WebPage",
+      name: "Download Qubit",
+      description: "Download Qubit for macOS, Windows and Linux: Kubernetes and SSH in one native app.",
+      url: "https://usequbit.app/download",
     },
   })}
 ${sprite}
@@ -235,6 +242,6 @@ ${header}
 ${body()}
 
 ${tail.replace('<script src="/assets/site.js" defer></script>', '<script src="/assets/site.js" defer></script>\n<script src="/assets/download.js" defer></script>')}`;
-  await writeFile(join(out, "download.html"), html);
+  await writeFile(join(out, "download.html"), trimSprite(html));
   return { path: "/download" };
 }

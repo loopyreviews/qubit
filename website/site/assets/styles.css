@@ -1401,6 +1401,8 @@ main section[id] { scroll-margin-top: 84px; }
 /* Every build. */
 .dl-all { padding: clamp(20px, 3vw, 36px); }
 .dl-all .title { margin-bottom: 16px; }
+.dl-about { padding: clamp(20px, 3vw, 36px); }
+.dl-about .title { margin-bottom: 12px; }
 .dl-rows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .dl-row {
   display: flex;
@@ -1482,7 +1484,7 @@ main section[id] { scroll-margin-top: 84px; }
   .dl-card { aspect-ratio: 16 / 10; }
   .dl-card .ill { zoom: 0.85; }
   .dl-step p { margin-top: 10px; }
-  .dl-all { padding: 16px; }
+  .dl-all, .dl-about { padding: 16px; }
   .dl-rows { grid-template-columns: 1fr; }
   .dl-while { padding: 40px 16px; }
   .dl-links { grid-template-columns: minmax(0, 320px); }
