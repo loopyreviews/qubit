@@ -18,7 +18,7 @@ function search(index: SearchEntry[], query: string): Hit[] {
   const all = (s: string) => words.every((w) => s.includes(w));
   const hits: Hit[] = [];
   for (const page of index) {
-    const title = page.title.toLowerCase();
+    const title = `${page.title} ${page.label ?? ""}`.toLowerCase().trim();
     const desc = (page.description ?? "").toLowerCase();
     if (all(`${title} ${desc} ${page.group.toLowerCase()}`)) {
       const score = (title.startsWith(words[0]) ? 6 : 0) + (all(title) ? 4 : 0) + (all(desc) ? 1 : 0);

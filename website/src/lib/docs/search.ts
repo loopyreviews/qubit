@@ -7,6 +7,8 @@ import { getPages, readSource } from "./content";
 export type SearchEntry = {
   href: string;
   title: string;
+  /** The sidebar's shorter name, when the page has one; matched as well as the title. */
+  label?: string;
   group: string;
   description?: string;
   headings: { id: string; text: string }[];
@@ -14,13 +16,16 @@ export type SearchEntry = {
 
 /** The text a heading line renders as: inline code, emphasis and links reduced to their words. */
 function plain(markdown: string): string {
+  // Code spans are literal: set them aside so the emphasis rules can't eat their underscores.
+  const code: string[] = [];
   return markdown
+    .replace(/`([^`]*)`/g, (_, c: string) => `\u0000${code.push(c) - 1}\u0000`)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/`([^`]*)`/g, "$1")
     .replace(/(\*\*|__)(.*?)\1/g, "$2")
     .replace(/(\*|_)(.*?)\1/g, "$2")
     .replace(/\\([\\`*_{}[\]()#+\-.!<>])/g, "$1")
+    .replace(/\u0000(\d+)\u0000/g, (_, i: string) => code[Number(i)])
     .trim();
 }
 
@@ -52,7 +57,8 @@ export function getSearchIndex(): Promise<SearchEntry[]> {
     Promise.all(
       (await getPages()).map(async (p) => ({
         href: p.href,
-        title: p.label === p.title ? p.title : p.label,
+        title: p.title,
+        label: p.label === p.title ? undefined : p.label,
         group: p.group,
         description: p.description,
         headings: headingsOf((await readSource(p.id)) ?? "")
