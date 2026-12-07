@@ -80,6 +80,19 @@ impl Rt {
 }
 
 /// The host is the page's own origin: `qubit-web` serves both the app and its API.
+/// Tells the page's loader (web/index.html) how starting went: `qubit-ready` once the window is
+/// built, or `qubit-error` with the reason as `detail`.
+pub fn signal(name: &str, detail: Option<&str>) {
+    let Some(window) = web_sys::window() else { return };
+    let init = web_sys::CustomEventInit::new();
+    if let Some(d) = detail {
+        init.set_detail(&wasm_bindgen::JsValue::from_str(d));
+    }
+    if let Ok(ev) = web_sys::CustomEvent::new_with_event_init_dict(name, &init) {
+        let _ = window.dispatch_event(&ev);
+    }
+}
+
 pub async fn connect() -> anyhow::Result<()> {
     qubit_kube::remote::set_base("");
     qubit_kube::remote::bootstrap().await

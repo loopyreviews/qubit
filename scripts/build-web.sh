@@ -26,7 +26,6 @@ rm -rf "$out"
 mkdir -p "$out"
 wasm-bindgen --target web --no-typescript --out-dir "$out" --out-name qubit \
   "$target/wasm32-unknown-unknown/web/qubit.wasm"
-cp crates/qubit-app/web/index.html "$out/"
 cp website/site/apple-touch-icon.png "$out/icon.png"
 wasm="$out/qubit_bg.wasm"
 if [ -z "${QUBIT_WEB_FAST:-}" ] && command -v wasm-opt >/dev/null; then
@@ -34,10 +33,22 @@ if [ -z "${QUBIT_WEB_FAST:-}" ] && command -v wasm-opt >/dev/null; then
     --enable-mutable-globals --enable-reference-types --enable-multivalue "$wasm" -o "$wasm.opt"
   mv "$wasm.opt" "$wasm"
 fi
+
+# Content-hashed names: qubit-web lets browsers keep these forever, and the page's loader keeps
+# the wasm in Cache Storage until a build with a different hash replaces it.
+hash() { shasum -a 256 "$1" | cut -c1-16; }
+size=$(wc -c < "$wasm" | tr -d ' ')
+wasm_name="qubit-$(hash "$wasm").wasm"
+js_name="qubit-$(hash "$out/qubit.js").js"
+mv "$wasm" "$out/$wasm_name"
+mv "$out/qubit.js" "$out/$js_name"
+sed -e "s/__QUBIT_JS__/$js_name/" -e "s/__QUBIT_WASM__/$wasm_name/" -e "s/__QUBIT_WASM_SIZE__/$size/" \
+  crates/qubit-app/web/index.html > "$out/index.html"
+
 if [ -z "${QUBIT_WEB_FAST:-}" ]; then
-  for f in "$wasm" "$out/qubit.js"; do
+  for f in "$out/$wasm_name" "$out/$js_name"; do
     gzip -9 -k -f "$f"
     if command -v brotli >/dev/null; then brotli -q 11 -k -f "$f"; fi
   done
 fi
-echo "qubit web: $(wc -c < "$out/qubit_bg.wasm" | tr -d ' ') bytes in $out"
+echo "qubit web: $wasm_name, $size bytes, in $out"

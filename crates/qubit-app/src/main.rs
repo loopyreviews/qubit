@@ -121,6 +121,8 @@ pub fn start() {
     wasm_bindgen_futures::spawn_local(async {
         if let Err(e) = web::connect().await {
             log::error!("couldn't reach the Qubit host: {e:#}");
+            web::signal("qubit-error", Some(&format!("{e:#}")));
+            return;
         }
         run(None, false);
     });
@@ -165,6 +167,8 @@ fn run(forced_mode: Option<Mode>, quiet: bool) {
             qubit_ui::set_mode(cx, mode);
             let view = cx.new(|cx| Workspace::new(window, cx));
             view.update(cx, |ws, cx| ws.start(cx));
+            #[cfg(target_family = "wasm")]
+            web::signal("qubit-ready", None);
             if !quiet {
                 let fh = view.read(cx).focus_handle.clone();
                 window.focus(&fh, cx);

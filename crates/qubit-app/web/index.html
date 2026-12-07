@@ -13,15 +13,155 @@
     <link rel="icon" href="icon.png" />
     <link rel="apple-touch-icon" href="icon.png" />
     <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #f4f4f5; }
-      @media (prefers-color-scheme: dark) { html, body { background: #0f0f10; } }
+      :root {
+        --bg: #f4f4f5;
+        --ink: #18181b;
+        --muted: #71717a;
+        --track: #e4e4e7;
+        --fill: #18181b;
+        --button: #18181b;
+        --button-ink: #ffffff;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f0f10;
+          --ink: #f4f4f5;
+          --muted: #a1a1aa;
+          --track: #27272a;
+          --fill: #f4f4f5;
+          --button: #f4f4f5;
+          --button-ink: #18181b;
+        }
+      }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
       canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; -webkit-user-select: none; user-select: none; }
+
+      #loader {
+        position: fixed; inset: 0; z-index: 10;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 28px; padding: 0 16px;
+        background: var(--bg); color: var(--ink);
+        transition: opacity 220ms ease;
+      }
+      #loader.gone { opacity: 0; pointer-events: none; }
+      #loader img { width: 64px; height: 64px; border-radius: 15px; }
+      #progress { width: min(240px, 100%); display: flex; flex-direction: column; gap: 10px; }
+      #track { height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; }
+      #fill {
+        height: 100%; width: 100%; border-radius: inherit; background: var(--fill);
+        transform-origin: left; transform: scaleX(0); transition: transform 120ms linear;
+      }
+      #loader[data-state="boot"] #progress { visibility: hidden; }
+      #loader[data-state="start"] #fill { transform: scaleX(1); }
+      #row { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+      #label { font-weight: 500; color: var(--ink); }
+
+      #failed { display: none; flex-direction: column; align-items: center; gap: 6px; text-align: center; max-width: 320px; }
+      #failed h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+      #failed p { margin: 0 0 14px; font-size: 13px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+      #failed button {
+        font: inherit; font-size: 14px; font-weight: 600; height: 36px; padding: 0 18px;
+        border: 0; border-radius: 999px; background: var(--button); color: var(--button-ink); cursor: pointer;
+      }
+      #loader[data-state="error"] #progress { display: none; }
+      #loader[data-state="error"] #failed { display: flex; }
+      @media (prefers-reduced-motion: reduce) { #loader, #fill { transition: none; } }
     </style>
   </head>
   <body>
+    <div id="loader" data-state="boot">
+      <img src="icon.png" alt="Qubit" />
+      <div id="progress">
+        <div id="track"><div id="fill"></div></div>
+        <div id="row"><span id="label">Starting</span><span id="pct"></span></div>
+      </div>
+      <div id="failed">
+        <h1>Can’t reach your Mac</h1>
+        <p id="reason"></p>
+        <button type="button" onclick="location.reload()">Retry</button>
+      </div>
+    </div>
     <script type="module">
-      import init from "./qubit.js";
-      init();
+      // scripts/build-web.sh fills these in: content-hashed names, so a cached copy is only ever
+      // replaced by a different build, and the wasm's size before compression (the browser hands
+      // us decompressed bytes, so that's what the bar counts against).
+      const JS = "__QUBIT_JS__";
+      const WASM = "__QUBIT_WASM__";
+      const WASM_SIZE = __QUBIT_WASM_SIZE__;
+      const CACHE = "qubit-app";
+
+      const loader = document.getElementById("loader");
+      const fill = document.getElementById("fill");
+      const label = document.getElementById("label");
+      const pct = document.getElementById("pct");
+
+      // The host's reasons are log-style ("open Qubit through `tailscale serve`"): make a sentence.
+      function fail(reason) {
+        let r = String(reason).replace(/`/g, "").trim();
+        r = r.charAt(0).toUpperCase() + r.slice(1);
+        if (r && !/[.!?]$/.test(r)) r += ".";
+        document.getElementById("reason").textContent = r;
+        loader.dataset.state = "error";
+      }
+
+      // The wasm from Cache Storage, or downloaded with progress and stored there. Older builds
+      // are dropped once the new one is in.
+      async function wasm() {
+        let cache = null;
+        try { cache = await caches.open(CACHE); } catch {}
+        const hit = cache && (await cache.match(WASM));
+        if (hit) return hit;
+
+        const older = cache ? (await cache.keys()).filter((r) => !r.url.endsWith("/" + WASM)) : [];
+        loader.dataset.state = "download";
+        label.textContent = older.length ? "Updating" : "Downloading";
+        pct.textContent = "0%";
+
+        const resp = await fetch(WASM);
+        if (!resp.ok || !resp.body) throw new Error(`The download failed (HTTP ${resp.status}).`);
+        const reader = resp.body.getReader();
+        const chunks = [];
+        let got = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          got += value.length;
+          const p = Math.min(got / WASM_SIZE, 1);
+          fill.style.transform = `scaleX(${p})`;
+          pct.textContent = `${Math.floor(p * 100)}%`;
+        }
+        const fresh = new Response(new Blob(chunks, { type: "application/wasm" }), {
+          headers: { "Content-Type": "application/wasm" },
+        });
+        if (cache) {
+          try {
+            await cache.put(WASM, fresh.clone());
+            await Promise.all(older.map((r) => cache.delete(r)));
+          } catch {}
+        }
+        return fresh;
+      }
+
+      addEventListener("qubit-ready", () => {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          loader.classList.add("gone");
+          setTimeout(() => loader.remove(), 260);
+        }));
+      });
+      addEventListener("qubit-error", (e) => fail(e.detail || "The Qubit host didn’t answer."));
+
+      try {
+        const [{ default: init }, module] = await Promise.all([import("./" + JS), wasm()]);
+        loader.dataset.state = "start";
+        label.textContent = "Starting";
+        pct.textContent = "";
+        fill.style.transform = "";
+        await init({ module_or_path: module });
+      } catch (e) {
+        fail(e && e.message ? e.message : e);
+      }
     </script>
   </body>
 </html>

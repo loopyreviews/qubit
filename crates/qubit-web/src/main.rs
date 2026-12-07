@@ -488,9 +488,25 @@ async fn file_response(path: &Path, headers: &HeaderMap) -> Option<Response> {
         h.insert(header::CONTENT_ENCODING, HeaderValue::from_static(name));
     }
     h.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
-    // Rebuilds keep their names: always revalidate.
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    // A content-hashed name never changes meaning, so browsers keep it; anything else (index.html,
+    // the icon) is checked every time.
+    h.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(if is_hashed(path) {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-cache"
+        }),
+    );
     Some(r)
+}
+
+/// `name-<16 hex>.ext`, as scripts/build-web.sh names the wasm and its JS.
+fn is_hashed(path: &Path) -> bool {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.rsplit_once('-'))
+        .is_some_and(|(_, h)| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// A file from `--static`, `index.html` for `/` and for paths without an extension (the app's
@@ -535,6 +551,15 @@ async fn static_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hashed_names() {
+        assert!(is_hashed(Path::new("site/qubit-0123456789abcdef.wasm")));
+        assert!(is_hashed(Path::new("qubit-0123456789abcdef.js")));
+        assert!(!is_hashed(Path::new("index.html")));
+        assert!(!is_hashed(Path::new("qubit_bg.wasm")));
+        assert!(!is_hashed(Path::new("my-0123456789abcdeg.js")));
+    }
 
     #[test]
     fn picks_encodings_the_browser_takes() {
