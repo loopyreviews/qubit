@@ -132,6 +132,23 @@ export function chrome(home) {
   return { sprite, header, tail };
 }
 
+// Icons site.js adds after load (the account menu), which no page's markup names.
+const RUNTIME_ICONS = ["i-user", "i-logout"];
+
+/** Drops the sprite's symbols a page never uses, so the shared sprite doesn't outweigh the page's
+ * text; the home page keeps the whole sprite. */
+export function trimSprite(html) {
+  const sprite = html.match(/<svg class="sprite"[\s\S]*?\n<\/svg>/);
+  if (!sprite) return html;
+  const rest = html.replace(sprite[0], "");
+  const used = new Set([...rest.matchAll(/href="#([\w-]+)"/g)].map((m) => m[1]).concat(RUNTIME_ICONS));
+  const symbols = [...sprite[0].matchAll(/<symbol id="([\w-]+)"[\s\S]*?<\/symbol>/g)]
+    .filter((m) => used.has(m[1]))
+    .map((m) => `  ${m[0]}`);
+  const trimmed = `<svg class="sprite" aria-hidden="true" focusable="false">\n${symbols.join("\n")}\n</svg>`;
+  return html.replace(sprite[0], trimmed);
+}
+
 /** Renders the blog; `pages` (from pages/render.mjs) and `extra` ({ path, date }) join the sitemap.
  * Returns the posts. */
 export async function buildBlog({ root, out, pages = [], extra = [] }) {
@@ -197,7 +214,7 @@ ${fullRows(others).map((p) => card(p)).join("\n")}
 </main>
 
 ${tail}`;
-    await writeFile(join(out, "blog", `${post.slug}.html`), page);
+    await writeFile(join(out, "blog", `${post.slug}.html`), trimSprite(page));
   }
 
   const index = `${head({
@@ -232,7 +249,7 @@ ${posts.map((p, i) => card(p, { level: "h2", lazy: i > 2 })).join("\n")}
 </main>
 
 ${tail}`;
-  await writeFile(join(out, "blog", "index.html"), index);
+  await writeFile(join(out, "blog", "index.html"), trimSprite(index));
 
   // The home page's "Compare" row.
   if (!home.includes("<!-- blog:cards -->")) throw new Error("blog: no <!-- blog:cards --> in index.html");
