@@ -198,7 +198,7 @@ async fn setup_email_and_magic_links() {
     assert_eq!(body["users"], 1);
     assert_eq!(body["email"]["configured"], false);
     let provider = json!({ "provider": "smtp", "host": "127.0.0.1", "port": port, "security": "none",
-        "username": "qubit", "password": "pw", "from": "Qubit <noreply@example.com>" });
+        "username": "qubit", "password": "smtp-pw-7Hq2", "from": "Qubit <noreply@example.com>" });
     *smtp.refuse_auth.lock().unwrap() = true;
     let (st, body) = call("PUT", &api("/admin/email"), Some(&admin), Some(provider.clone())).await;
     assert_eq!((st, err(&body)), (422, "email_failed"), "{body}");
@@ -208,7 +208,7 @@ async fn setup_email_and_magic_links() {
     assert_eq!(st, 200, "{body}");
     assert_eq!(body["provider"], "smtp");
     assert_eq!(body["smtp"]["username"], "qubit");
-    assert!(!body.to_string().contains("\"pw\""), "the password never comes back");
+    assert!(!body.to_string().contains("smtp-pw-7Hq2"), "the password never comes back");
     // Saving again without the password keeps the saved one.
     let (st, _) = call(
         "PUT",
@@ -227,7 +227,9 @@ async fn setup_email_and_magic_links() {
         .fetch_one(&s.app_state.db.pool)
         .await
         .unwrap();
-    assert!(!raw.contains("qubit") && !raw.contains("pw"));
+    // Sealed text is random, so it can hold "pw" or "qubit" by chance (that failed CI once):
+    // look for what it can't, the password with its dashes and the settings' quoted keys.
+    assert!(!raw.contains("smtp-pw-7Hq2") && !raw.contains("\"username\""), "{raw}");
 
     // Email sign-in links.
     let (_, info) = call("GET", &api("/server"), None, None).await;
