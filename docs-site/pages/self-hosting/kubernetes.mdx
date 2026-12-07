@@ -68,6 +68,7 @@ helm upgrade --install qubit deploy/helm/qubit-server \
 | `ingress.*` | off | `enabled`, `className`, `annotations`, `hosts`, `tls`. |
 | `metrics.serviceMonitor.enabled` | `false` | Turn on with the Prometheus Operator. |
 | `resources` | 50m CPU, 128Mi requested; 512Mi limit | |
+| `appWeb.*` | off | Qubit in a browser, next to the server. See [Web app](/self-hosting/web-app#kubernetes). |
 
 The pod runs as uid `65532` with a read-only root filesystem, no privilege escalation, every
 capability dropped and the `RuntimeDefault` seccomp profile.

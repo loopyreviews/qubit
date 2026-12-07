@@ -330,6 +330,24 @@ backup you took in step 1.
 With SQLite, use the `Recreate` strategy (the Helm chart does): two processes must not write to the
 same file over a network volume.
 
+## Qubit in a browser (optional)
+
+`ghcr.io/loopyreviews/qubit-app-web` serves the Qubit app as WebAssembly and runs its Kubernetes
+calls in the container, with a mounted kubeconfig or, in a pod, its ServiceAccount. Read-only unless
+`QUBIT_WEB_ALLOW_WRITES=true`. It has no accounts: it trusts one header set by the auth proxy in
+front (`QUBIT_WEB_LOGIN_HEADER`: `X-Forwarded-Email` for oauth2-proxy,
+`Cf-Access-Authenticated-User-Email` for Cloudflare Access, `Tailscale-User-Login` by default), so
+only that proxy may be able to reach it.
+
+- Docker Compose: `docker compose -f docker-compose.yml -f docker-compose.app-web.yml up -d`
+  (binds `127.0.0.1:8788`; see the file's header for `.env`).
+- Helm: `--set appWeb.enabled=true --set appWeb.loginHeader=<header>`; a read-only ClusterRole is
+  bound to its ServiceAccount (`appWeb.allowWrites`, `appWeb.rbac.*`, `appWeb.networkPolicy.*`).
+- On a Mac: `scripts/build-web.sh`, `cargo run --release -p qubit-web -- --static dist/web`, then
+  `tailscale serve --bg 8787`.
+
+Full guide: <https://docs.usequbit.app/self-hosting/web-app>.
+
 ## Rotating the secret key
 
 Rotate the key if it might have leaked, or on a schedule if you prefer. The procedure has no
