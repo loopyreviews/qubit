@@ -140,6 +140,15 @@ try {
     check(`${path} is internal -> 404`, r.status === 404, `${r.status}`);
   }
 
+  console.log("Icons");
+  for (const path of ["/", "/blog", "/blog/qubit-vs-k9s", "/blog/qubit-vs-teleport", "/download", "/kubernetes-gui-mac", "/ssh-client-mac", "/nope"]) {
+    const html = await (await get(path)).text();
+    const defined = new Set([...html.matchAll(/<symbol id="([\w-]+)"/g)].map((m) => m[1]));
+    const missing = [...new Set([...html.matchAll(/<use href="#([\w-]+)"/g)].map((m) => m[1]))].filter((id) => !defined.has(id));
+    check(`${path} defines every icon it uses`, missing.length === 0, missing.join(" "));
+    if (path !== "/") check(`${path} carries only the icons it needs`, !defined.has("i-helm"), [...defined].length);
+  }
+
   console.log("Markdown for agents");
   for (const path of ["/", "/blog", "/blog/qubit-vs-k9s", "/download", "/kubernetes-gui-mac", "/docs", "/docs/teams/roles"]) {
     const r = await get(path, { accept: "text/markdown" });

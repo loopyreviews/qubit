@@ -28,15 +28,15 @@ export default function Download() {
   const mac = BUILDS[0];
   return (
     <>
+      {/* A WebPage, not a SoftwareApplication: Google requires ratings or reviews on that type, and
+          Qubit has none to give. */}
       <JsonLd
         data={{
           "@context": "https://schema.org",
-          "@type": "SoftwareApplication",
-          name: "Qubit",
-          applicationCategory: "DeveloperApplication",
-          operatingSystem: "macOS, Windows, Linux",
-          downloadUrl: "https://usequbit.app/download",
-          offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+          "@type": "WebPage",
+          name: "Download Qubit",
+          description: "Download Qubit for macOS, Windows and Linux: Kubernetes and SSH in one native app.",
+          url: "https://usequbit.app/download",
         }}
       />
       <Base>
@@ -88,6 +88,26 @@ export default function Download() {
                 </li>
               ))}
             </ul>
+          </section>
+
+          <section className="tile prose dl-about" aria-labelledby="dl-about-title">
+            <h2 className="title" id="dl-about-title">
+              What you’re installing
+            </h2>
+            <p>
+              Qubit is one native app for Kubernetes clusters, SSH hosts and terminals. It reads every cluster in your
+              kubeconfig, keeps your hosts and keys in an end-to-end encrypted vault you can share with your team, and
+              opens a shell on a server or inside a pod without leaving the app.
+            </p>
+            <p>
+              On a Mac, Qubit keeps itself up to date. It checks for a new release when it starts and every four hours,
+              downloads it in the background, and installs it when you restart or quit, and only if the build passes
+              Gatekeeper and carries our Apple Developer ID.
+            </p>
+            <p>
+              Qubit’s source is on <a href={GITHUB}>GitHub</a>, and the <a href={`${DOCS}/quickstart`}>quickstart</a>{" "}
+              walks through connecting your first cluster and host.
+            </p>
           </section>
 
           <section className="tile dl-while" aria-labelledby="dl-while-title">

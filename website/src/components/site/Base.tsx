@@ -7,7 +7,7 @@ import Sprite from "./Sprite";
 export default function Base({ home = false, children }: { home?: boolean; children: ReactNode }) {
   return (
     <>
-      <Sprite />
+      <Sprite home={home} />
       <Header home={home} />
       {children}
       <Footer home={home} />
