@@ -227,7 +227,80 @@ async fn call(
         Err(r) => return r,
     };
     let (status, body) = host::call_reply(&name, args, st.opts.allow_writes).await;
-    json_response(status, body)
+    let mut r = json_response(status, body);
+    if accepts_gzip(&headers) {
+        let (parts, body) = r.into_parts();
+        if let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await {
+            r = if bytes.len() < 1024 {
+                Response::from_parts(parts, Body::from(bytes))
+            } else {
+                let mut r = Response::from_parts(parts, Body::from(gzip(&bytes)));
+                set_gzip_headers(r.headers_mut());
+                r
+            };
+        } else {
+            r = error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "could not read the reply",
+            );
+        }
+    }
+    r
+}
+
+// ---------- compression ----------
+
+/// Whether the client takes `Content-Encoding: gzip` (every browser does).
+fn accepts_gzip(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .any(|e| {
+            let mut parts = e.split(';');
+            let name = parts.next().unwrap_or("").trim();
+            let refused = parts.any(|p| p.trim().replace(' ', "") == "q=0");
+            name.eq_ignore_ascii_case("gzip") && !refused
+        })
+}
+
+fn set_gzip_headers(h: &mut HeaderMap) {
+    h.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    h.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+    h.remove(header::CONTENT_LENGTH);
+}
+
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    use std::io::Write as _;
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(5));
+    let _ = enc.write_all(bytes);
+    enc.finish().unwrap_or_default()
+}
+
+/// Gzip for a stream that has to arrive as it's written: every chunk ends in a sync flush, so
+/// the browser can decode each line the moment it lands. The window carries across chunks, so
+/// a cluster's rows still shrink about tenfold.
+fn gzip_stream(
+    inner: impl futures::Stream<Item = Vec<u8>> + Send + 'static,
+) -> impl futures::Stream<Item = Bytes> + Send + 'static {
+    use std::io::Write as _;
+    let enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(5));
+    futures::stream::unfold(
+        (Box::pin(inner), Some(enc)),
+        |(mut inner, mut enc)| async move {
+            let e = enc.as_mut()?;
+            let out = match inner.next().await {
+                Some(chunk) => {
+                    let _ = e.write_all(&chunk);
+                    let _ = e.flush();
+                    std::mem::take(e.get_mut())
+                }
+                None => enc.take()?.finish().unwrap_or_default(),
+            };
+            Some((Bytes::from(out), (inner, enc)))
+        },
+    )
 }
 
 /// Marks a response whose log line is written when its body ends.
@@ -265,12 +338,24 @@ async fn stream(
         label: format!("stream/{name}"),
         started,
     };
-    let body = Body::from_stream(host::lines(lines).map(move |b| {
-        let _ = &guard;
-        Ok::<_, Infallible>(Bytes::from(b))
-    }));
+    let gz = accepts_gzip(&headers);
+    let lines = host::lines(lines);
+    let body = if gz {
+        Body::from_stream(gzip_stream(lines).map(move |b| {
+            let _ = &guard;
+            Ok::<_, Infallible>(b)
+        }))
+    } else {
+        Body::from_stream(lines.map(move |b| {
+            let _ = &guard;
+            Ok::<_, Infallible>(Bytes::from(b))
+        }))
+    };
     let mut r = Response::new(body);
     let h = r.headers_mut();
+    if gz {
+        set_gzip_headers(h);
+    }
     h.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/x-ndjson"),
@@ -551,6 +636,38 @@ async fn static_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gzip_only_when_taken() {
+        let with = |v: &str| {
+            let mut h = HeaderMap::new();
+            h.insert(header::ACCEPT_ENCODING, HeaderValue::from_str(v).unwrap());
+            accepts_gzip(&h)
+        };
+        assert!(with("gzip, deflate, br, zstd"));
+        assert!(with("br;q=1.0, GZIP;q=0.5"));
+        assert!(!with("br, gzip;q=0"));
+        assert!(!with("identity"));
+        assert!(!accepts_gzip(&HeaderMap::new()));
+    }
+
+    #[tokio::test]
+    async fn gzip_stream_decodes_line_by_line() {
+        use std::io::Read as _;
+        let lines = vec![b"{\"item\":1}\n".to_vec(), b"{\"ok\":null}\n".to_vec()];
+        let chunks: Vec<Bytes> = gzip_stream(futures::stream::iter(lines)).collect().await;
+        assert_eq!(chunks.len(), 3, "one per line, then the trailer");
+        // The first chunk alone already decodes to the first line.
+        let mut first = String::new();
+        let _ = flate2::read::GzDecoder::new(&chunks[0][..]).read_to_string(&mut first);
+        assert_eq!(first, "{\"item\":1}\n");
+        let all: Vec<u8> = chunks.concat();
+        let mut out = String::new();
+        flate2::read::GzDecoder::new(&all[..])
+            .read_to_string(&mut out)
+            .unwrap();
+        assert_eq!(out, "{\"item\":1}\n{\"ok\":null}\n");
+    }
 
     #[test]
     fn hashed_names() {

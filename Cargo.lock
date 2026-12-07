@@ -5880,6 +5880,7 @@ version = "0.5.0"
 dependencies = [
  "anyhow",
  "axum",
+ "flate2",
  "futures",
  "qubit-kube",
  "serde_json",

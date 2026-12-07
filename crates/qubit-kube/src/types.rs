@@ -625,6 +625,9 @@ impl ResourceRow {
 
     pub fn to_yaml(&self, strip_managed_fields: bool) -> String {
         let mut val = self.raw_json.clone();
+        if let Some(obj) = val.as_object_mut() {
+            obj.remove(crate::slim::SLIM_KEY);
+        }
         if strip_managed_fields {
             if let Some(meta) = val.get_mut("metadata").and_then(|m| m.as_object_mut()) {
                 meta.remove("managedFields");

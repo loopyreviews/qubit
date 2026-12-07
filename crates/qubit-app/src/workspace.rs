@@ -472,6 +472,12 @@ pub struct Workspace {
     // Inspector State
     pub selected_uid: Option<String>,
     pub last_inspected_row: Option<ResourceRow>,
+    /// Whole rows for ones that arrived slim (the browser build; see `qubit_kube::slim`), by
+    /// `ResourceRow::version_key`, and the keys being fetched.
+    pub full_rows: HashMap<String, ResourceRow>,
+    pub full_rows_pending: HashSet<String>,
+    /// Background refreshes since the last one that fetched every kind (the browser build).
+    pub light_refreshes: u32,
     pub inspector_tab: InspectorTab,
     pub strip_managed_fields: bool,
     pub reveal_secrets: bool,
@@ -740,6 +746,9 @@ impl Workspace {
             hidden_columns: HashMap::new(),
             selected_uid: None,
             last_inspected_row: None,
+            full_rows: HashMap::new(),
+            full_rows_pending: HashSet::new(),
+            light_refreshes: 0,
             inspector_tab: InspectorTab::Overview,
             strip_managed_fields: true,
             reveal_secrets: false,
@@ -942,7 +951,7 @@ impl Workspace {
                 })
                 .unwrap_or(false);
             if should_refresh {
-                let _ = this.update(cx, |ws, cx| ws.refresh_cluster(cx));
+                let _ = this.update(cx, |ws, cx| ws.refresh_cluster_with(true, cx));
             }
         }));
     }
@@ -1046,9 +1055,25 @@ impl Workspace {
     }
 
     pub fn refresh_cluster(&mut self, cx: &mut Context<Self>) {
+        self.refresh_cluster_with(false, cx);
+    }
+
+    /// A refresh; `background` for the timer's. In the browser build most background refreshes
+    /// fetch only the first stage (nodes, pods, deployments, services, events): the second
+    /// (every Secret, ReplicaSet, CRD…) is most of the bytes and changes slowly, so it comes on
+    /// every `WEB_FULL_EVERY`th one, and on every refresh someone asked for.
+    pub fn refresh_cluster_with(&mut self, background: bool, cx: &mut Context<Self>) {
+        const WEB_FULL_EVERY: u32 = 4;
         let Some(ctx_info) = self.contexts.get(self.active_context_idx).cloned() else {
             return;
         };
+        let have_all = self.snapshot.resources.contains_key(&ResourceKind::Crds)
+            && self.snapshot.overview.context_name == ctx_info.name;
+        let full = cfg!(not(target_arch = "wasm32"))
+            || !background
+            || !have_all
+            || self.light_refreshes + 1 >= WEB_FULL_EVERY;
+        self.light_refreshes = if full { 0 } else { self.light_refreshes + 1 };
         self.kb_on_refresh(cx);
         if ctx_info.is_demo {
             self.snapshot = demo_snapshot();
@@ -1067,7 +1092,7 @@ impl Workspace {
 
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         tokio_rt().spawn(async move {
-            qubit_kube::fetch_cluster_progressive(&ctx_info.name, ctx_info.is_demo, tx).await;
+            qubit_kube::fetch_cluster_refresh(&ctx_info.name, ctx_info.is_demo, full, tx).await;
         });
 
         let mut pushed_this_fetch = false;
@@ -1123,6 +1148,7 @@ impl Workspace {
                                 }
                                 ws.snapshot = snap;
                                 ws.snapshot_gen = ws.snapshot_gen.wrapping_add(1);
+                                ws.ensure_full_row(cx);
                                 if ws.error.take().is_some() {
                                     ws.dismiss_toast_key(CLUSTER_ERROR_TOAST, cx);
                                 }
@@ -1589,6 +1615,15 @@ impl Workspace {
     }
 
     pub fn selected_resource(&self) -> Option<&ResourceRow> {
+        let row = self.selected_row_as_sent()?;
+        if row.is_slim() {
+            return self.full_rows.get(&row.version_key()).or(Some(row));
+        }
+        Some(row)
+    }
+
+    /// The selected row as the refresh delivered it (slim in the browser build).
+    fn selected_row_as_sent(&self) -> Option<&ResourceRow> {
         let uid = self.selected_uid.as_deref()?;
         self.snapshot
             .rows(self.inspect_kind())
@@ -1596,11 +1631,42 @@ impl Workspace {
             .find(|r| r.uid == uid)
     }
 
+    /// Fetches the whole of the selected row when it arrived slim, once per version of it.
+    pub fn ensure_full_row(&mut self, cx: &mut Context<Self>) {
+        let Some(row) = self.selected_row_as_sent().filter(|r| r.is_slim()).cloned() else {
+            return;
+        };
+        let key = row.version_key();
+        if self.full_rows.contains_key(&key) || !self.full_rows_pending.insert(key.clone()) {
+            return;
+        }
+        let ctx_name = self.active_context_name();
+        let is_demo = self.is_demo_active();
+        let (tx, rx) = futures::channel::oneshot::channel();
+        tokio_rt().spawn(async move {
+            let _ = tx.send(qubit_kube::fetch_full_row(&ctx_name, is_demo, row).await);
+        });
+        cx.spawn(async move |this, cx| {
+            let res = rx.await;
+            let _ = this.update(cx, |ws, cx| {
+                ws.full_rows_pending.remove(&key);
+                if let Ok(Ok(full)) = res {
+                    // Only the open row's whole copy is worth keeping.
+                    ws.full_rows.retain(|k, r| k == &key || Some(&r.uid) == ws.selected_uid.as_ref());
+                    ws.full_rows.insert(key, full);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     pub fn select_resource_by_uid(&mut self, uid: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_uid.as_deref() == Some(uid) {
             return;
         }
         self.selected_uid = Some(uid.to_string());
+        self.ensure_full_row(cx);
         self.reveal_secrets = false;
         self.log_previous = false;
         self.log_task = None;
@@ -3205,7 +3271,7 @@ impl Render for Workspace {
                             release(window);
                         }
                     });
-                    window.on_mouse_event(move |_: &gpui::ScrollWheelEvent, phase, window, _| {
+                    window.on_mouse_event(move |_: &gpui::ScrollEvent, phase, window, _| {
                         if phase == gpui::DispatchPhase::Capture {
                             release(window);
                         }

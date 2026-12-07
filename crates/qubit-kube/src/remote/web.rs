@@ -60,6 +60,37 @@ pub(crate) mod client {
         }
     }
 
+    /// A refresh: the first stage, and the second only when `full` (it carries every Secret,
+    /// ReplicaSet, CRD… and is most of the bytes). Rows arrive slim (see `slim`).
+    pub async fn fetch_cluster_refresh(
+        context_name: &str,
+        is_demo: bool,
+        full: bool,
+        tx: tokio::sync::mpsc::UnboundedSender<Result<ClusterSnapshot>>,
+    ) {
+        if is_demo {
+            let _ = tx.send(Ok(crate::demo::demo_snapshot()));
+            return;
+        }
+        if let Err(e) =
+            rpc::fetch_cluster_web(context_name.into(), is_demo, full, into(&tx, Result::from)).await
+        {
+            let _ = tx.send(Err(e));
+        }
+    }
+
+    /// The whole row, from the host, when parts were left out on the way here.
+    pub async fn fetch_full_row(
+        context_name: &str,
+        is_demo: bool,
+        row: crate::types::ResourceRow,
+    ) -> Result<crate::types::ResourceRow> {
+        if is_demo || !row.is_slim() {
+            return Ok(row);
+        }
+        rpc::fetch_full_row(context_name.into(), is_demo, row).await
+    }
+
     pub async fn fetch_cluster_snapshot(
         context_name: &str,
         is_demo: bool,

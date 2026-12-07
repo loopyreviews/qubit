@@ -138,6 +138,18 @@ pub(crate) async fn stream<A: Serialize, I: DeserializeOwned, T: DeserializeOwne
             if line.iter().all(u8::is_ascii_whitespace) {
                 continue;
             }
+            // Items straight into their type: through a `Value` first, a cluster's rows took
+            // twice as long to read, on the page's only thread.
+            #[derive(serde::Deserialize)]
+            struct ItemLine<I> {
+                item: I,
+            }
+            if let Ok(ItemLine { item }) = serde_json::from_slice::<ItemLine<I>>(line) {
+                if !sink(Some(item)) {
+                    return Ok(None);
+                }
+                continue;
+            }
             let mut v: Value =
                 serde_json::from_slice(line).context("unexpected line from the Qubit host")?;
             if let Some(item) = v.get_mut("item") {

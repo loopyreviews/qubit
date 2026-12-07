@@ -88,6 +88,35 @@ pub async fn fetch_cluster_progressive(
     is_demo: bool,
     tx: tokio::sync::mpsc::UnboundedSender<Result<ClusterSnapshot>>,
 ) {
+    fetch_cluster_stages(context_name, is_demo, true, tx).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// A refresh. Here, on the machine with the kubeconfig, always both stages; the browser build's
+/// version (`remote::web`) can ask for the first stage alone.
+pub async fn fetch_cluster_refresh(
+    context_name: &str,
+    is_demo: bool,
+    _full: bool,
+    tx: tokio::sync::mpsc::UnboundedSender<Result<ClusterSnapshot>>,
+) {
+    fetch_cluster_stages(context_name, is_demo, true, tx).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// The whole row. Rows here are never slim (see `slim`), so this hands `row` back.
+pub async fn fetch_full_row(_: &str, _: bool, row: ResourceRow) -> Result<ResourceRow> {
+    Ok(row)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// `fetch_cluster_progressive`, stopping after the first stage unless `full`.
+pub(crate) async fn fetch_cluster_stages(
+    context_name: &str,
+    is_demo: bool,
+    full: bool,
+    tx: tokio::sync::mpsc::UnboundedSender<Result<ClusterSnapshot>>,
+) {
     if is_demo {
         let _ = tx.send(Ok(demo::demo_snapshot()));
         return;
@@ -273,7 +302,7 @@ pub async fn fetch_cluster_progressive(
         fetched_at: Some(Utc::now()),
         warnings: warnings.clone(),
     };
-    if tx.send(Ok(stage1)).is_err() {
+    if tx.send(Ok(stage1)).is_err() || !full {
         return;
     }
 
@@ -2448,7 +2477,7 @@ fn row_from_configmap(c: &ConfigMap) -> ResourceRow {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn row_from_secret(s: &Secret) -> ResourceRow {
+pub(crate) fn row_from_secret(s: &Secret) -> ResourceRow {
     let name = s.metadata.name.clone().unwrap_or_default();
     let ns = s.metadata.namespace.clone().unwrap_or_else(|| "default".into());
     let (age, ts) = meta_age(&s.metadata);

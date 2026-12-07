@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+flate2.workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 futures.workspace = true
 qubit-kube.workspace = true

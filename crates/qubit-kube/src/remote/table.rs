@@ -14,7 +14,7 @@ use crate::helm_ops::{HelmOpOutcome, HelmRevision};
 use crate::logs::{LogEvent, LogOptions, LogScope};
 use crate::metrics::{MetricsSource, PodUsage, Range};
 use crate::rbac::{AccessQuery, Subject};
-use crate::types::{ClusterSnapshot, CrdMeta, ResourceKind};
+use crate::types::{ClusterSnapshot, CrdMeta, ResourceKind, ResourceRow};
 use serde_json::Value;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -50,6 +50,10 @@ rpcs! {
             context_name: String, is_demo: bool, kind: ResourceKind, namespace: Option<String>, name: String,
         ) -> (), write = true => {
             crate::client::delete_resource(&context_name, is_demo, kind, namespace.as_deref(), &name).await
+        };
+        /// The whole of a row `fetch_cluster_web` sent slim.
+        fetch_full_row(context_name: String, is_demo: bool, row: ResourceRow) -> ResourceRow, write = false => {
+            crate::slim::fetch_full_row_host(&context_name, is_demo, row).await
         };
         list_crd_instances(context_name: String, is_demo: bool, meta: CrdMeta) -> Vec<(String, Option<String>, String, Value)>, write = false => {
             crate::client::list_crd_instances(&context_name, is_demo, &meta).await
@@ -213,6 +217,17 @@ rpcs! {
     streams {
         fetch_cluster_progressive(context_name: String, is_demo: bool) -> (), item = WireResult<ClusterSnapshot>, write = false, |tx| {
             crate::client::fetch_cluster_progressive(&context_name, is_demo, bridge(tx, WireResult::from)).await;
+            Ok(())
+        };
+        /// The browser's refresh: the first stage, then (when `full`) the second, every row slim.
+        fetch_cluster_web(context_name: String, is_demo: bool, full: bool) -> (), item = WireResult<ClusterSnapshot>, write = false, |tx| {
+            let slim = move |r: anyhow::Result<ClusterSnapshot>| {
+                WireResult::from(r.map(|mut s| {
+                    crate::slim::slim_snapshot(&mut s);
+                    s
+                }))
+            };
+            crate::client::fetch_cluster_stages(&context_name, is_demo, full, bridge(tx, slim)).await;
             Ok(())
         };
         fetch_pod_logs_stream(

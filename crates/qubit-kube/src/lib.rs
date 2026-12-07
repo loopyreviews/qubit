@@ -28,6 +28,7 @@ pub mod helm_ops;
 pub mod plugins;
 pub mod remote;
 pub mod rbac;
+pub mod slim;
 pub mod loopback;
 pub mod metrics;
 pub mod types;
