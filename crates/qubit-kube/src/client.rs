@@ -40,29 +40,104 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 pub use crate::remote::web::client::*;
 
 #[cfg(not(target_arch = "wasm32"))]
-/// Build a `kube::Client` for a named context with crisp timeouts so unreachable clusters fail fast.
+/// The `kube::Client` for a named context with crisp timeouts so unreachable clusters fail fast.
+///
+/// Clients are reused (see [`cached_client`]): callers share one connection pool per context
+/// instead of opening a new TCP + TLS connection to the API server for every request.
 pub async fn connect_context(context_name: &str) -> Result<(Client, String)> {
+    cached_client(context_name, ClientKind::Request).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// The `kube::Client` for long-lived interactive streams (WebSocket exec / log follow)
+/// without an idle read timeout so persistent shells stay open while the user is on the tab.
+pub async fn connect_context_streaming(context_name: &str) -> Result<(Client, String)> {
+    cached_client(context_name, ClientKind::Streaming).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ClientKind {
+    Request,
+    Streaming,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct CachedClient {
+    client: Client,
+    server: String,
+    /// Hash of the merged kubeconfig the client was built from: an edited kubeconfig (new
+    /// credentials, a new server) gets a fresh client.
+    kubeconfig: u64,
+    /// The other half is held by a task on the runtime that built the client. `kube::Client`
+    /// runs its request queue on that runtime, so once the runtime shuts down (tests, `--probe`)
+    /// that task is dropped, this becomes the only reference, and the client is rebuilt.
+    alive: std::sync::Arc<()>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl CachedClient {
+    fn usable(&self, kubeconfig: u64) -> bool {
+        self.kubeconfig == kubeconfig && std::sync::Arc::strong_count(&self.alive) > 1
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+type ClientCache = std::sync::Mutex<HashMap<(String, ClientKind), CachedClient>>;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn client_cache() -> &'static ClientCache {
+    static CACHE: std::sync::OnceLock<ClientCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn kubeconfig_hash(kubeconfig: &kube::config::Kubeconfig) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_string(kubeconfig).unwrap_or_default().hash(&mut h);
+    h.finish()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// A shared client for `context_name`, built on first use and reused until the kubeconfig
+/// changes or the runtime it was built on goes away.
+async fn cached_client(context_name: &str, kind: ClientKind) -> Result<(Client, String)> {
     let kubeconfig = crate::kubeconfig::load_kubeconfig().context("could not read the kubeconfig")?;
-    let opts = KubeConfigOptions {
-        context: Some(context_name.to_string()),
-        ..Default::default()
-    };
-    let mut cfg = Config::from_custom_kubeconfig(kubeconfig, &opts)
-        .await
-        .with_context(|| format!("failed to load kubeconfig context `{context_name}`"))?;
-    let server = cfg.cluster_url.to_string();
-    cfg.connect_timeout = Some(Duration::from_secs(6));
-    cfg.read_timeout = Some(Duration::from_secs(12));
-    cfg.write_timeout = Some(Duration::from_secs(12));
-    let client = Client::try_from(cfg).context("failed to initialize kube HTTP/2 client")?;
+    let hash = kubeconfig_hash(&kubeconfig);
+    let key = (context_name.to_string(), kind);
+    if let Some(c) = client_cache().lock().unwrap().get(&key) {
+        if c.usable(hash) {
+            return Ok((c.client.clone(), c.server.clone()));
+        }
+    }
+    let (client, server) = build_client(kubeconfig, context_name, kind).await?;
+    let alive = runtime_canary();
+    client_cache().lock().unwrap().insert(
+        key,
+        CachedClient { client: client.clone(), server: server.clone(), kubeconfig: hash, alive },
+    );
     Ok((client, server))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// Build a `kube::Client` for long-lived interactive streams (WebSocket exec / log follow)
-/// without an idle read timeout so persistent shells stay open while the user is on the tab.
-pub async fn connect_context_streaming(context_name: &str) -> Result<(Client, String)> {
-    let kubeconfig = crate::kubeconfig::load_kubeconfig().context("could not read the kubeconfig")?;
+/// An `Arc` whose second reference lives as long as the current Tokio runtime.
+fn runtime_canary() -> std::sync::Arc<()> {
+    let alive = std::sync::Arc::new(());
+    let held = alive.clone();
+    tokio::spawn(async move {
+        let _held = held;
+        std::future::pending::<()>().await;
+    });
+    alive
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn build_client(
+    kubeconfig: kube::config::Kubeconfig,
+    context_name: &str,
+    kind: ClientKind,
+) -> Result<(Client, String)> {
     let opts = KubeConfigOptions {
         context: Some(context_name.to_string()),
         ..Default::default()
@@ -71,10 +146,20 @@ pub async fn connect_context_streaming(context_name: &str) -> Result<(Client, St
         .await
         .with_context(|| format!("failed to load kubeconfig context `{context_name}`"))?;
     let server = cfg.cluster_url.to_string();
-    cfg.connect_timeout = Some(Duration::from_secs(8));
-    cfg.read_timeout = None;
-    cfg.write_timeout = Some(Duration::from_secs(30));
-    let client = Client::try_from(cfg).context("failed to initialize streaming kube client")?;
+    let client = match kind {
+        ClientKind::Request => {
+            cfg.connect_timeout = Some(Duration::from_secs(6));
+            cfg.read_timeout = Some(Duration::from_secs(12));
+            cfg.write_timeout = Some(Duration::from_secs(12));
+            Client::try_from(cfg).context("failed to initialize kube HTTP/2 client")?
+        }
+        ClientKind::Streaming => {
+            cfg.connect_timeout = Some(Duration::from_secs(8));
+            cfg.read_timeout = None;
+            cfg.write_timeout = Some(Duration::from_secs(30));
+            Client::try_from(cfg).context("failed to initialize streaming kube client")?
+        }
+    };
     Ok((client, server))
 }
 
@@ -2949,5 +3034,38 @@ fn row_from_crd(c: &CustomResourceDefinition) -> ResourceRow {
             namespaced,
         }),
         raw_json: serde_json::to_value(c).unwrap_or_default(),
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod client_cache_tests {
+    use super::*;
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
+    }
+
+    fn entry(kubeconfig: u64) -> CachedClient {
+        let cfg = Config::new("https://127.0.0.1:1".parse().unwrap());
+        CachedClient {
+            client: Client::try_from(cfg).unwrap(),
+            server: "https://127.0.0.1:1/".into(),
+            kubeconfig,
+            alive: runtime_canary(),
+        }
+    }
+
+    #[test]
+    fn reused_while_runtime_lives_and_kubeconfig_unchanged() {
+        let rt = runtime();
+        let c = rt.block_on(async {
+            let c = entry(7);
+            tokio::task::yield_now().await; // let the canary task start
+            c
+        });
+        assert!(c.usable(7));
+        assert!(!c.usable(8), "an edited kubeconfig must get a new client");
+        drop(rt);
+        assert!(!c.usable(7), "a client whose runtime shut down must be rebuilt");
     }
 }
