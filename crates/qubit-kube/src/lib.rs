@@ -26,5 +26,8 @@ pub mod xray;
 
 pub use client::*;
 pub use demo::{demo_logs_for_pod, demo_snapshot};
-pub use kubeconfig::{default_kubeconfig_path, ensure_cli_path, list_contexts};
+pub use kubeconfig::{
+    base_kubeconfig_paths, contexts_in, default_kubeconfig_path, ensure_cli_path, kubeconfig_env, kubeconfig_paths, list_contexts,
+    load_kubeconfig, set_extra_kubeconfigs,
+};
 pub use types::*;

@@ -24,7 +24,7 @@ use kube::api::{
     AttachParams, DeleteParams, DynamicObject, ListParams, LogParams, Patch, PatchParams,
     TerminalSize,
 };
-use kube::config::{KubeConfigOptions, Kubeconfig};
+use kube::config::KubeConfigOptions;
 use kube::discovery::ApiResource;
 use kube::{Api, Client, Config};
 use serde_json::json;
@@ -34,7 +34,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Build a `kube::Client` for a named context with crisp timeouts so unreachable clusters fail fast.
 pub async fn connect_context(context_name: &str) -> Result<(Client, String)> {
-    let kubeconfig = Kubeconfig::read().context("could not read ~/.kube/config")?;
+    let kubeconfig = crate::kubeconfig::load_kubeconfig().context("could not read the kubeconfig")?;
     let opts = KubeConfigOptions {
         context: Some(context_name.to_string()),
         ..Default::default()
@@ -53,7 +53,7 @@ pub async fn connect_context(context_name: &str) -> Result<(Client, String)> {
 /// Build a `kube::Client` for long-lived interactive streams (WebSocket exec / log follow)
 /// without an idle read timeout so persistent shells stay open while the user is on the tab.
 pub async fn connect_context_streaming(context_name: &str) -> Result<(Client, String)> {
-    let kubeconfig = Kubeconfig::read().context("could not read ~/.kube/config")?;
+    let kubeconfig = crate::kubeconfig::load_kubeconfig().context("could not read the kubeconfig")?;
     let opts = KubeConfigOptions {
         context: Some(context_name.to_string()),
         ..Default::default()

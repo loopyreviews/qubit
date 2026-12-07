@@ -157,6 +157,23 @@ icons![
     "os-homeassistant",
     "os-truenas",
     "os-googlecloud",
+    // Hosting providers for cluster icons, Simple Icons (CC0 1.0) simple-icons@16.38.1; AWS and
+    // Oracle from simple-icons@13.21.0, the last release with them. Azure is Tabler's outline.
+    "os-aws",
+    "os-oracle",
+    "os-akamai",
+    "os-vultr",
+    "os-ovh",
+    "os-scaleway",
+    "os-civo",
+    "os-rancher",
+    "os-openshift",
+    "os-k3s",
+    "os-talos",
+    "os-tailscale",
+    "os-openstack",
+    "os-vmware",
+    "brand-azure",
 ];
 
 /// Single-colour brand layers (scripts/brand.py writes them); GPUI tints each one.

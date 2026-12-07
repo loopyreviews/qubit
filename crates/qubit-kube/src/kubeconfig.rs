@@ -59,10 +59,79 @@ pub fn ensure_cli_path() {
     }
 }
 
-/// Load all contexts from `$KUBECONFIG` / `~/.kube/config` plus a built-in Offline Demo entry.
+static EXTRA: std::sync::RwLock<Vec<PathBuf>> = std::sync::RwLock::new(Vec::new());
+
+/// Kubeconfig files added in the app, read after `$KUBECONFIG` / `~/.kube/config`.
+pub fn set_extra_kubeconfigs(paths: Vec<PathBuf>) {
+    if let Ok(mut e) = EXTRA.write() {
+        *e = paths;
+    }
+}
+
+/// The files `$KUBECONFIG` names (else `~/.kube/config`).
+pub fn base_kubeconfig_paths() -> Vec<PathBuf> {
+    match std::env::var_os("KUBECONFIG") {
+        Some(v) if !v.is_empty() => std::env::split_paths(&v).filter(|p| !p.as_os_str().is_empty()).collect(),
+        _ => vec![PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".kube").join("config")],
+    }
+}
+
+/// Every kubeconfig file in the order they're merged (the first to name a context wins): the
+/// usual ones, then the added ones.
+pub fn kubeconfig_paths() -> Vec<PathBuf> {
+    let mut out = base_kubeconfig_paths();
+    for p in EXTRA.read().map(|e| e.clone()).unwrap_or_default() {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// The `KUBECONFIG` value for tools Qubit starts (kubectl, helm, plugins), so they see the added
+/// files too.
+pub fn kubeconfig_env() -> String {
+    std::env::join_paths(kubeconfig_paths()).map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Every readable kubeconfig file merged into one, as kubectl merges `KUBECONFIG`.
+pub fn load_kubeconfig() -> anyhow::Result<Kubeconfig> {
+    let mut merged: Option<Kubeconfig> = None;
+    let mut last_err = None;
+    for path in kubeconfig_paths() {
+        if !path.exists() {
+            continue;
+        }
+        match Kubeconfig::read_from(&path) {
+            Ok(cfg) => {
+                // A file that can't merge (another kind or apiVersion) is left out, not fatal.
+                merged = Some(match merged {
+                    Some(m) => match m.clone().merge(cfg) {
+                        Ok(next) => next,
+                        Err(e) => {
+                            last_err = Some(anyhow::anyhow!("{}: {e}", path.display()));
+                            m
+                        }
+                    },
+                    None => cfg,
+                })
+            }
+            Err(e) => last_err = Some(anyhow::anyhow!("{}: {e}", path.display())),
+        }
+    }
+    merged.ok_or_else(|| last_err.unwrap_or_else(|| anyhow::anyhow!("no kubeconfig found (~/.kube/config)")))
+}
+
+/// The contexts one kubeconfig file defines, for the settings list. `None` when it can't be read.
+pub fn contexts_in(path: &std::path::Path) -> Option<Vec<String>> {
+    Kubeconfig::read_from(path).ok().map(|c| c.contexts.into_iter().map(|c| c.name).collect())
+}
+
+/// Load all contexts from `$KUBECONFIG` / `~/.kube/config` and the added files, plus a built-in
+/// Offline Demo entry.
 pub fn list_contexts() -> Vec<KubeContextInfo> {
     let mut out = Vec::new();
-    if let Ok(cfg) = Kubeconfig::read() {
+    if let Ok(cfg) = load_kubeconfig() {
         let current = cfg.current_context.clone().unwrap_or_default();
         let servers: HashMap<String, String> = cfg
             .clusters

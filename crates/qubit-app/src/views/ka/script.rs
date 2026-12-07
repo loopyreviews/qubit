@@ -7,7 +7,8 @@
 //! `bench` (first forward), `type:<image|local|remote|requests|concurrency|path|grace|timeout>=<text>`,
 //! `toggle:<n>` (nth switch in the open sheet), `ro` (toggle read-only), `ctx` (context picker),
 //! `toast:<text>`, `fan` (spread the toast stack as if hovered), `hscroll:<px>` (slide the log lines sideways), `zoom:<factor>`, `switch:<context>`,
-//! `shot:<png path>` (capture the window as it is now), `wait:<ms>`.
+//! `shot:<png path>` (capture the window as it is now), `wait:<ms>`, `profile` (the profile menu),
+//! `addkc:<kubeconfig path>`, `look:<context>|<name>|<glyph>|<#color>`, `editctx:<context>` (its editor in Settings).
 
 use super::KaAction;
 use super::modals::KaModal;
@@ -122,6 +123,21 @@ impl Workspace {
             }
             "actions" => self.popover = ActivePopover::InspectorActions,
             "ctx" => self.popover = ActivePopover::ContextPicker,
+            "profile" => self.popover = ActivePopover::ProfileMenu,
+            "addkc" => self.add_kubeconfig_paths(vec![std::path::PathBuf::from(arg)], cx),
+            // look:<context>|<display name>|<glyph>|<#color>; empty parts stay unset.
+            "look" => {
+                let mut parts = arg.split('|');
+                let ctx = parts.next().unwrap_or_default().to_string();
+                let opt = |s: Option<&str>| s.filter(|v| !v.is_empty()).map(str::to_string);
+                let (name, icon, color) = (opt(parts.next()), opt(parts.next()), opt(parts.next()));
+                self.set_cluster_look(&ctx, cx, |l| {
+                    l.name = name;
+                    l.icon = icon;
+                    l.color = color;
+                });
+            }
+            "editctx" => self.open_cluster_editor(arg.to_string(), window, cx),
             "toast" => self.show_toast(arg.to_string(), cx),
             "fan" => self.toasts_hover = true,
             "switch" => {

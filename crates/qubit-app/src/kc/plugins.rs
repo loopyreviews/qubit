@@ -153,7 +153,7 @@ impl Workspace {
             }
         }
         let kubeconfig = context_kubeconfig(&context, &std::env::temp_dir().join("qubit-plugins")).unwrap_or_else(|_| {
-            std::env::var("KUBECONFIG").unwrap_or_default()
+            qubit_kube::kubeconfig_env()
         });
         PluginVars {
             namespace: ns,
@@ -212,7 +212,7 @@ impl Workspace {
     pub fn kc_open_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let context = self.active_context_name();
         let kubeconfig = context_kubeconfig(&context, &std::env::temp_dir().join("qubit-plugins"))
-            .unwrap_or_else(|_| std::env::var("KUBECONFIG").unwrap_or_default());
+            .unwrap_or_else(|_| qubit_kube::kubeconfig_env());
         // The Shell setting, else the login shell.
         let shell = self
             .settings

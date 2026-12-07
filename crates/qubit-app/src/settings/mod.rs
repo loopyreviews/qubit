@@ -3,6 +3,7 @@
 //! mode's keys. SSH's own preferences (font size, keepalive, auto-lock, layout) stay in its prefs
 //! file; these pages edit them in place.
 
+mod clusters;
 pub mod keymap;
 mod view;
 
@@ -98,6 +99,10 @@ pub struct AppSettings {
     pub shell: Option<String>,
     /// Command id → keystroke ("" = no shortcut). Only changed commands are kept.
     pub keybindings: BTreeMap<String, String>,
+    /// Kubeconfig files added in Settings, read after `$KUBECONFIG` / `~/.kube/config`.
+    pub kubeconfigs: Vec<String>,
+    /// Each context's display name and icon, by context name.
+    pub cluster_looks: BTreeMap<String, crate::clusters::ClusterLook>,
 }
 
 impl Default for AppSettings {
@@ -120,6 +125,8 @@ impl Default for AppSettings {
             log_wrap: false,
             shell: None,
             keybindings: BTreeMap::new(),
+            kubeconfigs: Vec::new(),
+            cluster_looks: BTreeMap::new(),
         }
     }
 }
@@ -323,6 +330,14 @@ pub struct SettingsUi {
     pub dropdown_gen: u64,
     /// The command whose shortcut is being recorded, and the interceptor that takes the keys.
     pub recording: Option<&'static str>,
+    /// The context whose name and icon are being edited, and the name field.
+    pub cluster_edit: Option<String>,
+    pub cluster_edit_gen: u64,
+    pub cluster_edit_closed: Option<(String, Instant)>,
+    pub cluster_name: Entity<QubitInput>,
+    /// The kubeconfig files and how many contexts each defines (`None`: can't be read), read
+    /// when Settings opens and when a file is added or removed.
+    pub kube_files: Vec<(PathBuf, Option<usize>)>,
     pub(crate) _intercept: Option<Subscription>,
     _subs: Vec<Subscription>,
 }
@@ -330,7 +345,20 @@ pub struct SettingsUi {
 impl SettingsUi {
     pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
         let search = cx.new(|cx| QubitInput::new("Search", window, cx).bare());
+        let cluster_name = cx.new(|cx| QubitInput::new("Name", window, cx).bare());
         let subs = vec![
+            cx.subscribe(&cluster_name, |this, _, ev: &InputChanged, cx| {
+                if let Some(name) = this.settings.cluster_edit.clone() {
+                    let v = ev.0.trim().to_string();
+                    this.set_cluster_look(&name, cx, |l| l.name = (!v.is_empty()).then_some(v));
+                }
+            }),
+            cx.subscribe_in(&cluster_name, window, |this, _, _: &InputEscaped, window, cx| {
+                this.close_cluster_editor(window, cx);
+            }),
+            cx.subscribe_in(&cluster_name, window, |this, _, _: &qubit_ui::InputSubmitted, window, cx| {
+                this.close_cluster_editor(window, cx);
+            }),
             cx.subscribe(&search, |this, _, ev: &InputChanged, cx| {
                 this.settings.query = ev.0.clone();
                 this.settings.dropdown = None;
@@ -360,6 +388,11 @@ impl SettingsUi {
             dropdown_closed: None,
             dropdown_gen: 0,
             recording: None,
+            cluster_edit: None,
+            cluster_edit_gen: 0,
+            cluster_edit_closed: None,
+            cluster_name,
+            kube_files: Vec::new(),
             _intercept: None,
             _subs: subs,
         }
@@ -378,6 +411,7 @@ impl Workspace {
             self.settings.open_gen += 1;
         }
         self.settings.open = true;
+        self.refresh_kube_files();
         if let Some(p) = page {
             self.settings_go(p, cx);
         }
@@ -387,6 +421,7 @@ impl Workspace {
 
     pub fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_stop_recording(cx);
+        self.settings.cluster_edit = None;
         self.settings.open = false;
         self.settings.dropdown = None;
         window.focus(&self.focus_handle);
@@ -453,7 +488,12 @@ impl Workspace {
             if let Ok(id) = std::env::var("QUBIT_SETTINGS_RECORD") {
                 self.settings.recording = keymap::commands().into_iter().find(|c| c.id == id).map(|c| c.id);
             }
+            self.refresh_kube_files();
             window.focus(&self.settings.focus);
+            // QUBIT_SETTINGS_CLUSTER=<context> opens that context's name and icon editor.
+            if let Ok(ctx) = std::env::var("QUBIT_SETTINGS_CLUSTER") {
+                self.open_cluster_editor(ctx, window, cx);
+            }
         }
     }
 

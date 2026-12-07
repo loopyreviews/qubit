@@ -132,6 +132,7 @@ pub enum ActivePopover {
     GroupByPicker,
     InspectorActions,
     RowContextMenu,
+    ProfileMenu,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -513,6 +514,7 @@ impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
         qubit_ui::register_selection_focus(focus_handle.clone(), cx);
+        crate::clusters::load_added_kubeconfigs(&crate::settings::AppSettings::load());
         let contexts = list_contexts();
 
         // Allow `QUBIT_CONTEXT=demo` or a named kubeconfig context for automated test runs!
@@ -1998,7 +2000,7 @@ impl Workspace {
 
         // Contexts
         for (i, c) in self.contexts.iter().enumerate() {
-            all.push(PaletteItem::SwitchContext(i, c.name.clone(), c.server.clone()));
+            all.push(PaletteItem::SwitchContext(i, self.context_label(&c.name), c.server.clone()));
         }
 
         // Namespaces

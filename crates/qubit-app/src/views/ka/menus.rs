@@ -117,7 +117,7 @@ impl Workspace {
             .flex_col()
             .gap(px(1.0))
             .child(qubit_ui::menu_separator(&t))
-            .child(row("ka-ro-here", format!("Read-only for {ctx}"), here, window).when(!forced, |d| {
+            .child(row("ka-ro-here", format!("Read-only for {}", self.context_label(&ctx)), here, window).when(!forced, |d| {
                 d.on_click(cx.listener(|this, _, _, cx| this.toggle_read_only_context(cx)))
             }))
             .child(row("ka-ro-default", "Read-only by default".into(), default_on, window).when(!forced, |d| {

@@ -8,6 +8,7 @@ pub mod kb;
 pub mod overview;
 pub mod palette;
 pub mod permissions;
+pub mod profile;
 pub mod sidebar;
 pub mod table;
 pub mod topbar;

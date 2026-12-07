@@ -8,8 +8,8 @@ use gpui::{
     WindowControlArea, div, prelude::*, radians,
 };
 use qubit_ui::{
-    Mode, QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button, qubit_kbd, qubit_kubernetes_logo, qubit_lockup,
-    qubit_spinner, spx as px, tween, tween_from,
+    QubitTheme, Transition, alpha, qubit_icon, qubit_icon_button, qubit_kbd, qubit_kubernetes_logo, qubit_lockup,
+    spx as px, tween, tween_from,
 };
 
 impl Workspace {
@@ -17,10 +17,7 @@ impl Workspace {
         let t = QubitTheme::of(cx);
         let csd = client_decorated(window);
         let ssh_mode = self.ssh_mode;
-        let (ssh_unlocked, ssh_syncing) = {
-            let s = self.ssh.read(cx);
-            (s.is_unlocked(), s.syncing)
-        };
+        let ssh_unlocked = self.ssh.read(cx).is_unlocked();
         let mode_x = tween("mode-pill-x", if ssh_mode { 1.0 } else { 0.0 }, Transition::PANEL, window);
         // The bar's width in layout units (zoom scales those), less the window controls. As it
         // narrows, the search pill and the context pills give up width first; past that, pieces
@@ -222,7 +219,8 @@ impl Workspace {
                             .items_center()
                             .gap(px(7.0))
                             .h(px(30.0))
-                            .px(px(11.0))
+                            .pl(px(6.0))
+                            .pr(px(11.0))
                             .rounded(px(999.0))
                             .bg(if is_ctx_open {
                                 t.pill_secondary_hover
@@ -239,7 +237,24 @@ impl Workspace {
                                 };
                                 cx.notify();
                             }))
-                            .child(div().flex_shrink_0().size(px(6.5)).rounded(px(999.0)).bg(status_dot))
+                            // The context's icon, its loading / error / live dot tucked on the corner.
+                            .child(
+                                div()
+                                    .relative()
+                                    .flex_shrink_0()
+                                    .child(self.context_squircle(self.active_context_idx, 19.0, &t))
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .right(px(-2.5))
+                                            .bottom(px(-2.5))
+                                            .size(px(8.5))
+                                            .rounded(px(999.0))
+                                            .border(px(1.5))
+                                            .border_color(if is_ctx_open { t.pill_secondary_hover } else { t.page })
+                                            .bg(status_dot),
+                                    ),
+                            )
                             .child(
                                 div()
                                     .min_w_0()
@@ -248,7 +263,7 @@ impl Workspace {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_size(px(12.5))
                                     .text_color(t.ink)
-                                    .child(SharedString::from(ctx_name)),
+                                    .child(SharedString::from(self.context_label(&ctx_name))),
                             )
                             .children(self.ka_context_pill_lock(&t))
                             .child(
@@ -382,66 +397,7 @@ impl Workspace {
                                 .child("Restart to update"),
                         )
                     })
-                    .when(!ssh_mode, |d| {
-                        d.child(
-                            qubit_icon_button("dock-btn", "terminal", &t)
-                                .on_click(cx.listener(|this, _, window, cx| this.kc_toggle_dock(window, cx))),
-                        )
-                    })
-                    .child(
-                        qubit_icon_button("agents-btn", "robot", &t)
-                            .on_click(cx.listener(|this, _, _, cx| this.agents_open(crate::agents::Tab::Access, cx))),
-                    )
-                    .child(
-                        qubit_icon_button(
-                            "theme-toggle-btn",
-                            if t.is_dark() { "sun" } else { "moon" },
-                            &t,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_theme(cx);
-                            let next = QubitTheme::of(cx).mode;
-                            this.show_toast_keyed(
-                                "theme",
-                                format!("Switched to {} mode", if next == Mode::Dark { "Dark" } else { "Light" }),
-                                cx,
-                            );
-                        })),
-                    )
-                    .child(
-                        qubit_icon_button("settings-btn", "settings", &t)
-                            .on_click(cx.listener(|this, _, window, cx| this.open_settings(None, window, cx))),
-                    )
-                    .when(ssh_mode && ssh_unlocked, |d| {
-                        d.child(
-                            qubit_icon_button("ssh-lock-btn", "lock", &t).on_click(cx.listener(|this, _, _, cx| {
-                                this.ssh.update(cx, |s, cx| s.lock(cx));
-                            })),
-                        )
-                    })
-                    .child(
-                        div()
-                            .id("refresh-sync-btn")
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(30.0))
-                            .rounded(px(999.0))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(t.pill_secondary))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if this.ssh_mode {
-                                    this.ssh.update(cx, |s, cx| s.sync_now(true, cx));
-                                } else {
-                                    this.refresh_cluster(cx);
-                                }
-                            }))
-                            .child(if (!ssh_mode && self.loading) || (ssh_mode && ssh_syncing) {
-                                qubit_spinner(15.0, t.accent, window, cx)
-                            } else {
-                                qubit_icon("refresh", 15.0, t.ink_soft)
-                            }),
-                    ),
+                    .child(self.render_profile_button(&t, cx)),
             )
             .when(cfg!(windows), |d| d.child(caption_buttons(window, &t)))
             .when(csd, |d| d.child(linux_caption_buttons(window, &t)))
@@ -461,6 +417,7 @@ impl Workspace {
             ActivePopover::RowContextMenu => {
                 self.render_row_context_menu(window, cx).into_any_element()
             }
+            ActivePopover::ProfileMenu => self.render_profile_menu(window, cx),
             ActivePopover::ContextPicker => {
                 let p = tween_from("ctx-pop-in", 0.0, 1.0, Transition::OVERLAY, window);
                 let active_idx = self.active_context_idx;
@@ -500,16 +457,9 @@ impl Workspace {
                             .on_click(|_, _, cx| cx.stop_propagation())
                             .child(qubit_ui::menu_scroll("ctx-scroll", 372.0, self.contexts.iter().enumerate().map(|(idx, ctx)| {
                                 let selected = idx == active_idx;
-                                let name = ctx.name.clone();
-                                let dot = if ctx.is_demo {
-                                    t.accent
-                                } else if selected {
-                                    t.ok
-                                } else {
-                                    alpha(t.muted, 0.5)
-                                };
+                                let name = self.context_label(&ctx.name);
                                 qubit_ui::menu_item(("ctx-opt", idx), None, name)
-                                    .lead(div().size(px(7.0)).rounded(px(999.0)).bg(dot))
+                                    .lead(self.context_squircle(idx, 19.0, &t))
                                     .suffix(self.ka_context_row_lock(&ctx.name, &t))
                                     .checked(selected)
                                     .render(&t)

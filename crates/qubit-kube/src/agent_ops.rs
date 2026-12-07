@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use futures::future::join_all;
 use k8s_openapi::api::core::v1::Pod;
 use kube::api::{AttachParams, DeleteParams, DynamicObject, LogParams, Patch, PatchParams};
-use kube::config::{KubeConfigOptions, Kubeconfig};
+use kube::config::KubeConfigOptions;
 use kube::discovery::ApiResource;
 use kube::{Api, Client, Config};
 use serde::Deserialize;
@@ -100,7 +100,7 @@ pub fn resolve_context(name: Option<&str>) -> Result<String> {
 
 /// A client for a context. `streaming` drops the read timeout (exec, long logs).
 pub async fn agent_client(context: &str, streaming: bool) -> Result<Client> {
-    let kubeconfig = Kubeconfig::read().context("could not read the kubeconfig")?;
+    let kubeconfig = crate::kubeconfig::load_kubeconfig().context("could not read the kubeconfig")?;
     let opts = KubeConfigOptions { context: Some(context.to_string()), ..Default::default() };
     let mut cfg = Config::from_custom_kubeconfig(kubeconfig, &opts)
         .await

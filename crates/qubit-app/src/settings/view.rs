@@ -12,19 +12,23 @@ use gpui::{
 use qubit_ui::{FONT_SANS, QubitTheme, Transition, alpha, keys, qubit_icon, spx as px, tween_from};
 
 /// One setting: where it lives, what it's called, why it matters, and its control.
-struct Row {
-    page: Page,
-    section: &'static str,
-    label: SharedString,
-    why: Option<SharedString>,
-    warn: Option<SharedString>,
-    control: AnyElement,
+pub(super) struct Row {
+    pub(super) page: Page,
+    pub(super) section: &'static str,
+    pub(super) label: SharedString,
+    pub(super) why: Option<SharedString>,
+    pub(super) warn: Option<SharedString>,
+    pub(super) control: AnyElement,
     /// The control spans the card under its name (the theme pickers).
-    wide: bool,
+    pub(super) wide: bool,
+    /// A picture before the name (a context's icon).
+    pub(super) lead: Option<AnyElement>,
+    /// The name and the line under it stay on one line each, cut short (long names and paths).
+    pub(super) clip: bool,
 }
 
-fn row(page: Page, section: &'static str, label: impl Into<SharedString>, why: Option<&'static str>, control: impl IntoElement) -> Row {
-    Row { page, section, label: label.into(), why: why.map(SharedString::from), warn: None, control: control.into_any_element(), wide: false }
+pub(super) fn row(page: Page, section: &'static str, label: impl Into<SharedString>, why: Option<&'static str>, control: impl IntoElement) -> Row {
+    Row { page, section, label: label.into(), why: why.map(SharedString::from), warn: None, control: control.into_any_element(), wide: false, lead: None, clip: false }
 }
 
 fn wide_row(page: Page, section: &'static str, label: impl Into<SharedString>, control: impl IntoElement) -> Row {
@@ -452,6 +456,7 @@ impl Workspace {
             |ws, v, _, cx| ws.settings_set(cx, |p| p.start_view = v),
             window, cx,
         );
+        self.cluster_rows(&mut rows, window, cx);
         rows.push(row(Page::Clusters, "Browsing", "Start view", Some("The view a cluster opens on"), c));
         let c = self.s_select(
             "page-size", p.page_size, crate::workspace::TABLE_PAGE_SIZES.to_vec(),
@@ -866,7 +871,9 @@ impl Workspace {
                 let bare = !k.modifiers.modified();
                 match k.key.as_str() {
                     "escape" if bare => {
-                        if this.settings.dropdown.is_some() {
+                        if this.settings.cluster_edit.is_some() {
+                            this.close_cluster_editor(window, cx);
+                        } else if this.settings.dropdown.is_some() {
                             this.settings.dropdown = None;
                             cx.notify();
                         } else {
@@ -924,6 +931,7 @@ fn setting_line(r: Row, t: &QubitTheme) -> gpui::Div {
             .child(div().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(t.muted).child(r.label))
             .child(r.control);
     }
+    let clip = r.clip;
     // Shortcut rows are a long list of names and keys: tighter than the settings above them.
     let compact = r.page == Page::Keybindings && r.why.is_none() && r.warn.is_none();
     div()
@@ -937,12 +945,20 @@ fn setting_line(r: Row, t: &QubitTheme) -> gpui::Div {
         .child(
             div()
                 .flex()
+                .items_center()
+                .gap(px(12.0))
+                .min_w_0()
+                .children(r.lead)
+                .child(
+            div()
+                .flex()
                 .flex_col()
                 .gap(px(3.0))
                 .min_w_0()
-                .child(div().text_size(px(14.0)).font_weight(FontWeight::MEDIUM).text_color(t.ink).child(r.label))
-                .when_some(r.why, |d, w| d.child(div().text_size(px(12.5)).line_height(px(17.0)).text_color(t.muted).child(w)))
+                .child(div().when(clip, |d| d.truncate()).text_size(px(14.0)).font_weight(FontWeight::MEDIUM).text_color(t.ink).child(r.label))
+                .when_some(r.why, |d, w| d.child(div().when(clip, |d| d.truncate()).text_size(px(12.5)).line_height(px(17.0)).text_color(t.muted).child(w)))
                 .when_some(r.warn, |d, w| d.child(div().text_size(px(12.5)).text_color(red()).child(w))),
+                ),
         )
         .child(div().flex_shrink_0().flex().justify_end().child(r.control))
 }

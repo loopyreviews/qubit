@@ -757,11 +757,7 @@ fn shell_quote(s: &str) -> String {
 /// helm, anything on client-go) target Qubit's active context when it is listed first in
 /// `KUBECONFIG`. The user's own files are never modified. Returns the `KUBECONFIG` value to export.
 pub fn context_kubeconfig(context: &str, dir: &Path) -> std::io::Result<String> {
-    let base = std::env::var("KUBECONFIG").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
-        std::env::var_os("HOME")
-            .map(|h| PathBuf::from(h).join(".kube").join("config").display().to_string())
-            .unwrap_or_default()
-    });
+    let base = crate::kubeconfig::kubeconfig_env();
     std::fs::create_dir_all(dir)?;
     let safe: String = context
         .chars()

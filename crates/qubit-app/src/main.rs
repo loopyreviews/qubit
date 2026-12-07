@@ -6,6 +6,7 @@
 mod platform;
 mod kc;
 mod agents;
+mod clusters;
 mod columns;
 mod onboarding;
 mod settings;
