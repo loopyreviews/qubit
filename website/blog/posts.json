@@ -3,7 +3,7 @@
     "slug": "qubit-vs-headlamp",
     "title": "Qubit vs Headlamp",
     "headline": "Qubit vs Headlamp: Kubernetes UIs compared",
-    "description": "Headlamp is the Kubernetes project's own open source UI, in the cluster or on the desktop. Qubit is a native Mac app for Kubernetes and SSH. How they compare.",
+    "description": "Headlamp is the Kubernetes project's own open source UI, in the cluster or on the desktop. Qubit is a native app for Kubernetes and SSH on macOS, Windows and Linux.",
     "date": "2026-12-06",
     "gradient": "lilac",
     "cover": "k8s-exec"
@@ -11,8 +11,8 @@
   {
     "slug": "qubit-vs-termius",
     "title": "Qubit vs Termius",
-    "headline": "Qubit vs Termius: SSH clients for Mac teams compared",
-    "description": "Both sync an end-to-end encrypted SSH vault and share it with a team. They differ on platforms, Kubernetes, self-hosting and how team pricing works.",
+    "headline": "Qubit vs Termius: a Termius alternative with Kubernetes",
+    "description": "Looking for a Termius alternative? Both sync an end-to-end encrypted SSH vault and share it with a team. They differ on platforms, Kubernetes, self-hosting and pricing.",
     "date": "2026-12-05",
     "gradient": "mint",
     "cover": "ssh-hosts"
@@ -20,8 +20,8 @@
   {
     "slug": "qubit-vs-lens",
     "title": "Qubit vs Lens",
-    "headline": "Qubit vs Lens: Kubernetes desktop apps compared",
-    "description": "Lens is the best-known Kubernetes IDE. Qubit is a native Mac app that does Kubernetes and SSH. Here is how they compare on speed, features and price.",
+    "headline": "Qubit vs Lens: a native Lens alternative",
+    "description": "Looking for a Lens alternative? Qubit is a native app for Kubernetes and SSH on macOS, Windows and Linux. How it compares with Lens on speed, features and price.",
     "date": "2026-12-05",
     "gradient": "sky",
     "cover": "k8s-overview"
@@ -30,7 +30,7 @@
     "slug": "qubit-vs-infisical",
     "title": "Qubit vs Infisical",
     "headline": "Qubit vs Infisical: SSH access, secrets and where they overlap",
-    "description": "Infisical manages application secrets and privileged access. Qubit is a Mac app with an encrypted team vault and an SSH certificate authority. Which one do you need?",
+    "description": "Infisical manages application secrets and privileged access. Qubit is a desktop app with an encrypted team vault and an SSH certificate authority. Which one do you need?",
     "date": "2026-12-05",
     "gradient": "lilac",
     "cover": "org-authority"
@@ -47,8 +47,8 @@
   {
     "slug": "qubit-vs-k9s",
     "title": "Qubit vs k9s",
-    "headline": "Qubit vs k9s: Kubernetes in a native app or in the terminal",
-    "description": "k9s is the favourite terminal UI for Kubernetes. Qubit is a native Mac app that does what k9s does, reads your k9s plugins, and adds charts, SSH and coding agents. How they compare.",
+    "headline": "Qubit vs k9s: a k9s alternative with a native UI",
+    "description": "k9s is the favourite terminal UI for Kubernetes. Qubit is a k9s alternative with a native UI that reads your k9s plugins and adds charts, SSH and coding agents.",
     "date": "2026-12-05",
     "gradient": "peach",
     "cover": "k8s-pods"

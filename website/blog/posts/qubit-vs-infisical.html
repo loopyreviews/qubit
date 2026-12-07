@@ -6,7 +6,7 @@
   <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Infisical</th></tr></thead>
   <tbody>
     <tr><th scope="row">Built for</th><td>People reaching servers and clusters</td><td>Applications, pipelines and machines that need secrets</td></tr>
-    <tr><th scope="row">Interface</th><td>Native Mac app, plus a web dashboard for accounts</td><td>Web app, CLI, SDKs and a Kubernetes operator</td></tr>
+    <tr><th scope="row">Interface</th><td>Native app for macOS, Windows and Linux, plus a web dashboard for accounts</td><td>Web app, CLI, SDKs and a Kubernetes operator</td></tr>
     <tr><th scope="row">Environment variables and app secrets</th><td>[n]</td><td>[y]</td></tr>
     <tr><th scope="row">Syncing secrets to clouds and CI</th><td>[n]</td><td>[y]</td></tr>
     <tr><th scope="row">SSH terminal, SFTP and port forwarding</th><td>[y]</td><td>[n]</td></tr>
@@ -24,7 +24,7 @@
 <p>That automation means the Infisical server can decrypt your secrets to deliver them. It's the right trade for machines that need a secret at 3am with nobody around to unlock a vault.</p>
 
 <h2>What Qubit is for</h2>
-<p>Qubit is where an engineer spends the day: a Kubernetes browser with logs and a shell in any pod, and an SSH client with hosts, keys, snippets, SFTP and port forwarding. The vault behind it is encrypted on the Mac with keys derived from your master password, using classical and post-quantum algorithms together. The server syncs and shares ciphertext it can't decrypt. The <a href="https://docs.usequbit.app/security/what-the-server-sees">what the server sees</a> page lists exactly what it stores.</p>
+<p>Qubit is where an engineer spends the day: a Kubernetes browser with logs and a shell in any pod, and an SSH client with hosts, keys, snippets, SFTP and port forwarding. The vault behind it is encrypted on your machine with keys derived from your master password, using classical and post-quantum algorithms together. The server syncs and shares ciphertext it can't decrypt. The <a href="https://docs.usequbit.app/security/what-the-server-sees">what the server sees</a> page lists exactly what it stores.</p>
 
 <x-shot name="org-vaults" g="lilac" alt="An organization's shared vaults in Qubit">Shared vaults hold hosts, keys, snippets and tunnels, encrypted end to end.</x-shot>
 

@@ -73,6 +73,6 @@ export async function writeLlmsFull({ root, out, pages, posts }) {
   }
   const intro = `# Qubit, in full
 
-> A fast, native Mac app for Kubernetes and SSH. This file holds every landing page and comparison on ${ORIGIN} as Markdown. The index is ${ORIGIN}/llms.txt; the docs are at https://docs.usequbit.app.`;
+> A fast, native app for Kubernetes and SSH on macOS, Windows and Linux. This file holds every landing page and comparison on ${ORIGIN} as Markdown. The index is ${ORIGIN}/llms.txt; the docs are at https://docs.usequbit.app.`;
   await writeFile(join(out, "llms-full.txt"), `${[intro, ...sections].join("\n\n---\n\n")}\n`);
 }

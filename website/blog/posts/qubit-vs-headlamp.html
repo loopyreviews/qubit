@@ -1,11 +1,11 @@
-<p>Headlamp is the Kubernetes project's own graphical UI: open source, run in a cluster as a web app or on your machine as a desktop app, and extended with plugins. Qubit is a native Mac app for Kubernetes that also does SSH. Here is how they compare.</p>
+<p>Headlamp is the Kubernetes project's own graphical UI: open source, run in a cluster as a web app or on your machine as a desktop app, and extended with plugins. Qubit is a native app for Kubernetes that also does SSH, on macOS, Windows and Linux. Here is how they compare.</p>
 
 <h2>At a glance</h2>
 <div class="table-wrap">
 <table class="compare">
   <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Headlamp</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Platforms</th><td>macOS 13+, Apple Silicon</td><td>macOS, Windows, Linux, or in-cluster in a browser</td></tr>
+    <tr><th scope="row">Platforms</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>macOS, Windows, Linux, or in-cluster in a browser</td></tr>
     <tr><th scope="row">Built with</th><td>Rust and GPUI, drawn on the GPU</td><td>Electron on the desktop</td></tr>
     <tr><th scope="row">Clusters from your kubeconfig</th><td>[y] Including exec plugins</td><td>[y]</td></tr>
     <tr><th scope="row">Logs, a shell in pods and a resource editor</th><td>[y]</td><td>[y]</td></tr>
@@ -30,7 +30,6 @@
 <h2>Where Headlamp is ahead</h2>
 <ul>
   <li><strong>In the cluster, for everyone.</strong> Deploy Headlamp with Helm behind an ingress and your whole team opens it in a browser, with what each person can do following their RBAC permissions.</li>
-  <li><strong>Windows and Linux.</strong> Qubit is a Mac app.</li>
   <li><strong>Its plugin system.</strong> Headlamp is built to be extended and rebranded, with plugins published on Artifact Hub.</li>
 </ul>
 
@@ -46,7 +45,7 @@
 
 <h2>Which one to pick</h2>
 <ul>
-  <li><strong>Pick Headlamp</strong> if you want one Kubernetes UI the whole team opens in a browser, need Windows or Linux, or want to build your own plugins.</li>
-  <li><strong>Pick Qubit</strong> if you're on a Mac, want something that feels instant on large clusters, or also manage servers over SSH.</li>
+  <li><strong>Pick Headlamp</strong> if you want one Kubernetes UI the whole team opens in a browser, or want to build your own plugins.</li>
+  <li><strong>Pick Qubit</strong> if you want a desktop app that feels instant on large clusters, or also manage servers over SSH.</li>
 </ul>
 <p>Both read the same kubeconfig, so trying Qubit costs nothing: <a href="https://docs.usequbit.app/app/install">install it</a> and your clusters are already there.</p>
