@@ -477,7 +477,7 @@ impl SshWorkspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let demo = std::env::var("QUBIT_SSH_DEMO").ok().as_deref() == Some("1");
         let data_dir = if demo {
-            std::env::temp_dir().join(format!("qubit-ssh-demo-{}", std::process::id()))
+            crate::platform::temp_dir().join(format!("qubit-ssh-demo-{}", crate::platform::process_id()))
         } else {
             QubitVault::default_data_dir()
         };

@@ -118,6 +118,19 @@ fn main() {
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
     gpui_platform::web_init();
+    // A panic leaves the app's state borrowed and every later frame failing, so the page shows it
+    // (with Reload) instead of a frozen window. The previous hook still logs it to the console.
+    let logged = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        logged(info);
+        let msg = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        web::signal("qubit-crash", Some(&msg));
+    }));
     wasm_bindgen_futures::spawn_local(async {
         if let Err(e) = web::connect().await {
             log::error!("couldn't reach the Qubit host: {e:#}");

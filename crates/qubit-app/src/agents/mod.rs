@@ -262,7 +262,7 @@ impl AgentsUi {
     /// the policy and the log.
     pub fn new<T>(vault: Option<QubitVault>, demo: bool, cx: &mut Context<T>) -> Self {
         let data_dir = if demo {
-            std::env::temp_dir().join(format!("qubit-ssh-demo-{}", std::process::id()))
+            crate::platform::temp_dir().join(format!("qubit-ssh-demo-{}", crate::platform::process_id()))
         } else {
             QubitVault::default_data_dir()
         };

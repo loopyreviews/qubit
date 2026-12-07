@@ -461,7 +461,7 @@ impl AppBackend {
     fn temp_file(&self) -> std::path::PathBuf {
         let dir = self.shared.data_dir.join("tmp");
         let _ = std::fs::create_dir_all(&dir);
-        dir.join(format!("agent-{}-{}", std::process::id(), self.shared.next_id()))
+        dir.join(format!("agent-{}-{}", crate::platform::process_id(), self.shared.next_id()))
     }
 
     async fn ssh_put(&self, caller: &Caller, s: &mut Session, log: &mut Log, host: &str, remote: &str, size: u64) -> Result<i32, Stop> {

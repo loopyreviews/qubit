@@ -92,3 +92,20 @@ pub fn env_vars() -> std::collections::HashMap<String, String> {
     #[cfg(target_family = "wasm")]
     return std::collections::HashMap::new();
 }
+
+/// The temp folder. The browser has no filesystem (and `std::env::temp_dir` panics there); the
+/// path it gets back names nowhere, and writing to it fails like any file write in the browser.
+pub fn temp_dir() -> std::path::PathBuf {
+    #[cfg(not(target_family = "wasm"))]
+    return std::env::temp_dir();
+    #[cfg(target_family = "wasm")]
+    return std::path::PathBuf::from("/tmp");
+}
+
+/// This process's id, for unique temp names; 0 in the browser, where `std::process::id` panics.
+pub fn process_id() -> u32 {
+    #[cfg(not(target_family = "wasm"))]
+    return std::process::id();
+    #[cfg(target_family = "wasm")]
+    return 0;
+}

@@ -47,7 +47,7 @@ pub fn error_line_of(msg: &str) -> Option<usize> {
 }
 
 fn temp_path(kind: ResourceKind, ns: Option<&str>, name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("qubit-edit");
+    let dir = crate::platform::temp_dir().join("qubit-edit");
     let safe = |s: &str| s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '.' { c } else { '_' }).collect::<String>();
     let file = match ns {
         Some(ns) => format!("{}-{}-{}.yaml", safe(kind.kubectl_name()), safe(ns), safe(name)),

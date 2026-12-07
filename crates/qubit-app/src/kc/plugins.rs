@@ -115,6 +115,9 @@ impl Dock {
 /// A PATH that finds Homebrew tools even when the app was started from Finder. On Windows, the
 /// machine's and user's PATH as they are now, as a new Windows Terminal tab gets them.
 fn plugin_path() -> OsString {
+    if cfg!(target_family = "wasm") {
+        return OsString::new();
+    }
     #[cfg(windows)]
     let cur = super::pty::fresh_path().map(OsString::from).or_else(|| std::env::var_os("PATH")).unwrap_or_default();
     #[cfg(not(windows))]
@@ -152,7 +155,7 @@ impl Workspace {
                 columns.push((h.to_string(), v.clone()));
             }
         }
-        let kubeconfig = context_kubeconfig(&context, &std::env::temp_dir().join("qubit-plugins")).unwrap_or_else(|_| {
+        let kubeconfig = context_kubeconfig(&context, &crate::platform::temp_dir().join("qubit-plugins")).unwrap_or_else(|_| {
             qubit_kube::kubeconfig_env()
         });
         PluginVars {
@@ -175,6 +178,9 @@ impl Workspace {
 
     /// Run a plugin on a row: checks read-only mode and asks first when the plugin says so.
     pub fn kc_run_plugin(&mut self, plugin: Plugin, row: &ResourceRow, window: &mut Window, cx: &mut Context<Self>) {
+        if self.kc_desktop_only(cx) {
+            return;
+        }
         if plugin.dangerous && self.kc_read_only() {
             self.show_toast(format!("{} is off in read-only mode", plugin.title()), cx);
             return;
@@ -188,6 +194,9 @@ impl Workspace {
     }
 
     pub fn kc_execute_plugin(&mut self, plugin: Plugin, vars: PluginVars, window: &mut Window, cx: &mut Context<Self>) {
+        if self.kc_desktop_only(cx) {
+            return;
+        }
         let args: Vec<String> = plugin.args.iter().map(|a| vars.substitute(a)).collect();
         let program = vars.substitute(&plugin.command);
         let command_line = display_command(&program, &args);
@@ -210,8 +219,11 @@ impl Workspace {
     /// A login shell in the dock for the active context: `kubectl`, `helm` and friends talk to
     /// the cluster Qubit is showing, without touching the kubeconfig's own current context.
     pub fn kc_open_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.kc_desktop_only(cx) {
+            return;
+        }
         let context = self.active_context_name();
-        let kubeconfig = context_kubeconfig(&context, &std::env::temp_dir().join("qubit-plugins"))
+        let kubeconfig = context_kubeconfig(&context, &crate::platform::temp_dir().join("qubit-plugins"))
             .unwrap_or_else(|_| qubit_kube::kubeconfig_env());
         // The Shell setting, else the login shell.
         let shell = self
@@ -294,7 +306,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Shells and plugins run on the machine the app runs on. The browser can't start them (and
+    /// the PATH and temp-folder lookups before a launch panic there), so it says so instead.
+    fn kc_desktop_only(&mut self, cx: &mut Context<Self>) -> bool {
+        if cfg!(target_family = "wasm") {
+            self.show_toast("The terminal and plugins run in the Qubit desktop app".into(), cx);
+            return true;
+        }
+        false
+    }
+
     fn kc_launch(&mut self, launch: Launch, window: &mut Window, cx: &mut Context<Self>) {
+        if self.kc_desktop_only(cx) {
+            return;
+        }
         let Launch { name, title, command_line, program, args, env, background, overwrite } = launch;
         let cwd = Some(qubit_agent::proto::home_dir()).filter(|h| !h.as_os_str().is_empty());
 

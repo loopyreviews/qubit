@@ -735,7 +735,7 @@ mod tests {
     #[test]
     #[cfg(unix)] // The command runs on the (Unix) host; this runs it with the local sh.
     fn extract_command_runs_with_awkward_paths() {
-        let dir = std::env::temp_dir().join(format!("qubit-extract-{}", std::process::id()));
+        let dir = crate::platform::temp_dir().join(format!("qubit-extract-{}", crate::platform::process_id()));
         let _ = std::fs::remove_dir_all(&dir);
         let src = dir.join("it's here");
         std::fs::create_dir_all(&src).unwrap();

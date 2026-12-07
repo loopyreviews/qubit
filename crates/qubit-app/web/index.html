@@ -45,6 +45,7 @@
         transition: opacity 220ms ease;
       }
       #loader.gone { opacity: 0; pointer-events: none; }
+      #loader.hidden { display: none; }
       #loader img { width: 64px; height: 64px; border-radius: 15px; }
       #progress { width: min(240px, 100%); display: flex; flex-direction: column; gap: 10px; }
       #track { height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; }
@@ -77,9 +78,9 @@
         <div id="row"><span id="label">Starting</span><span id="pct"></span></div>
       </div>
       <div id="failed">
-        <h1>Can’t reach your Mac</h1>
+        <h1 id="title">Can’t reach your Mac</h1>
         <p id="reason"></p>
-        <button type="button" onclick="location.reload()">Retry</button>
+        <button type="button" id="retry" onclick="location.reload()">Retry</button>
       </div>
     </div>
     <script type="module">
@@ -97,7 +98,10 @@
       const pct = document.getElementById("pct");
 
       // The host's reasons are log-style ("open Qubit through `tailscale serve`"): make a sentence.
-      function fail(reason) {
+      function fail(reason, title = "Can’t reach your Mac", action = "Retry") {
+        document.getElementById("title").textContent = title;
+        document.getElementById("retry").textContent = action;
+        loader.classList.remove("gone", "hidden");
         let r = String(reason).replace(/`/g, "").trim();
         r = r.charAt(0).toUpperCase() + r.slice(1);
         if (r && !/[.!?]$/.test(r)) r += ".";
@@ -147,10 +151,11 @@
       addEventListener("qubit-ready", () => {
         requestAnimationFrame(() => requestAnimationFrame(() => {
           loader.classList.add("gone");
-          setTimeout(() => loader.remove(), 260);
+          setTimeout(() => loader.classList.add("hidden"), 260);
         }));
       });
       addEventListener("qubit-error", (e) => fail(e.detail || "The Qubit host didn’t answer."));
+      addEventListener("qubit-crash", (e) => fail(e.detail || "Something went wrong.", "Qubit stopped", "Reload"));
 
       try {
         const [{ default: init }, module] = await Promise.all([import("./" + JS), wasm()]);
