@@ -1,0 +1,66 @@
+import GithubSlugger from "github-slugger";
+import { getPages, readSource } from "./content";
+
+// What the search box searches: every page's title, description and h2/h3 headings. Built from
+// the sources (no compiling), with the ids rehype-slug gives the same headings.
+
+export type SearchEntry = {
+  href: string;
+  title: string;
+  group: string;
+  description?: string;
+  headings: { id: string; text: string }[];
+};
+
+/** The text a heading line renders as: inline code, emphasis and links reduced to their words. */
+function plain(markdown: string): string {
+  return markdown
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/(\*\*|__)(.*?)\1/g, "$2")
+    .replace(/(\*|_)(.*?)\1/g, "$2")
+    .replace(/\\([\\`*_{}[\]()#+\-.!<>])/g, "$1")
+    .trim();
+}
+
+export function headingsOf(source: string): { id: string; text: string; depth: number }[] {
+  const slugger = new GithubSlugger();
+  const out: { id: string; text: string; depth: number }[] = [];
+  let fence: string | null = null;
+  for (const line of source.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n")) {
+    const f = line.match(/^\s*(```+|~~~+)/);
+    if (f) {
+      if (fence === null) fence = f[1];
+      else if (f[1].startsWith(fence)) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
+    const h = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (!h) continue;
+    const text = plain(h[2]);
+    const id = slugger.slug(text);
+    out.push({ id, text, depth: h[1].length });
+  }
+  return out;
+}
+
+let cache: Promise<SearchEntry[]> | undefined;
+
+export function getSearchIndex(): Promise<SearchEntry[]> {
+  const build = async () =>
+    Promise.all(
+      (await getPages()).map(async (p) => ({
+        href: p.href,
+        title: p.label === p.title ? p.title : p.label,
+        group: p.group,
+        description: p.description,
+        headings: headingsOf((await readSource(p.id)) ?? "")
+          .filter((h) => h.depth === 2 || h.depth === 3)
+          .map(({ id, text }) => ({ id, text })),
+      })),
+    );
+  if (process.env.NODE_ENV !== "production") return build();
+  cache ??= build();
+  return cache;
+}

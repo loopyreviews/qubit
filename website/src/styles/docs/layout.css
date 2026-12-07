@@ -1,0 +1,166 @@
+/* The frame: a header bar over three columns (sidebar, page, "On this page"). Two columns below
+   1200px, one below 860px, where the sidebar becomes a drawer. */
+
+.docs-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--header-h);
+  padding: 0 16px 0 24px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--bar);
+  -webkit-backdrop-filter: saturate(1.8) blur(20px);
+  backdrop-filter: saturate(1.8) blur(20px);
+}
+
+.docs-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 224px;
+  flex: none;
+}
+.brand-link { display: inline-flex; border-radius: 6px; }
+
+/* Lockup: the mark is 1.05× the wordmark's height, centred on it, 0.12× away. */
+.lockup { --h: 22px; display: inline-flex; align-items: center; gap: calc(var(--h) * 0.12); color: var(--brand-ink); }
+.lockup-mark { width: calc(var(--h) * 1.05); height: calc(var(--h) * 1.05); flex: none; }
+.lockup-face { fill: var(--brand-mark); }
+.lockup-sliver { fill: var(--brand-sliver); }
+.lockup-word { width: calc(var(--h) * 7433 / 3353); height: var(--h); fill: currentColor; }
+
+.brand-docs {
+  padding: 3px 8px;
+  border-radius: 7px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--muted);
+  transition: color 0.15s ease;
+}
+.brand-docs:hover { color: var(--ink); }
+
+.header-links {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  font-size: 14px;
+}
+.header-links a:not(.btn-download) {
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--nav-ink);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.header-links a:not(.btn-download):hover { background: var(--chip); color: var(--ink); }
+
+/* A native download: black with the Apple mark, white in the dark theme. */
+.btn-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin-left: 8px;
+  padding: 0 14px 0 12px;
+  border-radius: 999px;
+  background: var(--mac-bg);
+  color: var(--mac-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: opacity 0.15s ease;
+}
+.btn-download:hover { opacity: 0.85; }
+.apple { fill: currentColor; margin-top: -2px; }
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  color: var(--ink);
+}
+.icon-btn:hover { background: var(--chip); }
+.menu-btn { display: none; margin-left: -8px; }
+
+.docs-body {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr) 240px;
+  max-width: 1480px;
+  margin: 0 auto;
+}
+
+.sidebar {
+  position: sticky;
+  top: var(--header-h);
+  height: calc(100dvh - var(--header-h));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px 14px 48px 16px;
+}
+
+.docs-main {
+  min-width: 0;
+  padding: 44px 48px 96px;
+}
+
+.toc-col {
+  position: sticky;
+  top: var(--header-h);
+  height: calc(100dvh - var(--header-h));
+  overflow-y: auto;
+  padding: 48px 24px 48px 8px;
+}
+
+.scrim { display: none; }
+
+@media (max-width: 1200px) {
+  .docs-body { grid-template-columns: 256px minmax(0, 1fr); }
+  .toc-col { display: none; }
+  .docs-brand { width: auto; }
+}
+
+@media (max-width: 860px) {
+  .docs-header { padding: 0 12px 0 16px; gap: 8px; }
+  .menu-btn { display: inline-grid; }
+  .header-links { display: none; }
+  .docs-brand { margin-right: auto; }
+  .docs-body { display: block; }
+  .docs-main { padding: 28px 16px 72px; }
+
+  .sidebar {
+    position: fixed;
+    z-index: 40;
+    top: var(--header-h);
+    left: 0;
+    bottom: 0;
+    width: min(300px, 86vw);
+    height: auto;
+    padding: 18px 12px 40px;
+    background: var(--page);
+    border-right: 1px solid var(--rule);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 0.24s;
+  }
+  .sidebar[data-open] {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .scrim {
+    display: block;
+    position: fixed;
+    z-index: 30;
+    inset: var(--header-h) 0 0;
+    background: var(--overlay);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .sidebar[data-open] { transition: none; }
+}
