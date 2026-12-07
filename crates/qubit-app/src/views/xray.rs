@@ -4,7 +4,7 @@
 
 use crate::ssh::widgets;
 use crate::workspace::Workspace;
-use gpui::{Context, FontWeight, Hsla, Window, div, prelude::*};
+use gpui::{Context, FontWeight, Hsla, SharedString, Window, div, prelude::*};
 use qubit_kube::filter::TableFilter;
 use qubit_kube::xray::{self as kx, Health, XrayNode};
 use qubit_ui::{
@@ -13,8 +13,6 @@ use qubit_ui::{
 use std::rc::Rc;
 
 const INDENT: f32 = 22.0;
-/// Rows drawn at most (huge clusters stay responsive; the filter narrows it down).
-const MAX_ROWS: usize = 2500;
 
 pub(crate) fn health_color(h: Health, t: &QubitTheme) -> Hsla {
     match h {
@@ -25,31 +23,63 @@ pub(crate) fn health_color(h: Health, t: &QubitTheme) -> Hsla {
     }
 }
 
-struct Flat<'a> {
-    node: &'a XrayNode,
+/// One row of the flattened tree, owned so the virtualized list can draw any row on demand.
+pub(crate) struct XrayRow {
     depth: usize,
     path: String,
     collapsed: bool,
+    has_children: bool,
+    kind: qubit_kube::ResourceKind,
+    kind_label: &'static str,
+    icon: &'static str,
+    name: SharedString,
+    namespace: Option<SharedString>,
+    status: SharedString,
+    /// A root's colour is its subtree's worst health.
+    shown_health: Health,
+    health: Health,
+    missing: bool,
+    uid: Option<String>,
+    /// For roots: how many things hang under it.
+    descendants: usize,
 }
 
-fn flatten<'a>(
-    nodes: &'a [XrayNode],
+/// The rows to draw and the header's counts, rebuilt only when the tree, the filter or what's
+/// collapsed changes (never per frame).
+pub(crate) struct XrayFlat {
+    rows: Vec<XrayRow>,
+    roots: usize,
+    forest_len: usize,
+    issues: usize,
+}
+
+fn flatten(
+    nodes: &[XrayNode],
     depth: usize,
     parent: &str,
     collapsed: &std::collections::HashSet<String>,
-    out: &mut Vec<Flat<'a>>,
+    out: &mut Vec<XrayRow>,
 ) {
     for n in nodes {
-        if out.len() >= MAX_ROWS {
-            return;
-        }
         let path = format!("{parent}>{}", n.key());
         let is_collapsed = collapsed.contains(&path);
-        out.push(Flat {
-            node: n,
+        let is_root = depth == 0;
+        out.push(XrayRow {
             depth,
             path: path.clone(),
             collapsed: is_collapsed,
+            has_children: !n.children.is_empty(),
+            kind: n.kind,
+            kind_label: n.kind_label,
+            icon: node_icon(n),
+            name: n.name.clone().into(),
+            namespace: n.namespace.clone().map(Into::into),
+            status: n.status.clone().into(),
+            shown_health: if is_root { n.worst() } else { n.health },
+            health: n.health,
+            missing: n.missing,
+            uid: n.uid.clone(),
+            descendants: if is_root { n.count() - 1 } else { 0 },
         });
         if !is_collapsed {
             flatten(&n.children, depth + 1, &path, collapsed, out);
@@ -79,39 +109,71 @@ impl Workspace {
         forest
     }
 
+    /// The flattened, filtered rows, cached until the tree, filter or collapsed set changes.
+    /// When they change, the list is told its new length.
+    fn xray_flat(&self) -> (Rc<XrayFlat>, Rc<Vec<XrayNode>>) {
+        let forest = self.xray_forest();
+        let key = (
+            self.snapshot_gen,
+            self.kb.xray_root,
+            self.selected_namespace.clone(),
+            self.filter_query.clone(),
+            self.kb.xray_collapsed_gen,
+        );
+        if let Some((k, flat)) = self.kb.xray_flat.borrow().as_ref()
+            && *k == key
+        {
+            return (flat.clone(), forest);
+        }
+        let tf = TableFilter::parse(&self.filter_query);
+        let rows_by_uid: std::collections::HashMap<&str, &qubit_kube::ResourceRow> = if tf.is_empty() {
+            Default::default()
+        } else {
+            self.snapshot.rows(self.kb.xray_root).iter().map(|r| (r.uid.as_str(), r)).collect()
+        };
+        let roots: Vec<&XrayNode> = forest
+            .iter()
+            .filter(|n| {
+                if tf.is_empty() {
+                    return true;
+                }
+                match n.uid.as_deref().and_then(|u| rows_by_uid.get(u)) {
+                    Some(row) => tf.matches(row, None),
+                    None => n.name.contains(&tf.text),
+                }
+            })
+            .collect();
+        let issues = roots.iter().filter(|n| matches!(n.worst(), Health::Warn | Health::Error)).count();
+        let mut rows = Vec::new();
+        for n in &roots {
+            flatten(std::slice::from_ref(*n), 0, "", &self.kb.xray_collapsed, &mut rows);
+        }
+        let flat = Rc::new(XrayFlat { roots: roots.len(), forest_len: forest.len(), issues, rows });
+        // Same root, namespace and filter (a live refresh, a node expanded): keep the scroll
+        // position. Anything else is a new list and starts at the top.
+        let same_view = self.kb.xray_flat.borrow().as_ref().is_some_and(|(k, _)| k.1 == key.1 && k.2 == key.2 && k.3 == key.3);
+        let n = flat.rows.len();
+        if same_view {
+            let top = self.kb.xray_list.logical_scroll_top();
+            self.kb.xray_list.reset(n);
+            if n > 0 {
+                self.kb.xray_list.scroll_to(gpui::ListOffset { item_ix: top.item_ix.min(n - 1), offset_in_item: top.offset_in_item });
+            }
+        } else {
+            self.kb.xray_list.reset(n);
+        }
+        *self.kb.xray_flat.borrow_mut() = Some((key, flat.clone()));
+        (flat, forest)
+    }
+
     pub(crate) fn render_xray(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
-        let forest = self.xray_forest();
-        let tf = TableFilter::parse(&self.filter_query);
-        let root_rows = self.snapshot.rows(self.kb.xray_root);
-        let roots: Vec<XrayNode> = forest
-            .iter()
-            .filter(|n| {
-                if tf.is_empty() {
-                    return true;
-                }
-                match n
-                    .uid
-                    .as_deref()
-                    .and_then(|u| root_rows.iter().find(|r| r.uid == u))
-                {
-                    Some(row) => tf.matches(row, None),
-                    None => n.name.contains(&tf.text),
-                }
-            })
-            .cloned()
-            .collect();
-        let issues = roots
-            .iter()
-            .filter(|n| matches!(n.worst(), Health::Warn | Health::Error))
-            .count();
-        let mut flat = Vec::new();
-        flatten(&roots, 0, "", &self.kb.xray_collapsed, &mut flat);
-        let truncated = flat.len() >= MAX_ROWS;
+        let (flat, forest) = self.xray_flat();
+        let issues = flat.issues;
 
         let enter_p = tween_from(
             ("xray-in", self.kb.xray_root as usize),
@@ -120,13 +182,13 @@ impl Workspace {
             Transition::PANEL,
             window,
         );
-        let count = if roots.len() == forest.len() {
-            format!("{} {}", roots.len(), self.kb.xray_root.label())
+        let count = if flat.roots == flat.forest_len {
+            format!("{} {}", flat.roots, self.kb.xray_root.label())
         } else {
             format!(
                 "{} / {} {}",
-                roots.len(),
-                forest.len(),
+                flat.roots,
+                flat.forest_len,
                 self.kb.xray_root.label()
             )
         };
@@ -163,11 +225,12 @@ impl Workspace {
                 |this, k, _| {
                     this.kb.xray_root = k;
                     this.kb.xray_collapsed.clear();
+                    this.kb.xray_collapsed_gen += 1;
                 },
                 cx,
             )));
 
-        let body = if flat.is_empty() && self.cluster_cold_loading() {
+        let body = if flat.rows.is_empty() && (self.cluster_cold_loading() || self.kind_pending(self.kb.xray_root)) {
             // A tree in outline: owners, then what they own, indented like the real rows.
             const DEPTH: [usize; 14] = [0, 1, 2, 2, 1, 2, 0, 1, 2, 0, 1, 2, 2, 0];
             let c = qubit_ui::bone_color(&t);
@@ -191,7 +254,7 @@ impl Workspace {
                         .child(qubit_ui::bone(54.0, 16.0, c).rounded(px(999.0)))
                 }))
                 .into_any_element()
-        } else if flat.is_empty() {
+        } else if flat.rows.is_empty() {
             let title = if forest.is_empty() {
                 format!("No {}", self.kb.xray_root.label())
             } else {
@@ -206,55 +269,39 @@ impl Workspace {
                 Transition::PANEL,
                 window,
             );
-            div()
-                .id("xray-scroll")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .py(px(6.0))
-                .children(
-                    flat.into_iter()
-                        .enumerate()
-                        .map(|(ix, f)| self.render_xray_row(ix, f, p, window, cx)),
-                )
-                .when(truncated, |d| {
-                    d.child(
-                        div()
-                            .px(px(18.0))
-                            .py(px(10.0))
-                            .text_size(px(12.0))
-                            .text_color(t.muted)
-                            .child(format!(
-                                "Showing the first {MAX_ROWS} nodes. Filter to narrow it down."
-                            )),
-                    )
-                })
-                .into_any_element()
+            // Only the rows in view are built, so a cluster with thousands of objects scrolls
+            // and repaints as quickly as a small one.
+            gpui::list(
+                self.kb.xray_list.clone(),
+                cx.processor(move |this, ix, window, cx| this.render_xray_row(ix, p, window, cx)),
+            )
+            .flex_1()
+            .min_h_0()
+            .py(px(6.0))
+            .into_any_element()
         };
         widgets::list_page(header, body, &t)
     }
 
-    fn render_xray_row(
-        &self,
-        ix: usize,
-        f: Flat<'_>,
-        p: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
+    fn render_xray_row(&mut self, ix: usize, p: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = QubitTheme::of(cx);
-        let n = f.node;
-        let is_root = f.depth == 0;
-        let has_children = !n.children.is_empty();
-        let color = health_color(if is_root { n.worst() } else { n.health }, &t);
+        let Some(flat) = self.kb.xray_flat.borrow().as_ref().map(|(_, f)| f.clone()) else {
+            return div().into_any_element();
+        };
+        let Some(n) = flat.rows.get(ix) else {
+            return div().into_any_element();
+        };
+        let is_root = n.depth == 0;
+        let has_children = n.has_children;
+        let color = health_color(n.shown_health, &t);
         let selected = n.uid.is_some() && n.uid == self.selected_uid;
         let rot = tween(
             ("xray-chev", ix),
-            if f.collapsed { 0.0 } else { 1.0 },
+            if n.collapsed { 0.0 } else { 1.0 },
             Transition::MICRO,
             window,
         );
-        let path_toggle = f.path.clone();
+        let path_toggle = n.path.clone();
         let target = n.uid.clone().map(|u| (n.kind, u));
         let row = div()
             .id(("xray-row", ix))
@@ -263,10 +310,9 @@ impl Workspace {
             .gap(px(8.0))
             .h(px(if is_root { 34.0 } else { 28.0 }))
             .mx(px(6.0))
-            .pl(px(10.0 + f.depth as f32 * INDENT))
+            .pl(px(10.0 + n.depth as f32 * INDENT))
             .pr(px(12.0))
             .rounded(px(9.0))
-            .when(is_root && ix > 0, |d| d.mt(px(4.0)))
             .when(selected, |d| d.bg(t.pane))
             .when(!selected, |d| d.hover(|s| s.bg(t.hover)))
             .when(target.is_some(), |d| d.cursor_pointer())
@@ -293,6 +339,7 @@ impl Workspace {
                                 if !this.kb.xray_collapsed.remove(&path_toggle) {
                                     this.kb.xray_collapsed.insert(path_toggle.clone());
                                 }
+                                this.kb.xray_collapsed_gen += 1;
                                 cx.notify();
                             }))
                             .child(
@@ -305,11 +352,7 @@ impl Workspace {
                     }),
             )
             .child(widgets::status_dot(color, 7.0))
-            .child(qubit_glyph(
-                node_icon(n),
-                if is_root { 14.0 } else { 13.0 },
-                t.muted,
-            ))
+            .child(qubit_glyph(n.icon, if is_root { 14.0 } else { 13.0 }, t.muted))
             .child(
                 div()
                     .flex_shrink_0()
@@ -338,7 +381,7 @@ impl Workspace {
                     div()
                         .text_size(px(11.5))
                         .text_color(alpha(t.muted, 0.8))
-                        .child(format!("{}", n.count() - 1)),
+                        .child(format!("{}", n.descendants)),
                 )
             })
             .child(div().flex_1())
@@ -371,7 +414,11 @@ impl Workspace {
                         ),
                 )
             });
-        widgets::row_settle(row, ix, p).into_any_element()
+        // Roots sit a little apart from the tree above them.
+        div()
+            .when(is_root && ix > 0, |d| d.pt(px(4.0)))
+            .child(widgets::row_settle(row, ix, p))
+            .into_any_element()
     }
 }
 

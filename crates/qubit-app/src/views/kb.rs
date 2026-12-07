@@ -55,6 +55,8 @@ pub struct CanI {
 
 /// Cache keys: (snapshot generation, root kind, namespace) and (snapshot generation, namespace, PDBs loaded).
 pub(crate) type XrayKey = (u64, ResourceKind, Option<String>);
+/// The tree's key plus the filter text and the collapsed set's generation.
+pub(crate) type XrayFlatKey = (u64, ResourceKind, Option<String>, String, u64);
 pub(crate) type ChecksKey = (u64, Option<String>, bool);
 
 pub struct KbState {
@@ -85,6 +87,10 @@ pub struct KbState {
     pub xray_root: ResourceKind,
     pub xray_collapsed: HashSet<String>,
     pub(crate) xray_cache: RefCell<Option<(XrayKey, Rc<Vec<qubit_kube::xray::XrayNode>>)>>,
+    /// Bumped whenever `xray_collapsed` changes, so the flattened rows know to rebuild.
+    pub(crate) xray_collapsed_gen: u64,
+    pub(crate) xray_flat: RefCell<Option<(XrayFlatKey, Rc<super::xray::XrayFlat>)>>,
+    pub(crate) xray_list: gpui::ListState,
 
     // Checks
     pub checks_min: qubit_kube::checks::Severity,
@@ -139,6 +145,9 @@ impl KbState {
             xray_root: ResourceKind::Deployments,
             xray_collapsed: HashSet::new(),
             xray_cache: RefCell::new(None),
+            xray_collapsed_gen: 0,
+            xray_flat: RefCell::new(None),
+            xray_list: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(800.0)),
             checks_min: qubit_kube::checks::Severity::Info,
             pdbs: None,
             pdbs_loading: false,
@@ -237,6 +246,21 @@ const TOOL_VIEWS: [ResourceKind; 4] = [
     ResourceKind::Checks,
     ResourceKind::Permissions,
 ];
+
+impl KbState {
+    /// A different cluster is now active: nothing listed or discovered for the last one applies.
+    pub(crate) fn forget_cluster(&mut self) {
+        self.rows.clear();
+        self.kinds.clear();
+        self.warnings.clear();
+        self.discovered_for = None;
+        self.discovery_error = None;
+        self.cani = None;
+        self.perm = None;
+        self.xray_collapsed.clear();
+        self.xray_collapsed_gen += 1;
+    }
+}
 
 impl Workspace {
     // ---------- lifecycle hooks ----------

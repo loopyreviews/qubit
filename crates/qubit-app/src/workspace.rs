@@ -984,8 +984,26 @@ impl Workspace {
         if self.contexts.get(idx).is_some_and(|c| c.name != self.snapshot.overview.context_name) {
             self.snapshot = ClusterSnapshot::default();
             self.snapshot_gen = self.snapshot_gen.wrapping_add(1);
+            self.forget_cluster_views();
         }
         self.refresh_cluster(cx);
+    }
+
+    /// Drop what the views kept from the last cluster beside the snapshot, so none of it shows
+    /// under the new one: the generic table's last listing (which would otherwise be put back),
+    /// API discovery, the inspector's last row, CRD instances, permission lookups, an open
+    /// action sheet, and the logs and Helm panes.
+    fn forget_cluster_views(&mut self) {
+        self.last_inspected_row = None;
+        self.crd_instances.clear();
+        self.kb.forget_cluster();
+        self.ka.modal = None;
+        self.kc.logs.generation = self.kc.logs.generation.wrapping_add(1);
+        self.kc.logs.uid = None;
+        self.kc.logs.clear();
+        self.kc.helm.uid = None;
+        self.kc.helm.history.clear();
+        self.kc.helm.generation = self.kc.helm.generation.wrapping_add(1);
     }
 
     /// Nothing from the current cluster has arrived yet and a load is under way.

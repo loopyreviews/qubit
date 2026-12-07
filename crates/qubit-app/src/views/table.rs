@@ -259,11 +259,11 @@ impl Workspace {
                                     .font_family(FONT_SANS)
                                     .text_size(px(12.5))
                                     .text_color(t.muted)
-                                    .when(shown_count == 0 && (self.loading || self.kb_table_loading()), |d| {
+                                    .when(shown_count == 0 && (self.loading || self.kind_pending(self.active_kind) || self.kb_table_loading()), |d| {
                                         let c = qubit_ui::bone_color(&t);
                                         d.child(qubit_ui::skeleton(window, cx).child(qubit_ui::bone(22.0, 9.0, c)))
                                     })
-                                    .when(!(shown_count == 0 && (self.loading || self.kb_table_loading())), |d| d.child(if shown_count == total_all {
+                                    .when(!(shown_count == 0 && (self.loading || self.kind_pending(self.active_kind) || self.kb_table_loading())), |d| d.child(if shown_count == total_all {
                                         format_count(total_all)
                                     } else {
                                         format!(
@@ -609,7 +609,7 @@ impl Workspace {
                             })),
                     )
                     // Virtualized Uniform List Body (renders only active page; 0 clones on hover/scroll!)
-                    .child(if shown_count == 0 && (self.loading || self.kb_table_loading()) {
+                    .child(if shown_count == 0 && (self.loading || self.kind_pending(self.active_kind) || self.kb_table_loading()) {
                         table_skeleton(&visible_cols, window, cx)
                     } else if shown_count == 0 {
                         div()

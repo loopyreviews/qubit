@@ -6,7 +6,8 @@
 //! `delete`, `submit`, `close`, `apply` (the YAML editor), `replace:<from>=><to>` (editor text), `menu` (row context menu), `actions` (inspector Actions menu),
 //! `bench` (first forward), `type:<image|local|remote|requests|concurrency|path|grace|timeout>=<text>`,
 //! `toggle:<n>` (nth switch in the open sheet), `ro` (toggle read-only), `ctx` (context picker),
-//! `toast:<text>`, `fan` (spread the toast stack as if hovered), `hscroll:<px>` (slide the log lines sideways), `zoom:<factor>`, `wait:<ms>`.
+//! `toast:<text>`, `fan` (spread the toast stack as if hovered), `hscroll:<px>` (slide the log lines sideways), `zoom:<factor>`, `switch:<context>`,
+//! `shot:<png path>` (capture the window as it is now), `wait:<ms>`.
 
 use super::KaAction;
 use super::modals::KaModal;
@@ -123,6 +124,16 @@ impl Workspace {
             "ctx" => self.popover = ActivePopover::ContextPicker,
             "toast" => self.show_toast(arg.to_string(), cx),
             "fan" => self.toasts_hover = true,
+            "switch" => {
+                if let Some(i) = self.contexts.iter().position(|c| c.name == arg) {
+                    self.switch_context(i, cx);
+                }
+            }
+            "shot" => {
+                if let Err(e) = crate::snapshot::capture_window(window, std::path::Path::new(arg)) {
+                    eprintln!("shot {arg}: {e:#}");
+                }
+            }
             "zoom" => self.zoom = arg.parse().unwrap_or(1.0),
             "hscroll" => self.kc.logs.h_scroll = arg.parse().unwrap_or(0.0),
             "ro" => self.toggle_read_only_context(cx),
