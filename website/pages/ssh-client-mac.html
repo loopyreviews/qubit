@@ -1,4 +1,4 @@
-<p>Qubit is a native SSH client for Mac that keeps every server you work on in one window: hosts, keys, snippets, SFTP and port forwarding, synced between your Macs through a vault only you can read. It also does Kubernetes, in the same window.</p>
+<p>Qubit is a native SSH client for Mac that keeps every server you work on in one window: hosts, keys, snippets, SFTP and port forwarding, synced between your computers through a vault only you can read. It also does Kubernetes, in the same window.</p>
 
 <h2>A terminal built on Ghostty</h2>
 <p>Qubit's terminal is built on Ghostty's VT engine and drawn on the GPU with GPUI, the framework behind the Zed editor, so it scrolls at your display's refresh rate, up to 120Hz. Hosts, groups, identities and jump hosts sit in one list, and <code>⌘K</code> reaches any of them.</p>
@@ -13,7 +13,7 @@
 <p>Local, remote and dynamic port forwards are saved per host. Snippets keep the commands you run often ready in any session, and the keychain stores keys and passwords once for every host that uses them.</p>
 
 <h2>A vault encrypted on your Mac</h2>
-<p>Your hosts and keys live in a vault that is encrypted on your Mac before it syncs to every Mac you sign in on. Its keys are wrapped with classical and post-quantum algorithms together: X25519 + ML-KEM-768 for key exchange and Ed25519 + ML-DSA-65 for signatures, with XChaCha20-Poly1305 for the data and Argon2id for your master password. The sync server only ever stores ciphertext.</p>
+<p>Your hosts and keys live in a vault that is encrypted on your Mac before it syncs to every computer you sign in on. Its keys are wrapped with classical and post-quantum algorithms together: X25519 + ML-KEM-768 for key exchange and Ed25519 + ML-DSA-65 for signatures, with XChaCha20-Poly1305 for the data and Argon2id for your master password. The sync server only ever stores ciphertext.</p>
 
 <h2>Built for teams</h2>
 <p>On Business, your team shares vaults, and you invite people, check their key fingerprints and decide who can see and change what. Every organization has its own SSH certificate authority: servers trust it once, members get short-lived certificates when they connect, access policies say which roles get which logins on which hosts, and the audit log records every certificate issued or denied.</p>

@@ -11,7 +11,7 @@
     "faq": [
       {
         "q": "Is Qubit a free SSH client for Mac?",
-        "a": "Yes, for one person: Kubernetes and SSH, unlimited clusters and hosts, the end-to-end encrypted vault and sync across your Macs. Teams that share vaults pay $60 a month per organization on Qubit Cloud, however many people are in it, and nothing on their own server."
+        "a": "Yes, for one person: Kubernetes and SSH, unlimited clusters and hosts, the end-to-end encrypted vault and sync across your computers. Teams that share vaults pay $60 a month per organization on Qubit Cloud, however many people are in it, and nothing on their own server."
       },
       {
         "q": "Does Qubit support SFTP?",
