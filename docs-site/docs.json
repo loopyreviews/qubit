@@ -29,7 +29,7 @@
     "primary": {
       "type": "button",
       "label": "Download for macOS",
-      "href": "https://downloads.tryloopy.app/desktop/qubit/latest/Qubit-macOS-arm64.dmg"
+      "href": "https://downloads.usequbit.app/latest/Qubit-macOS-arm64.dmg"
     }
   },
   "navigation": {

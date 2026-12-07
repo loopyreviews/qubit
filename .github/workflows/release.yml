@@ -11,6 +11,12 @@ name: release
 #   Feeds      latest-macos.json, latest-windows.json, latest-linux-{x86_64,aarch64}.json: the
 #              in-app updater's feeds (crates/qubit-app/src/updater.rs), pointing at this release
 #   SHA256SUMS of all of the above
+#
+# Every file also goes to downloads.usequbit.app (S3 usequbit-downloads behind CloudFront
+# E15V0YULYRRN4V, Breezy account): v<version>/<file> for good, then for a full release the
+# download page's latest/<name> copies and the feeds. The feeds are mirrored to the old host,
+# downloads.tryloopy.app/desktop/qubit, which 0.5.0 and earlier read. The role it assumes is the
+# repository variable DOWNLOADS_ROLE_ARN.
 #   Images     ghcr.io/loopyreviews/qubit-{server,web,docs,app-web}:X.Y.Z, :X.Y and :latest
 #              (a prerelease such as v0.6.0-rc.1 gets its full version only and is marked prerelease)
 #
@@ -366,6 +372,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write # for the downloads.usequbit.app role
     env:
       VERSION: ${{ needs.meta.outputs.version }}
       TAG: ${{ needs.meta.outputs.tag }}
@@ -381,7 +388,9 @@ jobs:
       - name: Write the update feeds and SHA256SUMS
         working-directory: release
         run: |
-          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          # The files the feeds point at are on downloads.usequbit.app (the next step puts them
+          # there), the host the app already trusts for its downloads.
+          base="https://downloads.usequbit.app/v$VERSION"
           # The updater's feed (crates/qubit-app/src/updater.rs): {version, url, sha256, size}.
           feed() { # $1: feed file, $2: the download it points at
             [ -f "$2" ] || { echo "::error::missing $2"; exit 1; }
@@ -413,6 +422,59 @@ jobs:
           name: dry-run-${{ needs.meta.outputs.version }}
           path: release/*
           retention-days: 7
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: env.PUBLISH == 'true'
+        with:
+          # qubit-release-downloads in the Breezy account: assumable only from a v* tag of this
+          # repository; writes the usequbit-downloads bucket and the four old feed files.
+          role-to-assume: ${{ vars.DOWNLOADS_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Publish to downloads.usequbit.app
+        if: env.PUBLISH == 'true'
+        working-directory: release
+        run: |
+          bucket=s3://usequbit-downloads
+          put() { # $1: file, $2: key, $3: Cache-Control
+            local type=application/octet-stream
+            case "$1" in
+              *.json) type=application/json ;; *.dmg) type=application/x-apple-diskimage ;;
+              *.zip) type=application/zip ;; *.exe) type=application/vnd.microsoft.portable-executable ;;
+              *.deb) type=application/vnd.debian.binary-package ;; *.tar.gz) type=application/gzip ;;
+              SHA256SUMS) type=text/plain ;;
+            esac
+            aws s3 cp --only-show-errors "$1" "$bucket/$2" --content-type "$type" \
+              --cache-control "$3" --metadata "version=$VERSION"
+          }
+          # Every file of this release under v<version>/, never changed again.
+          for f in *; do put "$f" "v$VERSION/$f" "public,max-age=31536000,immutable"; done
+          # A prerelease stops here: the download page and the updater stay on the last release.
+          if [ "$PRERELEASE" = true ]; then exit 0; fi
+          # The download page's unversioned names. macOS only when notarized: an unsigned .dmg
+          # would replace the signed one people download.
+          latest() { put "$1" "latest/$2" "public,max-age=300"; }
+          if [ "$NOTARIZED" = true ]; then latest "Qubit-$VERSION-macOS-arm64.dmg" Qubit-macOS-arm64.dmg; fi
+          latest "Qubit-$VERSION-windows-x64-setup.exe" Qubit-windows-x64-setup.exe
+          latest "Qubit-$VERSION-linux-x86_64.AppImage" Qubit-linux-x86_64.AppImage
+          latest "Qubit-$VERSION-linux-aarch64.AppImage" Qubit-linux-aarch64.AppImage
+          latest "qubit_${VERSION}_amd64.deb" qubit_amd64.deb
+          latest "qubit_${VERSION}_arm64.deb" qubit_arm64.deb
+          # The feeds, last, once what they point at is there. Also the old host's feeds: 0.5.0
+          # and earlier read downloads.tryloopy.app/desktop/qubit, and these lead them here.
+          feed() { # $1: feed file, $2: its key under each host
+            [ -f "$1" ] || return 0
+            put "$1" "$2" "public,max-age=300"
+            aws s3 cp --only-show-errors "$1" "s3://tryloopy-downloads/desktop/qubit/$2" \
+              --content-type application/json --cache-control "public,max-age=300" --metadata "version=$VERSION"
+          }
+          feed latest-macos.json latest.json
+          feed latest-windows.json windows/latest.json
+          feed latest-linux-x86_64.json linux/latest-x86_64.json
+          feed latest-linux-aarch64.json linux/latest-aarch64.json
+          aws cloudfront create-invalidation --distribution-id E15V0YULYRRN4V \
+            --paths '/latest.json' '/windows/*' '/linux/*' '/latest/*' --query Invalidation.Id --output text
+          aws cloudfront create-invalidation --distribution-id E1FBQUB5C1P85 \
+            --paths '/desktop/qubit/latest.json' '/desktop/qubit/windows/*' '/desktop/qubit/linux/*' \
+            --query Invalidation.Id --output text
       - name: Publish the GitHub Release
         if: env.PUBLISH == 'true'
         env:
