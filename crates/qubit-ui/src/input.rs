@@ -296,6 +296,12 @@ impl QubitInput {
 
     fn on_mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus_handle, cx);
+        // On a phone the browser only brings its keyboard back on its own when the tap lands in
+        // the input that was focused last frame, so a tap that moves to another field (after the
+        // keyboard was swiped away) asks for it. The tap is still inside the touch gesture here.
+        if window.last_input_was_touch() {
+            window.request_virtual_keyboard();
+        }
         self.is_selecting = true;
         if event.modifiers.shift {
             self.select_to(self.index_for_mouse_position(event.position), cx);
