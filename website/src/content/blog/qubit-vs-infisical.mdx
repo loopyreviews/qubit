@@ -38,7 +38,7 @@ That automation means the Infisical server can decrypt your secrets to deliver t
 
 ## What Qubit is for
 
-Qubit is where an engineer spends the day: a Kubernetes browser with logs and a shell in any pod, and an SSH client with hosts, keys, snippets, SFTP and port forwarding. The vault behind it is encrypted on your machine with keys derived from your master password, using classical and post-quantum algorithms together. The server syncs and shares ciphertext it can't decrypt. The [what the server sees](https://docs.usequbit.app/security/what-the-server-sees) page lists exactly what it stores.
+Qubit is where an engineer spends the day: a Kubernetes browser with logs and a shell in any pod, and an SSH client with hosts, keys, snippets, SFTP and port forwarding. The vault behind it is encrypted on your machine with keys derived from your master password, using classical and post-quantum algorithms together. The server syncs and shares ciphertext it can't decrypt. The [what the server sees](https://usequbit.app/docs/security/what-the-server-sees) page lists exactly what it stores.
 
 <Shot name="org-vaults" g="lilac" alt="An organization's shared vaults in Qubit">Shared vaults hold hosts, keys, snippets and tunnels, encrypted end to end.</Shot>
 
@@ -48,7 +48,7 @@ Both can replace long-lived keys in `authorized_keys` with short-lived certifica
 
 In Infisical, SSH certificate authentication is part of Privileged Access, priced at $20 per user per month on Pro for up to 50 resources. In Qubit, every organization gets its own Ed25519 CA on the Business plan, at $60 a month for the whole organization, or free on your own server.
 
-Qubit's [access policies](https://docs.usequbit.app/teams/ssh-certificates) decide which roles may get a certificate, for which logins, on which hosts and for how long, up to seven days. You turn on **Use org certificate** on a host and Qubit fetches a certificate when you connect. Each certificate's key ID is the member's email address, so it shows up in `sshd`'s logs, and every certificate issued or denied is in the audit log.
+Qubit's [access policies](https://usequbit.app/docs/teams/ssh-certificates) decide which roles may get a certificate, for which logins, on which hosts and for how long, up to seven days. You turn on **Use org certificate** on a host and Qubit fetches a certificate when you connect. Each certificate's key ID is the member's email address, so it shows up in `sshd`'s logs, and every certificate issued or denied is in the audit log.
 
 <Shot name="org-authority" g="lilac" alt="Qubit's certificate authority page with the CA public key and server setup commands">The certificate authority page: the CA's public key and the commands to trust it on a server.</Shot>
 

@@ -1,5 +1,7 @@
 import { getDocMarkdown } from "@/lib/docs/markdown";
-import { getLandingPage, getPost } from "@/lib/site/content";
+import { ORIGIN } from "@/lib/site/config";
+import { getLandingPage, getPost, getPosts } from "@/lib/site/content";
+import { BUILDS, buildUrl } from "@/lib/site/downloads";
 import { llmsTxt, markdownResponse } from "@/lib/site/llms";
 import { section } from "@/lib/site/markdown";
 
@@ -9,6 +11,15 @@ async function markdownOf(path: string[]): Promise<string | null> {
   if (path[0] === "docs") return getDocMarkdown(path.slice(1));
   // The home page: the site's index for agents, as llms.txt.
   if (path.length === 0) return llmsTxt();
+  if (path.length === 1 && path[0] === "blog") {
+    const posts = await getPosts();
+    const items = posts.map((p) => `- [${p.data.headline}](${ORIGIN}/blog/${p.id}): ${p.data.description}`);
+    return `# Qubit blog\n\n${items.join("\n")}\n`;
+  }
+  if (path.length === 1 && path[0] === "download") {
+    const items = BUILDS.map((b) => `- ${b.os}, ${b.detail} (${b.type}, ${b.req}): ${buildUrl(b)}`);
+    return `# Download Qubit\n\nQubit is free. Every build of the desktop app:\n\n${items.join("\n")}\n`;
+  }
   if (path.length === 1) {
     const page = await getLandingPage(path[0]);
     if (!page) return null;

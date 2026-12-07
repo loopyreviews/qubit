@@ -147,7 +147,7 @@ def mark_body(face_fill, sliver_fill):
 
 
 def wordmark_path():
-    sprite = (ROOT / "website/src/components/Sprite.astro").read_text()
+    sprite = (ROOT / "website/src/components/site/sprite-symbols.ts").read_text()
     sym = re.search(r'<symbol id="wordmark"[^>]*>(.*?)</symbol>', sprite, re.S).group(1)
     return re.search(r' d="([^"]+)"', sym).group(1)
 
@@ -246,14 +246,14 @@ def main():
     # so each theme picks its sliver.
     paths = "".join(f'<path class="m-blade" d="{path_d(f)}"/><path class="m-sliver" d="{path_d(s)}"/>' for f, s in blades())
     symbol = f'<symbol id="mark" viewBox="{" ".join(map(str, MARK_BOX))}">{paths}</symbol>'
-    sprite = ROOT / "website/src/components/Sprite.astro"
+    sprite = ROOT / "website/src/components/site/sprite-symbols.ts"
     html = sprite.read_text()
     if '<symbol id="mark"' in html:
         html = re.sub(r'<symbol id="mark".*?</symbol>', lambda _: symbol, html, flags=re.S)
     else:
         html = html.replace('  <symbol id="wordmark"', f"  {symbol}\n  <symbol id=\"wordmark\"", 1)
     sprite.write_text(html)
-    print("wrote website/src/components/Sprite.astro mark symbol")
+    print("wrote website/src/components/site/sprite-symbols.ts mark symbol")
 
 if __name__ == "__main__":
     main()

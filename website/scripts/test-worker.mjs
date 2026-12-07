@@ -135,6 +135,13 @@ try {
     check(`${path} is internal -> 404`, r.status === 404, `${r.status}`);
   }
 
+  console.log("Markdown for agents");
+  for (const path of ["/", "/blog", "/blog/qubit-vs-k9s", "/download", "/kubernetes-gui-mac", "/docs", "/docs/teams/roles"]) {
+    const r = await get(path, { accept: "text/markdown" });
+    const text = await r.text();
+    check(`${path} as Markdown`, r.status === 200 && r.headers.get("content-type")?.startsWith("text/markdown") && text.startsWith("#"), `${r.status}`);
+  }
+
   console.log("Blog");
   {
     const r = await get("/blog/");

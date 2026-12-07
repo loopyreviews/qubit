@@ -16,7 +16,8 @@ const config: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   reactStrictMode: true,
-  experimental: { globalNotFound: true },
+  experimental: { globalNotFound: true, agentUpgrade: false },
+  agentRules: false,
   pageExtensions: ["ts", "tsx", "mdx"],
   // MDX sources are read at request time for the Markdown copies and llms.txt.
   outputFileTracingIncludes: { "/**": ["./src/content/**/*"] },

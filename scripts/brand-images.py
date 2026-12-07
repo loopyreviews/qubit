@@ -17,7 +17,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 SITE = ROOT / "website"
 
 SYMBOLS = re.search(r'(<symbol id="mark".*?</symbol>)\s*(<symbol id="wordmark".*?</symbol>)',
-                    (SITE / "src/components/Sprite.astro").read_text(), re.S)
+                    (SITE / "src/components/site/sprite-symbols.ts").read_text(), re.S)
 SPRITE = f'<svg width="0" height="0" style="position:absolute">{SYMBOLS.group(1)}{SYMBOLS.group(2)}</svg>'
 FONT = f'@font-face {{ font-family: Inter; src: url("{SITE / "src/assets/inter.woff2"}"); font-weight: 100 900; }}'
 

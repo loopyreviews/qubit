@@ -42,7 +42,7 @@ That is the right shape for larger organizations with compliance needs: session 
 
 ### Qubit: sign, then step aside
 
-Every Qubit organization has its own Ed25519 certificate authority. Your servers trust it with one line in `sshd_config`. When someone connects, the Qubit app asks the server to sign their key for that host and login, the server checks the organization's [access policies](https://docs.usequbit.app/teams/ssh-certificates), and the app connects straight to the host with a certificate that expires on its own.
+Every Qubit organization has its own Ed25519 certificate authority. Your servers trust it with one line in `sshd_config`. When someone connects, the Qubit app asks the server to sign their key for that host and login, the server checks the organization's [access policies](https://usequbit.app/docs/teams/ssh-certificates), and the app connects straight to the host with a certificate that expires on its own.
 
 <Shot name="org-policies" g="dusk" alt="Two access policies in Qubit: production on-call for owners and admins, and engineers read-only for members">Access policies: which roles get which logins, on which hosts, for how long.</Shot>
 
@@ -68,7 +68,7 @@ Both let AI agents reach infrastructure without holding a long-lived credential.
 
 Qubit's approach is local. The app ships a `qubit` command and installs a skill into Claude Code, Codex and Muse. An agent runs `qubit ssh run web-1 -- uptime` or `qubit kube logs api -n prod`; the app runs it with your keys and kubeconfig, which the agent never sees. You set each host and context to Off, Ask or Allow, approve the rest in a prompt that shows the exact command, and see every request under Activity.
 
-See [Agents and the CLI](https://docs.usequbit.app/app/agents) in the docs.
+See [Agents and the CLI](https://usequbit.app/docs/app/agents) in the docs.
 
 ## Pricing
 

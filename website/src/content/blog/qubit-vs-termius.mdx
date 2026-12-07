@@ -36,7 +36,7 @@ Both start as a host manager: a list of servers with their SSH keys, snippets an
 
 Both apps encrypt your vault on your device before it syncs, with a key derived from your password, so the sync service only stores ciphertext. Termius describes its sync as end-to-end encrypted with a client-side key derived from your password.
 
-Qubit goes one step further on the cryptography. Every vault key is wrapped with classical and post-quantum algorithms together: `X25519 + ML-KEM-768` for key exchange and `Ed25519 + ML-DSA-65` for signatures, with `XChaCha20-Poly1305` for the data and `Argon2id` for your master password. Someone recording your traffic today would have to break both to read it later. The [cryptography page](https://docs.usequbit.app/security/cryptography) has the details.
+Qubit goes one step further on the cryptography. Every vault key is wrapped with classical and post-quantum algorithms together: `X25519 + ML-KEM-768` for key exchange and `Ed25519 + ML-DSA-65` for signatures, with `XChaCha20-Poly1305` for the data and `Argon2id` for your master password. Someone recording your traffic today would have to break both to read it later. The [cryptography page](https://usequbit.app/docs/security/cryptography) has the details.
 
 <Shot name="ssh-hosts" g="mint" alt="Qubit's Hosts view with production, database and staging groups">Hosts in groups, with tags, last connection and live sessions.</Shot>
 
@@ -56,11 +56,11 @@ Qubit reads your kubeconfig and gives every cluster the same treatment as your h
 
 ### A sync server you can run
 
-Termius syncs through its own cloud. Qubit's sync server is one small container on SQLite or Postgres, and you can run it with [Docker](https://docs.usequbit.app/self-hosting/docker), [Docker Compose](https://docs.usequbit.app/self-hosting/docker-compose) or [a Helm chart](https://docs.usequbit.app/self-hosting/kubernetes). The first time it starts it prints a setup link, and a short wizard creates the administrator account and connects email for invites. Or skip all that and use Qubit Cloud.
+Termius syncs through its own cloud. Qubit's sync server is one small container on SQLite or Postgres, and you can run it with [Docker](https://usequbit.app/docs/self-hosting/docker), [Docker Compose](https://usequbit.app/docs/self-hosting/docker-compose) or [a Helm chart](https://usequbit.app/docs/self-hosting/kubernetes). The first time it starts it prints a setup link, and a short wizard creates the administrator account and connects email for invites. Or skip all that and use Qubit Cloud.
 
 ### SSH certificates with policies
 
-Every Qubit organization has its own SSH certificate authority. Servers trust the CA once, and members get short-lived certificates when they connect. [Access policies](https://docs.usequbit.app/teams/ssh-certificates) say which roles get which logins on which hosts and for how long, and every certificate issued or denied lands in the audit log. Nobody's public key has to be copied into `authorized_keys` again.
+Every Qubit organization has its own SSH certificate authority. Servers trust the CA once, and members get short-lived certificates when they connect. [Access policies](https://usequbit.app/docs/teams/ssh-certificates) say which roles get which logins on which hosts and for how long, and every certificate issued or denied lands in the audit log. Nobody's public key has to be copied into `authorized_keys` again.
 
 <Shot name="org-members" g="mint" alt="An organization's members with their roles">New members get the organization's vault keys only after an admin compares their key fingerprint.</Shot>
 
@@ -88,7 +88,7 @@ For one person, both are free to start. Termius Pro, at $10 a month billed annua
 
 ## Moving over
 
-Qubit imports hosts from `~/.ssh/config` and trusted keys from `~/.ssh/known_hosts`, and uses your existing private keys. The [quickstart](https://docs.usequbit.app/quickstart) walks through it.
+Qubit imports hosts from `~/.ssh/config` and trusted keys from `~/.ssh/known_hosts`, and uses your existing private keys. The [quickstart](https://usequbit.app/docs/quickstart) walks through it.
 
 ## Which one to pick
 
