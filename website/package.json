@@ -3,21 +3,43 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "check": "astro check",
-    "preview": "node server.mjs",
-    "start": "node server.mjs"
+    "dev": "next dev",
+    "build": "sh scripts/build-wasm.sh && next build && cp -R public .next/standalone/ && cp -R .next/static .next/standalone/.next/",
+    "start": "node .next/standalone/server.js",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/test-worker.mjs",
+    "mock": "node mock/server.mjs",
+    "wasm": "sh scripts/build-wasm.sh",
+    "verify-wasm": "node scripts/verify-wasm.mjs",
+    "verify-kdf": "node scripts/verify-kdf.mjs",
+    "dashboard:svgs": "node scripts/dashboard-svgs.mjs",
+    "build:dashboard": "sh scripts/build-wasm.sh && vite build --config dashboard/vite.config.ts"
   },
   "engines": {
-    "node": ">=22.23.4"
-  },
-  "dependencies": {
-    "@astrojs/mdx": "8.1.6",
-    "astro": "7.4.14"
+    "node": ">=22"
   },
   "devDependencies": {
-    "@astrojs/check": "0.9.12",
-    "typescript": "6.0.3"
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "typescript": "6.0.3",
+    "vite": "7.3.8"
+  },
+  "dependencies": {
+    "@mdx-js/loader": "3.1.1",
+    "@mdx-js/react": "3.1.1",
+    "@next/mdx": "16.5.1",
+    "gray-matter": "4.0.3",
+    "hash-wasm": "4.13.0",
+    "next": "16.5.1",
+    "next-mdx-remote": "6.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "rehype-slug": "6.0.0",
+    "remark-frontmatter": "5.0.0",
+    "remark-gfm": "4.0.1",
+    "remark-mdx-frontmatter": "6.0.0",
+    "shiki": "4.6.1"
   }
 }
