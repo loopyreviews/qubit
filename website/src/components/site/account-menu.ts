@@ -61,16 +61,27 @@ export function accountMenu(button: HTMLButtonElement, name: string, email: stri
   const out = el("button", "am-item am-signout", null) as HTMLButtonElement;
   out.type = "button";
   out.setAttribute("role", "menuitem");
-  out.append(icon("i-logout"), el("span", null, "Sign out"));
+  const outLabel = el("span", null, "Sign out");
+  out.append(icon("i-logout"), outLabel);
   out.addEventListener(
     "click",
     async () => {
       out.disabled = true;
-      try {
-        await fetch("/api/v1/auth/logout", { method: "POST", headers: { Accept: "application/json", "X-Qubit-Web": "1" }, credentials: "same-origin" });
-      } finally {
+      const ok = await fetch("/api/v1/auth/logout", {
+        method: "POST",
+        headers: { Accept: "application/json", "X-Qubit-Web": "1" },
+        credentials: "same-origin",
+      }).then(
+        (r) => r.ok,
+        () => false,
+      );
+      if (ok) {
         location.reload();
+        return;
       }
+      // Still signed in: say so, and let them try again.
+      outLabel.textContent = "Couldn't sign out. Try again";
+      out.disabled = false;
     },
     { signal },
   );

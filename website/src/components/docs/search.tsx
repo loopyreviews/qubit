@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SearchEntry } from "@/lib/docs/search";
+import { lockScroll } from "./scroll-lock";
+
 
 type Hit = { href: string; title: string; context: string; heading: boolean; score: number };
 
@@ -53,7 +55,8 @@ export function Search({ index }: { index: SearchEntry[] }) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setOpen((o) => !o);
+        if (open) close();
+        else setOpen(true);
       } else if (e.key === "/" && !open && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
         e.preventDefault();
         setOpen(true);
@@ -61,15 +64,12 @@ export function Search({ index }: { index: SearchEntry[] }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, close]);
 
   useEffect(() => {
     if (!open) return;
     input.current?.focus();
-    document.documentElement.dataset.locked = "";
-    return () => {
-      delete document.documentElement.dataset.locked;
-    };
+    return lockScroll();
   }, [open]);
 
   useEffect(() => {

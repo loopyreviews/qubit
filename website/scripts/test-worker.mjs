@@ -264,6 +264,19 @@ try {
     check("POST /webhooks/stripe is not proxied", seen.length === 0 && r.status !== 200, `${r.status}`);
   }
 
+  {
+    seen = [];
+    const big = "x".repeat(3 * 1024 * 1024);
+    let r = await fetch(`${SITE}/api/v1/auth/prelogin`, { method: "POST", headers: web, body: big });
+    await r.arrayBuffer();
+    check("a body over 1 MB -> 413, never upstream", r.status === 413 && seen.length === 0, `${r.status}`);
+    // Without a Content-Length (chunked), the size is counted while reading.
+    const stream = new ReadableStream({ start(c) { for (let i = 0; i < 3; i++) c.enqueue(new TextEncoder().encode(big.slice(0, 1024 * 1024))); c.close(); } });
+    r = await fetch(`${SITE}/api/v1/auth/prelogin`, { method: "POST", headers: web, body: stream, duplex: "half" });
+    await r.arrayBuffer();
+    check("a chunked body over 1 MB -> 413, never upstream", r.status === 413 && seen.length === 0, `${r.status}`);
+  }
+
   console.log("Session cookie");
   let cookie;
   {

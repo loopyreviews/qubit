@@ -6,6 +6,8 @@ import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { SearchEntry } from "@/lib/docs/search";
 import { Search } from "./search";
+import { lockScroll } from "./scroll-lock";
+
 
 export type ShellNav = { group: string; icon: ReactNode; pages: { href: string; label: string }[] }[];
 
@@ -49,11 +51,11 @@ export function Shell({
 
   useEffect(() => {
     if (!open) return;
-    document.documentElement.dataset.locked = "";
+    const unlock = lockScroll();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", onKey);
     return () => {
-      delete document.documentElement.dataset.locked;
+      unlock();
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);

@@ -150,11 +150,12 @@ function run(signal: AbortSignal) {
     const line = document.getElementById("dl-line");
     if (h1?.dataset.auto) h1.textContent = h1.dataset.auto;
     if (line) line.hidden = false;
-    // Drop ?auto so a reload or Back doesn't download again.
-    const q = new URLSearchParams(location.search);
-    q.delete("auto");
-    history.replaceState(history.state, "", q.size ? `${location.pathname}?${q}` : location.pathname);
     const timer = setTimeout(() => {
+      // Drop ?auto so a reload or Back doesn't download again (only now, so a re-run before the
+      // timer still sees it).
+      const q = new URLSearchParams(location.search);
+      q.delete("auto");
+      history.replaceState(history.state, "", q.size ? `${location.pathname}?${q}` : location.pathname);
       location.href = current!.dataset.url!;
     }, 600);
     signal.addEventListener("abort", () => clearTimeout(timer));
