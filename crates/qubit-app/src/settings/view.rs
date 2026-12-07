@@ -803,7 +803,7 @@ impl Workspace {
                         .when(!on, |d| d.hover(|s| s.bg(qubit_ui::menu_hover(&t))))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.settings_go(pg, cx);
-                            window.focus(&this.settings.focus);
+                            window.focus(&this.settings.focus, cx);
                         }))
                         .child(qubit_icon(pg.icon(), 15.0, t.ink))
                         .child(pg.title())
@@ -880,7 +880,7 @@ impl Workspace {
                             this.close_settings(window, cx);
                         }
                     }
-                    "/" if bare => window.focus(&this.settings.search.read(cx).focus_handle(cx)),
+                    "/" if bare => window.focus(&this.settings.search.read(cx).focus_handle(cx), cx),
                     _ => return,
                 }
                 cx.stop_propagation();

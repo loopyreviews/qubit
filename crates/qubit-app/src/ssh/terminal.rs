@@ -104,7 +104,7 @@ impl SshWorkspace {
         }
         if let Some(t) = self.active() {
             let fh = t.terminal.read(cx).focus_handle(cx);
-            window.focus(&fh);
+            window.focus(&fh, cx);
         }
     }
 
@@ -1298,12 +1298,14 @@ pub(crate) fn raised<E: Styled>(d: E, lift: f32, zoom: f32, t: &QubitTheme) -> E
     ))
     .shadow(vec![
         gpui::BoxShadow {
+            inset: false,
             color: alpha(hex(0x000000), 0.5),
             offset: gpui::point(z(0.0), z(1.0)),
             blur_radius: z(2.0),
             spread_radius: z(0.0),
         },
         gpui::BoxShadow {
+            inset: false,
             color: alpha(hex(0x000000), 0.32 * lift.min(1.3)),
             offset: gpui::point(z(0.0), z(3.0 * lift)),
             blur_radius: z(8.0 * lift),

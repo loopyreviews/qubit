@@ -867,7 +867,7 @@ impl Workspace {
 
         let search = bar_btn("kc-log-search-btn", "search", self.log_search_open || has_query).on_click(cx.listener(|this, _, window, cx| {
             this.log_search_open = true;
-            window.focus(&this.log_filter_input.read(cx).focus_handle(cx));
+            window.focus(&this.log_filter_input.read(cx).focus_handle(cx), cx);
             cx.notify();
         }));
 
@@ -951,7 +951,7 @@ impl Workspace {
                             this.log_search_open = false;
                             this.log_filter_query.clear();
                             this.log_filter_input.update(cx, |i, cx| i.clear(cx));
-                            window.focus(&this.focus_handle);
+                            window.focus(&this.focus_handle, cx);
                             cx.notify();
                         }))
                         .child(qubit_icon("x", 11.0, t.obsidian_muted)),
@@ -1100,7 +1100,7 @@ impl Workspace {
                 .size_full()
                 // A sideways swipe (or shift-scroll) slides unwrapped lines left and right; the
                 // list itself only scrolls up and down.
-                .on_scroll_wheel(cx.listener(|this, ev: &gpui::ScrollWheelEvent, window, cx| {
+                .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, window, cx| {
                     let lv = &mut this.kc.logs;
                     if lv.wrap {
                         return;

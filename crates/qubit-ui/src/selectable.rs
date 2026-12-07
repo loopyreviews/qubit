@@ -3,7 +3,7 @@
 
 use gpui::{
     App, BorrowAppContext, Bounds, CursorStyle, Element, ElementId, FocusHandle, Global,
-    HighlightStyle, Hitbox, HitboxBehavior, Hsla, IntoElement, LayoutId, MouseButton,
+    HighlightStyle, Hitbox, HitboxBehavior, Hsla, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, SharedString, StyledText, Window,
 };
 use std::collections::BTreeMap;
@@ -340,13 +340,6 @@ pub fn selectable_line(
     }
 }
 
-impl IntoElement for SelectableText {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
 
 impl Element for SelectableText {
     type RequestLayoutState = ();
@@ -444,7 +437,7 @@ impl Element for SelectableText {
                     .try_global::<GlobalTextSelection>()
                     .and_then(|s| s.workspace_focus.clone());
                 if let Some(fh) = focus_handle {
-                    window.focus(&fh);
+                    window.focus(&fh, cx);
                 }
                 cx.update_global::<GlobalTextSelection, _>(|sel, _| {
                     let was_same = sel.active_id == Some(block_id);
@@ -574,7 +567,7 @@ fn paint_line_handlers(
         };
         let idx = clamp_char_boundary(&text_down, raw);
         if let Some(fh) = cx.try_global::<GlobalTextSelection>().and_then(|s| s.workspace_focus.clone()) {
-            window.focus(&fh);
+            window.focus(&fh, cx);
         }
         cx.update_global::<GlobalTextSelection, _>(|sel, _| {
             sel.active_id = None;

@@ -814,7 +814,7 @@ impl SshWorkspace {
                     })
                     .collect()
             })
-            .track_scroll(self.host_scroll.clone())
+            .track_scroll(&self.host_scroll)
             .size_full(),
         )
     }

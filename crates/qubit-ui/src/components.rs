@@ -166,12 +166,14 @@ pub fn qubit_menu_style<E: Styled>(mut e: E, t: &QubitTheme) -> E {
         .font_family(FONT_SANS)
         .shadow(vec![
             gpui::BoxShadow {
+                inset: false,
                 color: crate::hexa(0x000000, shade * 0.35),
                 offset: gpui::point(gpui::px(0.0), gpui::px(1.0)),
                 blur_radius: gpui::px(3.0),
                 spread_radius: gpui::px(0.0),
             },
             gpui::BoxShadow {
+                inset: false,
                 color: crate::hexa(0x000000, shade),
                 offset: gpui::point(gpui::px(0.0), gpui::px(14.0)),
                 blur_radius: gpui::px(36.0),
@@ -362,7 +364,7 @@ pub fn menu_scroll(id: impl Into<ElementId>, max_h: f32, rows: impl IntoIterator
     let id: ElementId = id.into();
     let handle = MENU_SCROLLS.with(|m| m.borrow_mut().entry(id.clone()).or_default().clone());
     let view = handle.bounds().size.height;
-    let max = handle.max_offset().height;
+    let max = handle.max_offset().y;
     let geometry = (max > gpui::px(0.5) && view > gpui::px(0.0)).then(|| {
         let (view, max) = (f32::from(view), f32::from(max));
         let margin = 4.0;

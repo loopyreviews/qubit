@@ -1622,7 +1622,7 @@ impl Workspace {
                 if !was_exec || self.exec_session.is_none() {
                     self.start_exec_session(window, cx);
                 } else {
-                    window.focus(&self.exec_terminal.read(cx).focus_handle(cx));
+                    window.focus(&self.exec_terminal.read(cx).focus_handle(cx), cx);
                 }
             }
             InspectorTab::CrdInstances => {
@@ -1677,7 +1677,7 @@ impl Workspace {
         let (cols, rows) = self.exec_terminal.read(cx).size();
 
         self.exec_terminal.update(cx, |term, cx| term.reset(cx));
-        window.focus(&self.exec_terminal.read(cx).focus_handle(cx));
+        window.focus(&self.exec_terminal.read(cx).focus_handle(cx), cx);
         self.exec_status = ExecStatus::Connecting;
         self.exec_session_gen = self.exec_session_gen.wrapping_add(1);
 
@@ -1974,7 +1974,7 @@ impl Workspace {
         self.palette_query_gen = 0;
         self.palette_idx = 0;
         self.palette_input.update(cx, |i, cx| i.clear(cx));
-        window.focus(&self.palette_input.read(cx).focus_handle(cx));
+        window.focus(&self.palette_input.read(cx).focus_handle(cx), cx);
         cx.notify();
     }
 
@@ -2092,7 +2092,7 @@ impl Workspace {
                 }
             });
         } else {
-            window.focus(&self.focus_handle);
+            window.focus(&self.focus_handle, cx);
         }
         cx.notify();
     }
@@ -2458,7 +2458,7 @@ impl Workspace {
                 cx.notify();
             }
             PaletteItem::SwitchMode(on) => {
-                window.focus(&self.focus_handle);
+                window.focus(&self.focus_handle, cx);
                 self.set_ssh_mode(on, window, cx);
                 return;
             }
@@ -2471,7 +2471,7 @@ impl Workspace {
             PaletteItem::OpenAgents => self.agents_open(crate::agents::Tab::Access, cx),
             PaletteItem::OpenTerminal => self.kc_open_shell(window, cx),
             PaletteItem::Ssh(item) => {
-                window.focus(&self.focus_handle);
+                window.focus(&self.focus_handle, cx);
                 self.set_ssh_mode(true, window, cx);
                 self.ssh.update(cx, |s, cx| s.run_palette_item(item, window, cx));
                 cx.notify();
@@ -2479,7 +2479,7 @@ impl Workspace {
             }
             PaletteItem::Kb(item) => self.kb_execute(item, cx),
         }
-        window.focus(&self.focus_handle);
+        window.focus(&self.focus_handle, cx);
         cx.notify();
     }
 
@@ -2523,14 +2523,14 @@ impl Workspace {
         }
         if self.selected_uid.is_some() && self.inspector_tab == InspectorTab::Logs {
             self.log_search_open = true;
-            window.focus(&self.log_filter_input.read(cx).focus_handle(cx));
+            window.focus(&self.log_filter_input.read(cx).focus_handle(cx), cx);
             cx.notify();
             return;
         }
         if self.active_kind == ResourceKind::Overview {
             self.active_kind = ResourceKind::Pods;
         }
-        window.focus(&self.filter_input.read(cx).focus_handle(cx));
+        window.focus(&self.filter_input.read(cx).focus_handle(cx), cx);
         cx.notify();
     }
 
@@ -2594,7 +2594,7 @@ impl Workspace {
             self.log_search_open = false;
             self.log_filter_query.clear();
             self.log_filter_input.update(cx, |i, cx| i.clear(cx));
-            window.focus(&self.focus_handle);
+            window.focus(&self.focus_handle, cx);
         } else if !self.selected_uids.is_empty() {
             self.selected_uids.clear();
             self.selection_anchor = None;

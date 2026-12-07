@@ -430,6 +430,7 @@ fn app_block(
     let face_h = r.h - DEPTH;
     let scale = f32::from(window.rem_size()) / 16.0;
     let shadow = BoxShadow {
+        inset: false,
         color: if t.is_dark() { alpha(hex(0x000000), 0.55) } else { alpha(tone.side, 0.55) },
         offset: point(gpx(0.0), gpx(12.0 * scale)),
         blur_radius: gpx(22.0 * scale),

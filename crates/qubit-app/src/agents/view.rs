@@ -486,7 +486,7 @@ impl Workspace {
     fn render_approval(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = QubitTheme::of(cx);
         if !self.agents.focus.is_focused(window) {
-            window.focus(&self.agents.focus);
+            window.focus(&self.agents.focus, cx);
         }
         let p = tween("agents-approval-p", 1.0, Transition::OVERLAY, window);
         let more = self.agents.pending.len().saturating_sub(1);

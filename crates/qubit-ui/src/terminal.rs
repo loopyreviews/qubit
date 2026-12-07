@@ -22,7 +22,7 @@ use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable,
     FontStyle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render,
-    ScrollWheelEvent, SharedString, StrikethroughStyle, Styled, TextRun, UnderlineStyle, Window,
+    ScrollEvent, SharedString, StrikethroughStyle, Styled, TextRun, UnderlineStyle, Window,
     canvas, div, fill, font, point, px, rgba, size,
 };
 use std::cell::RefCell;
@@ -369,7 +369,7 @@ impl GhosttyTerminal {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.focus(&self.focus_handle);
+        window.focus(&self.focus_handle, cx);
         clear_active_selection(cx);
 
         let cell = self.pixel_to_cell(ev.position);
@@ -444,7 +444,7 @@ impl GhosttyTerminal {
 
     fn handle_scroll_wheel(
         &mut self,
-        ev: &ScrollWheelEvent,
+        ev: &ScrollEvent,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -889,7 +889,7 @@ impl Render for GhosttyTerminal {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_mouse_down))
             .on_mouse_move(cx.listener(Self::handle_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
-            .on_scroll_wheel(cx.listener(Self::handle_scroll_wheel))
+            .on_scroll(cx.listener(Self::handle_scroll_wheel))
             .child(
                 canvas(
                     move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
@@ -993,7 +993,7 @@ impl Render for GhosttyTerminal {
                                 &row.runs,
                                 None,
                             );
-                            let _ = shaped.paint(point(origin.x, y), line_h, window, cx);
+                            let _ = shaped.paint(point(origin.x, y), line_h, gpui::TextAlign::Left, None, window, cx);
                         }
 
                         // 4. Paint Ghostty cursor

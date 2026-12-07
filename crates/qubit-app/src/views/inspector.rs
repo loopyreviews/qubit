@@ -1098,7 +1098,7 @@ impl Workspace {
                                     .hover(|s| s.bg(alpha(t.obsidian_ink, 0.12)))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.exec_terminal.update(cx, |term, cx| term.reset(cx));
-                                        window.focus(&this.exec_terminal.read(cx).focus_handle(cx));
+                                        window.focus(&this.exec_terminal.read(cx).focus_handle(cx), cx);
                                         cx.notify();
                                     }))
                                     .child(qubit_icon("trash", 12.0, alpha(t.obsidian_ink, 0.65))),
@@ -1165,7 +1165,7 @@ impl Workspace {
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.exec_terminal
                                         .update(cx, |term, cx| term.scroll_to_bottom(cx));
-                                    window.focus(&this.exec_terminal.read(cx).focus_handle(cx));
+                                    window.focus(&this.exec_terminal.read(cx).focus_handle(cx), cx);
                                     cx.notify();
                                 }))
                                 .child(qubit_icon("arrow-down", 12.0, t.obsidian))

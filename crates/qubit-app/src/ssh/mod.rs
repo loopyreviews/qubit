@@ -971,7 +971,7 @@ impl SshWorkspace {
     }
 
     pub fn focus(&self, f: F, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.inputs[&f].read(cx).focus_handle(cx));
+        window.focus(&self.inputs[&f].read(cx).focus_handle(cx), cx);
     }
 
     pub fn is_focused(&self, f: F, window: &Window, cx: &App) -> bool {
@@ -1026,7 +1026,7 @@ impl SshWorkspace {
             self.answer_prompt(false, window, cx);
         } else if f == F::Filter {
             if self.filter.is_empty() {
-                window.blur();
+                window.blur(cx);
             }
             self.set_val(F::Filter, "", cx);
             self.filter.clear();

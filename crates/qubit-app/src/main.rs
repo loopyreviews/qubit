@@ -17,7 +17,7 @@ mod views;
 mod workspace;
 
 use gpui::{
-    App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, px,
+    App, AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, point, px,
     size,
 };
 use qubit_ui::{Assets, Mode};
@@ -100,7 +100,7 @@ fn main() {
         _ => None,
     };
 
-    Application::new().with_assets(Assets).run(move |cx: &mut App| {
+    gpui_platform::application().with_assets(Assets).run(move |cx: &mut App| {
         qubit_ui::init(cx, forced_mode.unwrap_or(Mode::Light));
         workspace::bind_keys(cx);
         columns::init(cx);
@@ -132,20 +132,20 @@ fn main() {
             ..Default::default()
         };
 
-        cx.open_window(options, |window, cx| {
+        cx.open_window(options, move |window, cx| {
             let mode = forced_mode.unwrap_or_else(|| Mode::from_appearance(window.appearance()));
             qubit_ui::set_mode(cx, mode);
             let view = cx.new(|cx| Workspace::new(window, cx));
             view.update(cx, |ws, cx| ws.start(cx));
             if !quiet {
                 let fh = view.read(cx).focus_handle.clone();
-                window.focus(&fh);
+                window.focus(&fh, cx);
             }
             view
         })
-        .expect("Qubit window opens");
+        .detach_and_log_err(cx);
 
-        cx.on_window_closed(|cx| {
+        cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
             }

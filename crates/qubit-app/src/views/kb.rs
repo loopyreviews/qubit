@@ -918,7 +918,7 @@ impl Workspace {
         }
         let is_colon = ev.keystroke.key_char.as_deref() == Some(":")
             || (ev.keystroke.key == ";" && ev.keystroke.modifiers.shift);
-        if !is_colon || ev.keystroke.modifiers.secondary() || ev.keystroke.modifiers.control {
+        if !is_colon || ev.keystroke.modifiers.secondary(cx) || ev.keystroke.modifiers.control {
             return;
         }
         // Only when no text field has focus.

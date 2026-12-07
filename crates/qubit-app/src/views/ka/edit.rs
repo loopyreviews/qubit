@@ -137,7 +137,7 @@ impl Workspace {
 
     pub(crate) fn ka_cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ka.edit = None;
-        window.focus(&self.focus_handle);
+        window.focus(&self.focus_handle, cx);
         cx.notify();
     }
 
@@ -243,7 +243,7 @@ impl Workspace {
             last: None,
             _watch: watch,
         });
-        window.focus(&self.focus_handle);
+        window.focus(&self.focus_handle, cx);
         cx.notify();
     }
 
@@ -467,7 +467,7 @@ impl Workspace {
     /// Focus the editor once it's on screen (after Edit is chosen from a menu).
     pub(crate) fn ka_focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
         let fh = self.ka.editor.read(cx).focus_handle(cx);
-        window.focus(&fh);
+        window.focus(&fh, cx);
     }
 }
 

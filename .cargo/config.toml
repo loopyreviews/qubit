@@ -12,7 +12,6 @@ GHOSTTY_VT_PREBUILT_MSVC = "1"
 # gpui 0.2.2 with Qubit's patch (vendor/gpui/QUBIT.md). Here rather than in Cargo.toml so the
 # web and server Docker builds, which don't build gpui or copy vendor/, aren't affected.
 [patch.crates-io]
-gpui = { path = "vendor/gpui" }
 # xattr 0.2.3 (through gpui's HTTP client) names libc::ENOATTR, which libc 0.2.190 no longer has on
 # Linux; the copy uses ENODATA there (vendor/xattr/QUBIT.md).
 xattr = { path = "vendor/xattr" }

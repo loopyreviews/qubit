@@ -257,7 +257,7 @@ impl Workspace {
     fn kc_focus_active_run(&self, window: &mut Window, cx: &mut Context<Self>) {
         let dock = &self.kc.dock;
         if let Some(RunBody::Terminal { term, .. }) = dock.runs.get(dock.active).map(|r| &r.body) {
-            window.focus(&term.read(cx).focus_handle(cx));
+            window.focus(&term.read(cx).focus_handle(cx), cx);
         }
     }
 
@@ -421,7 +421,7 @@ impl Workspace {
         if let Err(e) = &spawned {
             term.update(cx, |t, cx| t.write_local_notice(&format!("Could not start {program}: {e}"), cx));
         }
-        window.focus(&term.read(cx).focus_handle(cx));
+        window.focus(&term.read(cx).focus_handle(cx), cx);
         self.kc.dock.runs.push(Run {
             id,
             plugin: name,
@@ -912,12 +912,14 @@ fn raised<E: Styled>(d: E, lift: f32, zoom: f32, t: &QubitTheme) -> E {
     ))
     .shadow(vec![
         gpui::BoxShadow {
+            inset: false,
             color: alpha(hex(0x000000), 0.5),
             offset: gpui::point(z(0.0), z(1.0)),
             blur_radius: z(2.0),
             spread_radius: z(0.0),
         },
         gpui::BoxShadow {
+            inset: false,
             color: alpha(hex(0x000000), 0.32 * lift.min(1.3)),
             offset: gpui::point(z(0.0), z(3.0 * lift)),
             blur_radius: z(8.0 * lift),

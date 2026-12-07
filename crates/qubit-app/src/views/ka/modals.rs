@@ -91,7 +91,7 @@ fn val(input: &Entity<QubitInput>, cx: &gpui::App) -> String {
 
 fn focus_input(input: &Entity<QubitInput>, window: &mut Window, cx: &mut Context<Workspace>) {
     let fh = input.read(cx).focus_handle(cx);
-    window.focus(&fh);
+    window.focus(&fh, cx);
 }
 
 fn set_input(input: &Entity<QubitInput>, text: &str, cx: &mut Context<Workspace>) {
@@ -145,7 +145,7 @@ impl Workspace {
         self.ka.modal = Some(m);
         match focus {
             Some(f) => focus_input(&f, window, cx),
-            None => window.focus(&self.focus_handle),
+            None => window.focus(&self.focus_handle, cx),
         }
         cx.notify();
     }
@@ -155,7 +155,7 @@ impl Workspace {
             self.ka.last_modal = Some(m);
         }
         self.ka.dropdown = false;
-        window.focus(&self.focus_handle);
+        window.focus(&self.focus_handle, cx);
         cx.notify();
     }
 

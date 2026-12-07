@@ -437,7 +437,7 @@ impl Workspace {
             UiEvent::Withdraw(id) => {
                 self.agents.pending.retain(|p| p.id != id);
                 if self.agents.pending.is_empty() {
-                    self.agents_restore_focus(window);
+                    self.agents_restore_focus(window, cx);
                 }
             }
             UiEvent::NeedsUnlock => {
@@ -457,9 +457,9 @@ impl Workspace {
         cx.notify();
     }
 
-    fn agents_restore_focus(&mut self, window: &mut Window) {
+    fn agents_restore_focus(&mut self, window: &mut Window, cx: &mut gpui::App) {
         if let Some(f) = self.agents.return_focus.take() {
-            window.focus(&f);
+            window.focus(&f, cx);
         }
     }
 
@@ -469,7 +469,7 @@ impl Workspace {
             let _ = tx.send(answer);
         }
         if self.agents.pending.is_empty() {
-            self.agents_restore_focus(window);
+            self.agents_restore_focus(window, cx);
         }
         cx.notify();
     }

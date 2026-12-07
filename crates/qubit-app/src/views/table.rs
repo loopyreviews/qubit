@@ -901,7 +901,7 @@ impl Workspace {
                                                         move |ev: &MouseDownEvent, _window, cx| {
                                                             ent_down.update(cx, |this, cx| {
                                                                 this.popover = ActivePopover::None;
-                                                                if ev.modifiers.secondary() {
+                                                                if ev.modifiers.secondary(cx) {
                                                                     if !this
                                                                         .selected_uids
                                                                         .remove(&uid_down)
@@ -977,7 +977,7 @@ impl Workspace {
                                                     .on_mouse_up(
                                                         MouseButton::Left,
                                                         move |ev, window, cx| {
-                                                            if ev.modifiers.secondary()
+                                                            if ev.modifiers.secondary(cx)
                                                                 || ev.modifiers.shift
                                                             {
                                                                 return;
@@ -1333,7 +1333,7 @@ impl Workspace {
                                 .collect()
                         })
                         .size_full()
-                        .track_scroll(self.table_scroll.clone()),
+                        .track_scroll(&self.table_scroll),
                             )
                             .into_any_element()
                     })

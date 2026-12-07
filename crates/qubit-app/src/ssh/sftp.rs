@@ -563,7 +563,7 @@ impl SshWorkspace {
         if let Some(st) = self.sftp.as_mut() {
             st.path_edit = false;
         }
-        window.blur();
+        window.blur(cx);
         cx.notify();
     }
 
@@ -808,7 +808,7 @@ impl SshWorkspace {
             empty_state("folder", "Empty folder", Some("Drop files here to upload.".into()), None, &t).into_any_element()
         } else {
             uniform_list("sftp-list", count, cx.processor(|this, range, window, cx| this.sftp_rows(range, window, cx)))
-                .track_scroll(scroll)
+                .track_scroll(&scroll)
                 .flex_1()
                 .min_h_0()
                 .py(px(4.0))
@@ -938,7 +938,7 @@ impl SshWorkspace {
                         let Some(st) = this.sftp.as_mut() else { return };
                         st.row_pressed = true;
                         st.menu = None;
-                        if ev.modifiers.secondary() {
+                        if ev.modifiers.secondary(cx) {
                             if !st.selected.remove(&n_down) {
                                 st.selected.insert(n_down.clone());
                             }
@@ -968,7 +968,7 @@ impl SshWorkspace {
                         }
                     }))
                     .on_mouse_up(MouseButton::Left, cx.listener(move |this, ev: &MouseUpEvent, _, cx| {
-                        if ev.modifiers.secondary() || ev.modifiers.shift {
+                        if ev.modifiers.secondary(cx) || ev.modifiers.shift {
                             return;
                         }
                         let Some(st) = this.sftp.as_mut() else { return };
@@ -982,7 +982,7 @@ impl SshWorkspace {
                         cx.notify();
                     }))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
-                        if ev.click_count() >= 2 && !ev.modifiers().secondary() && !ev.modifiers().shift {
+                        if ev.click_count() >= 2 && !ev.modifiers().secondary(cx) && !ev.modifiers().shift {
                             this.sftp_open_entry(&entry, cx);
                         }
                     }))

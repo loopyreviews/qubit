@@ -6,7 +6,7 @@ use crate::clusters::{CLUSTER_COLORS, CLUSTER_ICONS, CLUSTER_PRESETS, auto_look,
 use crate::ssh::widgets::{Tone, btn, field, form_field, host_squircle, parse_color};
 use crate::workspace::Workspace;
 use gpui::{
-    AnyElement, Context, Corner, Focusable, SharedString, Window, anchored, deferred, div, prelude::*,
+    AnyElement, Context, Anchor, Focusable, SharedString, Window, anchored, deferred, div, prelude::*,
 };
 use qubit_kube::KubeContextInfo;
 use qubit_ui::{QubitTheme, Transition, alpha, qubit_icon, spx as px, tween_from};
@@ -37,14 +37,14 @@ impl Workspace {
         self.settings.cluster_edit = Some(name);
         self.settings.cluster_edit_gen += 1;
         self.settings.dropdown = None;
-        window.focus(&self.settings.cluster_name.read(cx).focus_handle(cx));
+        window.focus(&self.settings.cluster_name.read(cx).focus_handle(cx), cx);
         cx.notify();
     }
 
     pub(crate) fn close_cluster_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(name) = self.settings.cluster_edit.take() {
             self.settings.cluster_edit_closed = Some((name, Instant::now()));
-            window.focus(&self.settings.focus);
+            window.focus(&self.settings.focus, cx);
             cx.notify();
         }
     }
@@ -76,7 +76,7 @@ impl Workspace {
                     div().absolute().top(px(36.0)).right_0().child(
                         deferred(
                             anchored()
-                                .anchor(Corner::TopRight)
+                                .anchor(Anchor::TopRight)
                                 .snap_to_window_with_margin(gpui::px(8.0))
                                 .child(self.cluster_editor(&info, window, cx)),
                         )
@@ -270,7 +270,7 @@ impl Workspace {
                                 this.clear_cluster_image(&ctx_reset, cx);
                                 this.set_cluster_look(&ctx_reset, cx, |l| *l = Default::default());
                                 this.settings.cluster_name.update(cx, |i, cx| i.set_text("", cx));
-                                window.focus(&this.settings.cluster_name.read(cx).focus_handle(cx));
+                                window.focus(&this.settings.cluster_name.read(cx).focus_handle(cx), cx);
                             }))
                             .child(qubit_icon("arrow-back-up", 13.0, t.ink_soft))
                             .child("Reset"),

@@ -5,7 +5,7 @@
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, EventEmitter, FocusHandle, Focusable,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    ScrollWheelEvent, SharedString, TextRun, Window, canvas, div, fill, font, point, prelude::*,
+    ScrollEvent, SharedString, TextRun, Window, canvas, div, fill, font, point, prelude::*,
     px, size,
 };
 use qubit_ui::syntax::yaml_line_highlights_at;
@@ -578,7 +578,7 @@ impl CodeEditor {
     }
 
     fn on_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus);
+        window.focus(&self.focus, cx);
         let p = self.pos_at(ev.position);
         if ev.click_count == 2 {
             self.buf.select_word_at(p);
@@ -617,7 +617,7 @@ impl CodeEditor {
         cx.notify();
     }
 
-    fn on_scroll(&mut self, ev: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_scroll(&mut self, ev: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let lh = px(self.layout.borrow().line_h);
         let d = ev.delta.pixel_delta(lh);
         self.scroll_y -= f32::from(d.y);
@@ -638,7 +638,7 @@ impl CodeEditor {
         // word (⌥ on macOS), and Ctrl+Home/End reach the ends of the document.
         let mac = cfg!(target_os = "macos");
         let word = m.alt || (!mac && m.control);
-        let command = m.secondary() && (mac || !matches!(key, "left" | "right" | "backspace" | "home" | "end"));
+        let command = m.secondary(cx) && (mac || !matches!(key, "left" | "right" | "backspace" | "home" | "end"));
         if command {
             match key {
                 "a" => self.buf.select_all(),
@@ -856,7 +856,7 @@ impl Render for CodeEditor {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_scroll_wheel(cx.listener(Self::on_scroll))
+            .on_scroll(cx.listener(Self::on_scroll))
             .child(
                 canvas(
                     move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
@@ -935,7 +935,7 @@ impl Render for CodeEditor {
                                 None,
                             );
                             let x = f32::from(bounds.origin.x) + l.text_x - 14.0 - f32::from(shaped.width);
-                            let _ = shaped.paint(point(px(x), px(y_of(i))), px(l.line_h), window, cx);
+                            let _ = shaped.paint(point(px(x), px(y_of(i))), px(l.line_h), gpui::TextAlign::Left, None, window, cx);
                         }
                         window.with_content_mask(Some(gpui::ContentMask { bounds: text_bounds }), |window| {
                             // Selection.
@@ -961,7 +961,7 @@ impl Render for CodeEditor {
                                 let line = shown(line);
                                 let runs = runs_for(&line, yaml, &t);
                                 let shaped = window.text_system().shape_line(SharedString::from(line.into_owned()), font_size, &runs, None);
-                                let _ = shaped.paint(point(px(text_left - scroll_x), px(y_of(i))), px(l.line_h), window, cx);
+                                let _ = shaped.paint(point(px(text_left - scroll_x), px(y_of(i))), px(l.line_h), gpui::TextAlign::Left, None, window, cx);
                             }
                             // Cursor.
                             if focused && cursor.line >= first && cursor.line < last {

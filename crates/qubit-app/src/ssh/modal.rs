@@ -173,16 +173,16 @@ impl SshWorkspace {
     pub fn focus_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.sheet_focus.is_focused(window) {
             self.sheet_return = window.focused(cx);
-            window.focus(&self.sheet_focus);
+            window.focus(&self.sheet_focus, cx);
         }
     }
 
     /// Hand focus back from a closed sheet to where it was.
-    pub fn unfocus_sheet(&mut self, window: &mut Window) {
+    pub fn unfocus_sheet(&mut self, window: &mut Window, cx: &mut gpui::App) {
         if let Some(back) = self.sheet_return.take()
             && self.sheet_focus.is_focused(window)
         {
-            window.focus(&back);
+            window.focus(&back, cx);
         }
     }
 
@@ -190,7 +190,7 @@ impl SshWorkspace {
         if let Some(m) = self.modal.take() {
             self.last_modal = Some(m);
         }
-        self.unfocus_sheet(window);
+        self.unfocus_sheet(window, cx);
         self.dropdown = None;
         if self.view == super::SshView::Terminal {
             self.focus_active_terminal(window, cx);

@@ -223,7 +223,7 @@ impl KaState {
                 }
                 cx.notify();
             }
-            CodeEditorEvent::Escape => window.focus(&this.focus_handle),
+            CodeEditorEvent::Escape => window.focus(&this.focus_handle, cx),
         }));
         subs.push(cx.on_app_quit(|ws, _| {
             ws.ka_shutdown();
@@ -652,7 +652,7 @@ impl Workspace {
     pub(crate) fn ka_start_node_shell(&mut self, row: ResourceRow, window: &mut Window, cx: &mut Context<Self>) {
         let (ctx, demo) = (self.active_context_name(), self.is_demo_active());
         self.exec_terminal.update(cx, |term, cx| term.reset(cx));
-        window.focus(&self.exec_terminal.read(cx).focus_handle(cx));
+        window.focus(&self.exec_terminal.read(cx).focus_handle(cx), cx);
         self.exec_status = crate::workspace::ExecStatus::Connecting;
         self.exec_session_gen = self.exec_session_gen.wrapping_add(1);
         let session_gen = self.exec_session_gen;

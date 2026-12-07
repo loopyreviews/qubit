@@ -370,7 +370,7 @@ impl SettingsUi {
                 } else {
                     this.settings.query.clear();
                     this.settings.search.update(cx, |i, cx| i.clear(cx));
-                    window.focus(&this.settings.focus);
+                    window.focus(&this.settings.focus, cx);
                     cx.notify();
                 }
             }),
@@ -415,7 +415,7 @@ impl Workspace {
         if let Some(p) = page {
             self.settings_go(p, cx);
         }
-        window.focus(&self.settings.focus);
+        window.focus(&self.settings.focus, cx);
         cx.notify();
     }
 
@@ -424,7 +424,7 @@ impl Workspace {
         self.settings.cluster_edit = None;
         self.settings.open = false;
         self.settings.dropdown = None;
-        window.focus(&self.focus_handle);
+        window.focus(&self.focus_handle, cx);
         cx.notify();
     }
 
@@ -489,7 +489,7 @@ impl Workspace {
                 self.settings.recording = keymap::commands().into_iter().find(|c| c.id == id).map(|c| c.id);
             }
             self.refresh_kube_files();
-            window.focus(&self.settings.focus);
+            window.focus(&self.settings.focus, cx);
             // QUBIT_SETTINGS_CLUSTER=<context> opens that context's name and icon editor.
             if let Ok(ctx) = std::env::var("QUBIT_SETTINGS_CLUSTER") {
                 self.open_cluster_editor(ctx, window, cx);

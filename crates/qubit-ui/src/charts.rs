@@ -243,7 +243,7 @@ pub fn grafana_radial_gauge(
                 }
                 let lh = size * 1.2;
                 let origin = Point::new(px(cx - f32::from(line.width) * 0.5), px(cy - lh * 0.5));
-                let _ = line.paint(origin, px(lh), window, app);
+                let _ = line.paint(origin, px(lh), gpui::TextAlign::Left, None, window, app);
             }
         },
     )

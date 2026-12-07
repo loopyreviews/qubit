@@ -97,7 +97,7 @@ enum Finish {
 impl Workspace {
     pub fn open_tour(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tour = Some(Tour { step: 0, from: 0, moves: 0 });
-        window.focus(&self.tour_focus);
+        window.focus(&self.tour_focus, cx);
         cx.notify();
     }
 
@@ -159,13 +159,13 @@ impl Workspace {
             self.ssh.update(cx, |s, _| s.onboarding.sign_in = sign_in);
             self.set_ssh_mode(true, window, cx);
         }
-        window.focus(&self.focus_handle);
+        window.focus(&self.focus_handle, cx);
         cx.notify();
     }
 
     pub(crate) fn render_tour(&mut self, tour: Tour, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.tour_focus.is_focused(window) {
-            window.focus(&self.tour_focus);
+            window.focus(&self.tour_focus, cx);
         }
         let t = QubitTheme::of(cx);
         let mode = if t.is_dark() { "dark" } else { "light" };

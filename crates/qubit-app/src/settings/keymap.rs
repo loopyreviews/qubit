@@ -51,7 +51,7 @@ pub struct Command {
     pub group: &'static str,
     pub defaults: &'static [&'static str],
     pub scope: Scope,
-    make: fn(&str, Option<&str>) -> KeyBinding,
+    make: fn(&str, Option<&str>, &App) -> Option<KeyBinding>,
 }
 
 macro_rules! cmd {
@@ -62,7 +62,10 @@ macro_rules! cmd {
             group: $group,
             defaults: &[$($k),*],
             scope: Scope::$scope,
-            make: |ks, ctx| KeyBinding::new(ks, $action, ctx),
+            make: |ks, ctx, cx| {
+                let pred = ctx.and_then(|c| gpui::KeyBindingContextPredicate::parse(c).ok()).map(std::rc::Rc::new);
+                KeyBinding::load(ks, Box::new($action), pred, false, None, cx).ok()
+            },
         }
     };
 }
@@ -181,16 +184,16 @@ pub fn bind_all(cx: &mut App, overrides: &BTreeMap<String, String>) {
     for c in commands() {
         for ks in effective(&c, overrides) {
             // A key that no longer parses (hand-edited prefs) is skipped, not a crash.
-            if Keystroke::parse(&ks).is_ok() {
-                bindings.push((c.make)(&ks, c.scope.context()));
+            if Keystroke::parse_with_os(&ks, crate::settings::keymap::host_os()).is_ok() {
+                bindings.extend((c.make)(&ks, c.scope.context(), cx));
             }
         }
         if !overrides.contains_key(c.id) {
             for d in c.defaults {
                 if let Some(plain) = secondary_plain(d, &native(d, c.scope)) {
                     let ctx = format!("{} && !GhosttyTerminal && !CodeEditor", c.scope.context().unwrap_or("QubitWorkspace"));
-                    if Keystroke::parse(&plain).is_ok() {
-                        bindings.push((c.make)(&plain, Some(&ctx)));
+                    if Keystroke::parse_with_os(&plain, crate::settings::keymap::host_os()).is_ok() {
+                        bindings.extend((c.make)(&plain, Some(&ctx), cx));
                     }
                 }
             }
@@ -227,7 +230,7 @@ pub fn conflicts(cmd: &Command, all: &[Command], overrides: &BTreeMap<String, St
 
 /// A keystroke as macOS writes it: ⌃⌥⇧⌘ then the key. On Windows and Linux: Ctrl+Shift+K.
 pub fn pretty(ks: &str) -> String {
-    let Ok(k) = Keystroke::parse(ks) else { return ks.to_string() };
+    let Ok(k) = Keystroke::parse_with_os(ks, crate::settings::keymap::host_os()) else { return ks.to_string() };
     let m = k.modifiers;
     if !cfg!(target_os = "macos") {
         let mut parts: Vec<String> = Vec::new();
@@ -291,6 +294,16 @@ pub fn pretty(ks: &str) -> String {
     out
 }
 
+pub(crate) fn host_os() -> gpui::OperatingSystem {
+    if cfg!(target_os = "macos") {
+        gpui::OperatingSystem::Mac
+    } else if cfg!(windows) {
+        gpui::OperatingSystem::Windows
+    } else {
+        gpui::OperatingSystem::Linux
+    }
+}
+
 /// A recorded keystroke in the keymap's own spelling, or None for a bare modifier.
 pub fn record(k: &Keystroke) -> Option<String> {
     if matches!(k.key.as_str(), "shift" | "control" | "alt" | "platform" | "function" | "fn" | "") {
@@ -298,7 +311,7 @@ pub fn record(k: &Keystroke) -> Option<String> {
     }
     let mut k = k.clone();
     k.key_char = None;
-    Some(k.unparse())
+    Some(k.unparse(host_os()))
 }
 
 #[cfg(test)]
@@ -313,7 +326,7 @@ mod tests {
             assert!(ids.insert(c.id), "duplicate id {}", c.id);
             assert!(GROUPS.contains(&c.group), "unknown group {}", c.group);
             for k in c.defaults {
-                assert!(Keystroke::parse(k).is_ok(), "{k}");
+                assert!(Keystroke::parse_with_os(k, crate::settings::keymap::host_os()).is_ok(), "{k}");
             }
         }
     }
