@@ -7,31 +7,38 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f4f4f5" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f5f5f4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0c0c0d" media="(prefers-color-scheme: dark)" />
     <title>Qubit</title>
     <link rel="icon" href="icon.png" />
     <link rel="apple-touch-icon" href="icon.png" />
     <style>
+      /* The app's own theme colours (qubit-ui/src/theme.rs): paper, muted, brand mark/sliver/ink. */
       :root {
-        --bg: #f4f4f5;
-        --ink: #18181b;
-        --muted: #71717a;
-        --track: #e4e4e7;
-        --fill: #18181b;
-        --button: #18181b;
+        --bg: #f5f5f4;
+        --ink: #181d16;
+        --muted: #737b6f;
+        --track: rgba(24, 29, 22, 0.08);
+        --fill: #4a9ae0;
+        --mark: #4a9ae0;
+        --sliver: #a8d0f6;
+        --wordmark: #16305a;
+        --key: rgba(24, 29, 22, 0.07);
+        --button: #181d16;
         --button-ink: #ffffff;
         font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #0f0f10;
-          --ink: #f4f4f5;
-          --muted: #a1a1aa;
-          --track: #27272a;
-          --fill: #f4f4f5;
-          --button: #f4f4f5;
-          --button-ink: #18181b;
+          --bg: #0c0c0d;
+          --ink: #f0f0f2;
+          --muted: #8e8e94;
+          --track: #1e1e21;
+          --sliver: #2a6fb8;
+          --wordmark: #b5d6f7;
+          --key: #1e1e21;
+          --button: #f0f0f2;
+          --button-ink: #0c0c0d;
         }
       }
       html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
@@ -40,23 +47,41 @@
       #loader {
         position: fixed; inset: 0; z-index: 10;
         display: flex; flex-direction: column; align-items: center; justify-content: center;
-        gap: 28px; padding: 0 16px;
+        padding: 0 16px;
         background: var(--bg); color: var(--ink);
         transition: opacity 220ms ease;
+        -webkit-user-select: none; user-select: none;
       }
       #loader.gone { opacity: 0; pointer-events: none; }
       #loader.hidden { display: none; }
-      #loader img { width: 64px; height: 64px; border-radius: 15px; }
-      #progress { width: min(240px, 100%); display: flex; flex-direction: column; gap: 10px; }
-      #track { height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; }
+
+      /* qubit_lockup(): the mark at 1.05x the wordmark's height, 0.12x apart. */
+      #brand { display: flex; align-items: center; gap: 5px; margin-bottom: 40px; }
+      #brand .mark { width: 42px; height: 42px; }
+      #brand .word { width: 89px; height: 40px; fill: var(--wordmark); }
+      #brand .face { fill: var(--mark); }
+      #brand .sliver { fill: var(--sliver); }
+
+      #progress { width: min(320px, 100%); height: 8px; border-radius: 999px; background: var(--track); overflow: hidden; }
       #fill {
         height: 100%; width: 100%; border-radius: inherit; background: var(--fill);
         transform-origin: left; transform: scaleX(0); transition: transform 120ms linear;
       }
       #loader[data-state="boot"] #progress { visibility: hidden; }
-      #loader[data-state="start"] #fill { transform: scaleX(1); }
-      #row { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-      #label { font-weight: 500; color: var(--ink); }
+      #loader[data-state="start"] #fill { transform: scaleX(1); transition-duration: 300ms; }
+
+      /* One tip at a time; the next rolls up from below like the Group by label. */
+      #tip { position: relative; width: 100%; max-width: 420px; height: 24px; margin-top: 28px; overflow: hidden; }
+      #tip .line {
+        position: absolute; inset: 0;
+        display: flex; align-items: center; justify-content: center; gap: 5px;
+        font-size: 14px; color: var(--muted); white-space: nowrap; will-change: transform, opacity;
+      }
+      #tip.rolling .line { filter: url(#smear); }
+      kbd {
+        font: inherit; font-size: 12px; font-weight: 600; color: var(--ink);
+        min-width: 10px; padding: 1px 6px; border-radius: 5px; background: var(--key); text-align: center;
+      }
 
       #failed { display: none; flex-direction: column; align-items: center; gap: 6px; text-align: center; max-width: 320px; }
       #failed h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
@@ -65,24 +90,31 @@
         font: inherit; font-size: 14px; font-weight: 600; height: 36px; padding: 0 18px;
         border: 0; border-radius: 999px; background: var(--button); color: var(--button-ink); cursor: pointer;
       }
-      #loader[data-state="error"] #progress { display: none; }
+      #loader[data-state="error"] #progress, #loader[data-state="error"] #tip { display: none; }
       #loader[data-state="error"] #failed { display: flex; }
-      @media (prefers-reduced-motion: reduce) { #loader, #fill { transition: none; } }
+      @media (prefers-reduced-motion: reduce) { #loader, #fill { transition: none !important; } }
     </style>
   </head>
   <body>
     <div id="loader" data-state="boot">
-      <img src="icon.png" alt="Qubit" />
-      <div id="progress">
-        <div id="track"><div id="fill"></div></div>
-        <div id="row"><span id="label">Starting</span><span id="pct"></span></div>
+      <!-- scripts/build-web.sh inlines the paths from qubit-ui/assets/brand, so the logo paints
+           with the page instead of popping in. -->
+      <div id="brand" role="img" aria-label="Qubit">
+        <svg class="mark" viewBox="224 224 576 576" aria-hidden="true"><g class="face">__QUBIT_MARK_FACE__</g><g class="sliver">__QUBIT_MARK_SLIVER__</g></svg>
+        <svg class="word" viewBox="46 -2245 7433 3353" aria-hidden="true">__QUBIT_WORDMARK__</svg>
       </div>
+      <div id="progress"><div id="fill"></div></div>
+      <div id="tip" aria-live="polite"></div>
       <div id="failed">
         <h1 id="title">Can’t reach your Mac</h1>
         <p id="reason"></p>
         <button type="button" id="retry" onclick="location.reload()">Retry</button>
       </div>
     </div>
+    <!-- A vertical-only blur: the motion smear on a tip while it rolls. -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <filter id="smear" x="-2%" y="-60%" width="104%" height="220%"><feGaussianBlur id="smear-blur" stdDeviation="0 0" /></filter>
+    </svg>
     <script type="module">
       // scripts/build-web.sh fills these in: content-hashed names, so a cached copy is only ever
       // replaced by a different build, and the wasm's size before compression (the browser hands
@@ -94,11 +126,82 @@
 
       const loader = document.getElementById("loader");
       const fill = document.getElementById("fill");
-      const label = document.getElementById("label");
-      const pct = document.getElementById("pct");
+
+      // Tips. Shortcuts only where there's a keyboard; ⌘ on Apple, Ctrl elsewhere (as GPUI maps cmd).
+      const keyboard = matchMedia("(pointer: fine)").matches;
+      const mod = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘" : "Ctrl";
+      const k = (...keys) => keys.map((x) => `<kbd>${x}</kbd>`).join("");
+      const TIPS = [
+        "Open a pod to read its logs, YAML and events",
+        "Switch clusters from the picker at the top",
+        "Pick a namespace to narrow every list",
+        "Use Group by to split a list by namespace",
+        "Add kubeconfigs from the profile menu",
+        "Choose light or dark in Settings",
+        ...(keyboard
+          ? [
+              `Press ${k(mod, "K")} to jump to any pod or action`,
+              `Press ${k(mod, "B")} to show or hide the sidebar`,
+              `Press ${k(mod, "⇧", "L")} to switch light and dark`,
+              "Drag a column’s edge to resize it",
+            ]
+          : []),
+      ];
+      for (let i = TIPS.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [TIPS[i], TIPS[j]] = [TIPS[j], TIPS[i]];
+      }
+
+      // The reel: Ease::SWIFT, cubic-bezier(0.16, 1, 0.3, 1), with the Group by label's curves
+      // for opacity and blur (views/table.rs).
+      const reel = document.getElementById("tip");
+      const smear = document.getElementById("smear-blur");
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const bez = (a, b, t) => 3 * (1 - t) ** 2 * t * a + 3 * (1 - t) * t * t * b + t ** 3;
+      const swift = (x) => {
+        let lo = 0, hi = 1, t = x;
+        for (let n = 0; n < 24; n++) { t = (lo + hi) / 2; bez(0.16, 0.3, t) < x ? (lo = t) : (hi = t); }
+        return bez(1, 1, t);
+      };
+      const line = (html) => {
+        const el = document.createElement("div");
+        el.className = "line";
+        el.innerHTML = html;
+        reel.append(el);
+        return el;
+      };
+      let at = 0;
+      let shown = line(TIPS[0]);
+      function roll() {
+        if (loader.dataset.state === "error" || loader.classList.contains("gone")) return;
+        at = (at + 1) % TIPS.length;
+        const prev = shown;
+        const next = (shown = line(TIPS[at]));
+        if (still) { prev.remove(); return; }
+        const h = reel.clientHeight, t0 = performance.now(), ms = 360;
+        reel.classList.add("rolling");
+        const frame = (now) => {
+          const x = Math.min((now - t0) / ms, 1), p = swift(x);
+          const blur = (1 - Math.abs(2 * p - 1)) ** 0.6;
+          prev.style.transform = `translateY(${-p * h}px)`;
+          prev.style.opacity = (1 - p) ** 0.8;
+          next.style.transform = `translateY(${(1 - p) * h}px)`;
+          next.style.opacity = p ** 0.7;
+          smear.setAttribute("stdDeviation", `0 ${(blur * 2.4).toFixed(2)}`);
+          if (x < 1) return requestAnimationFrame(frame);
+          prev.remove();
+          reel.classList.remove("rolling");
+          smear.setAttribute("stdDeviation", "0 0");
+        };
+        next.style.transform = `translateY(${h}px)`;
+        next.style.opacity = 0;
+        requestAnimationFrame(frame);
+      }
+      const ticker = setInterval(roll, 3200);
 
       // The host's reasons are log-style ("open Qubit through `tailscale serve`"): make a sentence.
       function fail(reason, title = "Can’t reach your Mac", action = "Retry") {
+        clearInterval(ticker);
         document.getElementById("title").textContent = title;
         document.getElementById("retry").textContent = action;
         loader.classList.remove("gone", "hidden");
@@ -119,8 +222,6 @@
 
         const older = cache ? (await cache.keys()).filter((r) => !r.url.endsWith("/" + WASM)) : [];
         loader.dataset.state = "download";
-        label.textContent = older.length ? "Updating" : "Downloading";
-        pct.textContent = "0%";
 
         const resp = await fetch(WASM);
         if (!resp.ok || !resp.body) throw new Error(`The download failed (HTTP ${resp.status}).`);
@@ -132,9 +233,7 @@
           if (done) break;
           chunks.push(value);
           got += value.length;
-          const p = Math.min(got / WASM_SIZE, 1);
-          fill.style.transform = `scaleX(${p})`;
-          pct.textContent = `${Math.floor(p * 100)}%`;
+          fill.style.transform = `scaleX(${Math.min(got / WASM_SIZE, 1)})`;
         }
         const fresh = new Response(new Blob(chunks, { type: "application/wasm" }), {
           headers: { "Content-Type": "application/wasm" },
@@ -149,6 +248,7 @@
       }
 
       addEventListener("qubit-ready", () => {
+        clearInterval(ticker);
         requestAnimationFrame(() => requestAnimationFrame(() => {
           loader.classList.add("gone");
           setTimeout(() => loader.classList.add("hidden"), 260);
@@ -160,8 +260,6 @@
       try {
         const [{ default: init }, module] = await Promise.all([import("./" + JS), wasm()]);
         loader.dataset.state = "start";
-        label.textContent = "Starting";
-        pct.textContent = "";
         fill.style.transform = "";
         await init({ module_or_path: module });
       } catch (e) {

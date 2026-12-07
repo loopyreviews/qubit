@@ -44,6 +44,12 @@ mv "$wasm" "$out/$wasm_name"
 mv "$out/qubit.js" "$out/$js_name"
 sed -e "s/__QUBIT_JS__/$js_name/" -e "s/__QUBIT_WASM__/$wasm_name/" -e "s/__QUBIT_WASM_SIZE__/$size/" \
   crates/qubit-app/web/index.html > "$out/index.html"
+# The loader's lockup: the brand SVGs' paths, inlined so the logo paints with the page. The page
+# colours them, so their own black fill goes.
+brand() { perl -0pe 's/^.*?<svg[^>]*>//s; s/<\/svg>\s*\z//s; s/ fill="#000"//g' "crates/qubit-ui/assets/brand/$1.svg"; }
+FACE=$(brand mark-face) SLIVER=$(brand mark-sliver) WORD=$(brand wordmark) perl -pi -e \
+  's/__QUBIT_MARK_FACE__/$ENV{FACE}/; s/__QUBIT_MARK_SLIVER__/$ENV{SLIVER}/; s/__QUBIT_WORDMARK__/$ENV{WORD}/' \
+  "$out/index.html"
 
 if [ -z "${QUBIT_WEB_FAST:-}" ]; then
   for f in "$out/$wasm_name" "$out/$js_name"; do
