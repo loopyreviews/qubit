@@ -56,14 +56,21 @@ function publicUrl(request: Request): URL {
 }
 
 // api-proxy.js tells the Qubit server the visitor's IP (rate limits, session and audit records)
-// from cf-connecting-ip, which a Cloudflare edge used to set. Here nothing guarantees that, so a
-// visitor's own cf-connecting-ip is dropped and the address the gateway appended to
-// X-Forwarded-For (its last entry; anything before it came from the client) is used instead.
+// in cf-connecting-ip. Which incoming header holds that IP depends on what sits in front:
+// - CLIENT_IP_HEADER names a header the edge sets and a visitor can't, e.g. cf-connecting-ip
+//   when only Cloudflare can reach the gateway (usequbit.app's case);
+// - otherwise, the last X-Forwarded-For entry, the one the gateway appended (anything before it
+//   came from the client).
+// A visitor's own cf-connecting-ip is never passed on unless it is that trusted header.
+const CLIENT_IP_HEADER = process.env.CLIENT_IP_HEADER?.toLowerCase();
+
 function clientIpHeaders(incoming: Headers): Headers {
   const headers = new Headers(incoming);
   headers.delete("cf-connecting-ip");
-  const hop = incoming.get("x-forwarded-for")?.split(",").at(-1)?.trim();
-  if (hop) headers.set("cf-connecting-ip", hop);
+  const ip = CLIENT_IP_HEADER
+    ? incoming.get(CLIENT_IP_HEADER)?.trim()
+    : incoming.get("x-forwarded-for")?.split(",").at(-1)?.trim();
+  if (ip) headers.set("cf-connecting-ip", ip);
   return headers;
 }
 
