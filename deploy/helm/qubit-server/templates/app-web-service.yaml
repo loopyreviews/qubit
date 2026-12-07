@@ -1,0 +1,16 @@
+{{- if .Values.appWeb.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "qubit.appWeb.fullname" . }}
+  labels:
+    {{- include "qubit.appWeb.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.appWeb.service.type }}
+  selector:
+    {{- include "qubit.appWeb.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.appWeb.service.port }}
+      targetPort: http
+{{- end }}

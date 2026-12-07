@@ -16,3 +16,13 @@ BACK UP the secret key (it encrypts every org's SSH CA key):
 
 Data lives in the PVC {{ default (printf "%s-data" (include "qubit.fullname" .)) .Values.persistence.existingClaim }} (SQLite, single replica).
 {{- end }}
+{{- if .Values.appWeb.enabled }}
+
+Web app ({{ if .Values.appWeb.allowWrites }}changes allowed{{ else }}read-only{{ end }}): Service {{ include "qubit.appWeb.fullname" . }}:{{ .Values.appWeb.service.port }}.
+It trusts the {{ .Values.appWeb.loginHeader }} header as the signed-in user: only your auth proxy may reach it.
+{{- if not .Values.appWeb.networkPolicy.enabled }}
+Restrict it with appWeb.networkPolicy (any pod in the cluster can reach the Service now).
+{{- end }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "qubit.appWeb.fullname" . }} 8788:{{ .Values.appWeb.service.port }}
+  curl http://127.0.0.1:8788/healthz
+{{- end }}

@@ -1,0 +1,22 @@
+{{- if and .Values.appWeb.enabled .Values.appWeb.networkPolicy.enabled }}
+{{- if not .Values.appWeb.networkPolicy.from }}
+{{- fail "appWeb.networkPolicy.from is required: the auth proxy's pods or namespace (an empty list would allow everyone)" }}
+{{- end }}
+# Only the auth proxy may reach the app: anything else could send the login header itself.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "qubit.appWeb.fullname" . }}
+  labels:
+    {{- include "qubit.appWeb.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "qubit.appWeb.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- toYaml .Values.appWeb.networkPolicy.from | nindent 8 }}
+      ports:
+        - port: http
+{{- end }}

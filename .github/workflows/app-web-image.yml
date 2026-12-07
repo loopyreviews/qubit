@@ -1,0 +1,172 @@
+name: app-web-image
+
+# Builds the multi-arch qubit-app-web image: the Qubit app compiled to WebAssembly
+# (scripts/build-web.sh) and served by crates/qubit-web. Pushes ghcr.io/loopyreviews/qubit-app-web:<sha>
+# and :latest on main; pull requests only build. Each architecture builds natively (no QEMU),
+# then a final job stitches the per-arch digests into one manifest list.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "vendor/**"
+      - "assets/**"
+      - "scripts/build-web.sh"
+      - "website/site/apple-touch-icon.png"
+      - "deploy/docker/app-web.Dockerfile*"
+      - "deploy/helm/**"
+      - ".cargo/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "VERSION"
+      - ".github/workflows/app-web-image.yml"
+  pull_request:
+    paths:
+      - "crates/**"
+      - "vendor/**"
+      - "assets/**"
+      - "scripts/build-web.sh"
+      - "website/site/apple-touch-icon.png"
+      - "deploy/docker/app-web.Dockerfile*"
+      - "deploy/helm/**"
+      - ".cargo/**"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "VERSION"
+      - ".github/workflows/app-web-image.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: app-web-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/loopyreviews/qubit-app-web
+  PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: qubit-web
+      - name: Test qubit-web and qubit-kube
+        run: cargo test -p qubit-web -p qubit-kube
+      - name: Helm lint and render (appWeb enabled)
+        run: |
+          helm lint deploy/helm/qubit-server
+          helm lint --strict deploy/helm/qubit-server \
+            --set appWeb.enabled=true --set appWeb.loginHeader=x-forwarded-email
+          helm template t deploy/helm/qubit-server \
+            --set appWeb.enabled=true --set appWeb.loginHeader=x-forwarded-email >/dev/null
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Platform slug
+        run: echo "PLATFORM_PAIR=${{ matrix.platform }}" | tr / - >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: env.PUSH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build (and push by digest on main)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/app-web.Dockerfile
+          platforms: ${{ matrix.platform }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=app-web-${{ env.PLATFORM_PAIR }}
+          cache-to: type=gha,mode=max,scope=app-web-${{ env.PLATFORM_PAIR }}
+          outputs: ${{ env.PUSH == 'true' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) || 'type=cacheonly' }}
+      - name: Load image for smoke test
+        if: matrix.platform == 'linux/amd64'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/app-web.Dockerfile
+          platforms: ${{ matrix.platform }}
+          tags: qubit-app-web:ci
+          load: true
+          cache-from: type=gha,scope=app-web-${{ env.PLATFORM_PAIR }}
+      - name: Smoke test /healthz, the page and the API's auth
+        if: matrix.platform == 'linux/amd64'
+        run: |
+          docker run -d --name qubit-app-web-smoke --read-only --tmpfs /tmp \
+            -e QUBIT_WEB_LOGIN_HEADER=x-forwarded-email -p 8787:8787 qubit-app-web:ci
+          for _ in $(seq 1 20); do curl -sf localhost:8787/healthz && break; sleep 1; done
+          ok=true
+          curl -sf localhost:8787/healthz | grep -qx ok || ok=false
+          curl -sf localhost:8787/ | grep -q 'qubit-[0-9a-f]\{16\}\.wasm' || ok=false
+          # No identity header: 401. With it: the bootstrap (no kubeconfig here, so just the demo).
+          [ "$(curl -s -o /dev/null -w '%{http_code}' localhost:8787/api/kube/bootstrap)" = 401 ] || ok=false
+          curl -sf -H 'X-Forwarded-Email: ci@example.com' localhost:8787/api/kube/bootstrap | grep -q '"ok"' || ok=false
+          [ "$(docker inspect -f '{{.State.Health.Status}}' qubit-app-web-smoke)" != unhealthy ] || ok=false
+          $ok || { docker logs qubit-app-web-smoke; exit 1; }
+      - name: Export digest
+        if: env.PUSH == 'true'
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+      - uses: actions/upload-artifact@v4
+        if: env.PUSH == 'true'
+        with:
+          name: app-web-digests-${{ env.PLATFORM_PAIR }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: app-web-digests-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create manifest list (:<sha> and :latest)
+        working-directory: /tmp/digests
+        run: |
+          docker buildx imagetools create \
+            -t "${IMAGE}:${GITHUB_SHA}" \
+            -t "${IMAGE}:latest" \
+            $(printf "${IMAGE}@sha256:%s " *)
+      - name: Inspect
+        run: docker buildx imagetools inspect "${IMAGE}:${GITHUB_SHA}"
