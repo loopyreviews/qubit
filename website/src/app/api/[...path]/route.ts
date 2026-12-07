@@ -42,12 +42,16 @@ async function readBody(request: Request): Promise<Uint8Array | null | "too-larg
   return body;
 }
 
-// TLS ends at the edge, so Next sees http://<bind address>. The origin the browser used is https
-// (unless the edge says otherwise) on the Host it sent.
+// TLS ends at the edge, so Next sees http://<bind address>, and it fills in X-Forwarded-Proto: http
+// when the edge sends none, so that header can't be trusted to say "http". The site is only served
+// over https, so the origin the browser used is https on the Host it sent; plain http is allowed
+// only for a local development host.
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+
 function publicUrl(request: Request): URL {
   const url = new URL(request.url);
-  const proto = request.headers.get("x-forwarded-proto") === "http" ? "http" : "https";
   const host = request.headers.get("host") ?? url.host;
+  const proto = LOCAL.test(host) && request.headers.get("x-forwarded-proto") === "http" ? "http" : "https";
   return new URL(url.pathname + url.search, `${proto}://${host}`);
 }
 

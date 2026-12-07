@@ -131,8 +131,10 @@ try {
     check(`${host}${path} -> 301 ${to}`, r.status === 301 && r.location === to, `${r.status} ${r.location}`);
   }
   {
-    const r = await raw("/", { host: "usequbit.app", "x-forwarded-proto": "http" });
-    check("plain HTTP -> 301 https", r.status === 301 && r.location === "https://usequbit.app/", `${r.status} ${r.location}`);
+    // Next can't tell plain HTTP from a gateway that sends no X-Forwarded-Proto, so the site never
+    // redirects on it (the gateway does); a redirect here would loop.
+    const r = await raw("/", { host: "usequbit.app", "x-forwarded-proto": "" });
+    check("usequbit.app without X-Forwarded-Proto is served, not redirected", r.status === 200, `${r.status} ${r.location}`);
   }
   for (const path of ["/dashboard-app", "/md", "/md/blog/qubit-vs-k9s"]) {
     const r = await get(path);

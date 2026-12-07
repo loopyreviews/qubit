@@ -1,7 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 // Every request but static files passes through here first:
-// - www.usequbit.app, docs.usequbit.app and plain HTTP redirect (301) to https://usequbit.app;
+// - www.usequbit.app and docs.usequbit.app redirect (301) to https://usequbit.app (plain HTTP is
+//   the gateway's to redirect: Next can't tell an http request from one that lacks X-Forwarded-Proto,
+//   so redirecting here could loop);
 // - the dashboard's routes all render one page (/dashboard-app), so the SPA never remounts;
 // - an agent that asks for text/markdown gets the page's Markdown copy (/md/...);
 // - each page gets a Content-Security-Policy with a fresh nonce for Next's inline scripts.
@@ -37,9 +39,8 @@ function csp(nonce: string, app: boolean) {
 export function proxy(request: NextRequest) {
   const url = request.nextUrl.clone();
   const host = (request.headers.get("host") ?? "").split(":")[0];
-  const proto = request.headers.get("x-forwarded-proto");
 
-  if (host === `www.${APEX}` || host === `docs.${APEX}` || (proto === "http" && host.endsWith(APEX))) {
+  if (host === `www.${APEX}` || host === `docs.${APEX}`) {
     const to = new URL(url.pathname + url.search, `https://${APEX}`);
     if (host === `docs.${APEX}`) to.pathname = url.pathname === "/" ? "/docs" : `/docs${url.pathname}`;
     return NextResponse.redirect(to, 301);
