@@ -109,6 +109,12 @@ try {
     check("/ keeps the marketing CSP (nonce scripts, no wasm, connect-src only to itself)", /script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/.test(csp) && !csp.includes("wasm") && !csp.includes("unsafe") && csp.includes("connect-src 'self'") && !/connect-src [^;]*(https?:|\*)/.test(csp));
     check("/ Get Business goes to /signin?next=billing", html.includes('href="/signin?next=billing"'));
     check("/ links the docs and the blog's posts", html.includes('href="/docs"') && html.includes('class="post-card" href="/blog/qubit-vs-'));
+    // "Compare Qubit" lists comparisons only; the how-tos are on the blog.
+    const compareTile = html.slice(html.indexOf('id="compare"'), html.indexOf("</section>", html.indexOf('id="compare"')));
+    const compareLinks = [...compareTile.matchAll(/href="\/blog\/([^"]+)"/g)].map((m) => m[1]);
+    check("/ Compare Qubit lists only comparisons", compareLinks.length > 0 && compareLinks.every((id) => id.startsWith("qubit-vs-")), compareLinks.join(" "));
+    const landing = await (await get("/kubernetes-ide")).text();
+    check("a landing page's Compare Qubit cards are comparisons only", landing.includes('class="post-card" href="/blog/qubit-vs-') && !/class="post-card" href="\/blog\/(?!qubit-vs-)/.test(landing));
   }
 
   // fetch() won't send a Host header of our choosing; node:http will.

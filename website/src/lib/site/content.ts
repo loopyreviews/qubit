@@ -107,6 +107,12 @@ export async function getPosts(): Promise<Post[]> {
   return [...posts].sort((a, b) => b.data.date.localeCompare(a.data.date) || a.data.title.localeCompare(b.data.title));
 }
 
+/** A post comparing Qubit with another tool (`qubit-vs-<tool>`); the rest are how-tos. */
+export const isComparison = (post: Post) => post.id.startsWith("qubit-vs-");
+
+/** The comparisons, newest first: what "Compare Qubit" lists on the home and landing pages. */
+export const getComparisons = async () => (await getPosts()).filter(isComparison);
+
 export const getLanding = () => collection<LandingData>("landing");
 
 export const getPost = async (slug: string) => (await getPosts()).find((p) => p.id === slug);
