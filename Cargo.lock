@@ -5756,6 +5756,7 @@ dependencies = [
  "js-sys",
  "k8s-openapi",
  "kube",
+ "log",
  "reqwest",
  "rustls",
  "serde",
