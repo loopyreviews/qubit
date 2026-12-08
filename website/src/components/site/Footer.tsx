@@ -18,7 +18,10 @@ export default async function Footer({ home = false }: { home?: boolean }) {
       .map((p) => ({ label: p.data.title.replace(/^Qubit vs /, "vs "), href: `/blog/${p.id}`, title: p.data.title }))
       .sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" })),
   };
-  const groups = [FOOTER[0], FOOTER[1], compare, ...FOOTER.slice(2)];
+  // A text link home heads Product: the header's and footer's brand links are only a logo and an
+  // aria-label, which crawlers can count as no anchor text.
+  const product: FooterGroup = { ...FOOTER[0], links: [{ label: "Home", href: "/", title: "Qubit home" }, ...FOOTER[0].links] };
+  const groups = [product, FOOTER[1], compare, ...FOOTER.slice(2)];
   const href = (h: string) => (!home && h.startsWith("#") ? `/${h}` : h);
   const link = (l: FooterLink) => (
     <a href={href(l.href)} title={l.title}>

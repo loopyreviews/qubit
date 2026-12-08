@@ -46,6 +46,7 @@ export const FOOTER: FooterGroup[] = [
       { label: "Qubit Cloud", href: `${DOCS}/cloud/plans` },
       { label: "Kubernetes IDE", href: "/kubernetes-ide" },
       { label: "Lens alternative", href: "/lens-alternative" },
+      { label: "Dashboard alternative", href: "/kubernetes-dashboard-alternative" },
       platforms("Kubernetes", "Kubernetes GUI", "/kubernetes-gui"),
       platforms("SSH", "SSH client", "/ssh-client"),
       { label: "Sign in", href: "/signin" },

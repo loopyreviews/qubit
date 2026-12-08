@@ -1,0 +1,56 @@
+---
+title: "Kubernetes Dashboard alternative"
+headline: "The Kubernetes Dashboard is archived. Here are the alternatives."
+description: "The official Kubernetes Dashboard is archived and no longer maintained. Replace it with Headlamp in the cluster, or a desktop app like Qubit that reads your kubeconfig and needs nothing installed."
+date: "2026-12-08"
+gradient: "dusk"
+cover: "k8s-overview"
+coverAlt: "Qubit's Kubernetes cluster overview"
+faq:
+  - q: "Is the Kubernetes Dashboard deprecated?"
+    a: "Yes. The kubernetes/dashboard repository is archived, and its README says the project is no longer maintained because it lacks maintainers and contributors. It recommends Headlamp instead."
+  - q: "What replaced the Kubernetes Dashboard?"
+    a: "The Dashboard's README points to Headlamp, an official Kubernetes SIG UI project that runs in the cluster or as a desktop app. Desktop GUIs such as Qubit, Freelens, Lens and Aptakube replace it without installing anything in the cluster."
+  - q: "How do I remove the Kubernetes Dashboard?"
+    a: "If you installed it with Helm, run helm uninstall with its release name and namespace, for example helm uninstall kubernetes-dashboard -n kubernetes-dashboard. Then delete any ServiceAccount, ClusterRoleBinding or token Secret you created to log in to it."
+  - q: "Do I need to install anything in my cluster to use Qubit?"
+    a: "No. Qubit is a desktop app for macOS, Windows and Linux that talks to the API server with your kubeconfig, the same way kubectl does, so access follows your existing RBAC."
+---
+
+The Kubernetes Dashboard is [archived](https://github.com/kubernetes/dashboard). Its README says the project is no longer maintained for lack of maintainers and contributors, and asks users to switch to Headlamp. Since version 7 it could only be installed with Helm and depended on a Kong gateway, so many teams were already looking for something lighter.
+
+You have two ways to replace it.
+
+## A web UI in the cluster: Headlamp
+
+[Headlamp](https://headlamp.dev) is an official Kubernetes sub-project under SIG UI and the replacement the Dashboard's maintainers recommend. Like the Dashboard, you install it with Helm and reach it in a browser, and it shows each user only what their RBAC permissions allow. It is Apache 2.0 and free. Pick it when a team needs one shared URL behind its own login. [Qubit vs Headlamp](/blog/qubit-vs-headlamp) compares the two.
+
+## A desktop app: Qubit
+
+[Qubit](/) runs on your computer instead of in the cluster. It reads your kubeconfig, exec plugins included, and talks to each API server the way kubectl does, so there is no Deployment, Service, token or ingress to maintain, and access is whatever your kubeconfig already grants. It is free at any company size and open source under the MIT license.
+
+What you get over the Dashboard:
+
+- **Every cluster in one window**, from every context in your kubeconfig.
+- **27 resource views**, custom resources, and Helm releases with rollback.
+- **Logs, a shell in any container, and port forwarding**, without copying pod names.
+- **Read-only mode per context**, which hides every action that changes a cluster, for production.
+- **SSH in the same window**: hosts, keys, SFTP and tunnels.
+
+## Remove the old Dashboard
+
+Once you have a replacement, take the Dashboard out so its login token isn't left lying around:
+
+```bash
+helm uninstall kubernetes-dashboard -n kubernetes-dashboard
+kubectl delete namespace kubernetes-dashboard
+```
+
+Then delete the admin ServiceAccount and ClusterRoleBinding you made to sign in, if they live in another namespace.
+
+## Other alternatives
+
+- [Best Kubernetes GUI](/blog/best-kubernetes-gui): Qubit, Lens, Freelens, Aptakube, Headlamp and k9s side by side.
+- [Lens alternative](/lens-alternative), and [Qubit vs k9s](/blog/qubit-vs-k9s) for the terminal.
+
+Get Qubit for [Mac](/kubernetes-gui-mac), [Windows](/kubernetes-gui-windows) or [Linux](/kubernetes-gui-linux).

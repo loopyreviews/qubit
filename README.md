@@ -3,16 +3,16 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.png" />
       <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.png" />
-      <img alt="Meet Qubit — The native, modern Kubernetes IDE for macOS" src="assets/banner-light.png" width="100%" />
+      <img alt="Meet Qubit: a native app for SSH, terminals and Kubernetes on macOS, Windows and Linux" src="assets/banner-light.png" width="100%" />
     </picture>
   </a>
 </p>
 
 # Qubit
 
-A fast, native macOS Kubernetes IDE built in Rust with [GPUI](https://www.gpui.rs/), [Ghostty VT](https://ghostty.org/), and [kube-rs](https://kube.rs/).
+A native SSH client and Kubernetes IDE for macOS, Windows and Linux, built in Rust with [GPUI](https://www.gpui.rs/), [Ghostty VT](https://ghostty.org/), and [kube-rs](https://kube.rs/).
 
-Website: [usequbit.app](https://usequbit.app) · Download: [Qubit-macOS-arm64.dmg](https://downloads.usequbit.app/latest/Qubit-macOS-arm64.dmg)
+Website: [usequbit.app](https://usequbit.app) · Download: [macOS](https://downloads.usequbit.app/latest/Qubit-macOS-arm64.dmg) (Apple silicon) · [Windows](https://downloads.usequbit.app/latest/Qubit-windows-x64-setup.exe) (x64) · Linux [.deb](https://downloads.usequbit.app/latest/qubit_amd64.deb) or [AppImage](https://downloads.usequbit.app/latest/Qubit-linux-x86_64.AppImage) (x86_64; ARM64 builds on the [download page](https://usequbit.app/download))
 
 Qubit keeps itself up to date: it checks `downloads.usequbit.app/latest.json` at launch and every four hours, downloads a newer release in the background, and installs it when you restart or quit. It only installs builds that pass Gatekeeper and carry Loopy's Developer ID (team `A8X2693XRP`).
 

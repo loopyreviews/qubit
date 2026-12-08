@@ -22,11 +22,52 @@ an organization can change its plan.
   </Step>
 </Steps>
 
+Upgrading starts a monthly Business subscription for that one organization. See
+[Plans](/docs/cloud/plans) for what it includes. If you belong to several organizations, each one
+has its own plan and its own subscription.
+
+## Who can pay
+
+Owners and admins can upgrade the plan and manage the subscription. Members and read-only members can open
+**Billing** and see the plan, with the note **Only owners and admins can change the plan.** See
+[Roles](/docs/teams/roles).
+
+## While the payment is confirmed
+
+After Stripe Checkout, the dashboard shows **Confirming** and checks every second and a half until
+Stripe's confirmation arrives. If it hasn't after 30 seconds, it says **Still confirming the
+payment. Refresh in a minute.** The payment isn't lost: the plan changes as soon as Stripe tells
+Qubit, so refresh **Billing** a little later.
+
+If you close Checkout without paying, you come back to **Billing** on the Free plan, and nothing is
+charged. You can choose **Upgrade** again. Only one checkout can open per organization per minute:
+if another admin just started one, **Upgrade** says a checkout is already opening, and works again a
+minute later.
+
+Starting a checkout is recorded in the organization's [audit log](/docs/teams/audit-log) as
+`billing.checkout`.
+
 ## Change the card, get invoices, cancel
 
 On **Billing**, choose **Manage** to open Stripe's customer portal. A cancelled subscription keeps
-working until the end of the period you paid for; the card shows **ENDS** with the date.
+working until the end of the period you paid for; the card shows **ENDS** with the date. When it
+ends, the organization goes back to Free. Nothing is deleted, but nobody new can join until it's on
+Business again: see [How the limit works](/docs/cloud/plans#how-the-limit-works).
 
 ## A payment failed
 
-**Billing** shows **PAST DUE**. Stripe retries the card; update it with **Manage**.
+**Billing** shows **PAST DUE**. The organization keeps Business while Stripe retries the card;
+update it with **Manage**. If the retries fail and Stripe ends the subscription, the organization
+drops to Free as above.
+
+## Plans set by Qubit
+
+If Qubit set your organization's plan by hand, **Billing** says **Qubit set this plan for your
+organization.** There's no **Upgrade** or **Manage** button, and nothing to pay through Stripe.
+
+## Self-hosted servers
+
+A [self-hosted](/docs/self-hosting/overview) server has no billing and no **Billing** page. Every
+organization on it has every feature and any number of members.
+
+For the page itself, field by field, see [Billing in the web dashboard](/docs/dashboard/billing).

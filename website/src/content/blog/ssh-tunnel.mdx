@@ -1,0 +1,153 @@
+---
+title: "What is an SSH tunnel?"
+headline: "SSH tunnel: local, remote and dynamic port forwarding"
+description: "An SSH tunnel carries TCP connections inside an SSH connection. How local (-L), remote (-R) and dynamic SOCKS (-D) forwarding work, with commands, bind addresses, jump hosts and keepalives."
+date: "2026-12-08"
+gradient: "dusk"
+cover: "ssh-terminal"
+faq:
+  - q: "What is the difference between local and remote SSH port forwarding?"
+    a: "Local forwarding (-L) opens a port on your computer and sends its connections to a host and port that the server can reach. Remote forwarding (-R) opens a port on the server and sends its connections back to a host and port that your computer can reach."
+  - q: "How do I keep an SSH tunnel open?"
+    a: "Set ServerAliveInterval, for example -o ServerAliveInterval=30, so ssh notices a dead connection and exits instead of hanging. To restart it automatically after that, run it under autossh or a service manager such as systemd or launchd."
+  - q: "Is an SSH tunnel the same as a VPN?"
+    a: "No. A tunnel forwards specific TCP ports, or TCP connections through a SOCKS proxy, over one SSH connection. A VPN routes IP traffic for whole networks, including UDP."
+---
+
+An SSH tunnel carries other TCP connections inside an SSH connection. You connect to a server you can reach, and ssh forwards a port through that connection to a service you couldn't reach otherwise, such as a database on a private network or a web server on your laptop. The traffic between you and the SSH server is encrypted like the rest of the session.
+
+OpenSSH has three kinds: local (`-L`), remote (`-R`) and dynamic (`-D`).
+
+## Local forwarding with -L
+
+Local forwarding opens a port on your computer. Connections to it go through the SSH server, which connects to the destination you named.
+
+```bash
+ssh -N -L 5432:10.0.3.5:5432 ops@bastion.example.com
+```
+
+The syntax is `-L [bind_address:]port:host:hostport`. Here ssh listens on port 5432 on your machine, and the bastion connects to `10.0.3.5:5432` for each connection. Point your client at `localhost:5432` and it talks to the private database.
+
+The destination is resolved and dialed from the server, so `localhost` on the right-hand side means the server itself:
+
+```bash
+ssh -N -L 8080:localhost:80 ops@web.example.com
+```
+
+That reaches a web server on `web.example.com` that only listens on its loopback address.
+
+## Remote forwarding with -R
+
+Remote forwarding is the reverse tunnel. It opens a port on the server, and connections to it come back through SSH to a destination your computer can reach.
+
+```bash
+ssh -N -R 8080:localhost:3000 ops@dev.example.com
+```
+
+Anything on `dev.example.com` that connects to its port 8080 now reaches port 3000 on your laptop. That's how you expose a local dev server to a webhook, or reach a machine behind NAT from a server it can dial out to.
+
+If you pass port `0`, the server picks a free port and ssh prints it. If you leave out the destination, `-R 1080` makes ssh act as a SOCKS proxy for clients on the server side.
+
+## Dynamic forwarding with -D
+
+Dynamic forwarding starts a SOCKS proxy on your computer. Each connection through the proxy says where it wants to go, and the SSH server makes that connection.
+
+```bash
+ssh -N -D 1080 ops@bastion.example.com
+curl --socks5-hostname localhost:1080 http://grafana.internal:3000
+```
+
+ssh speaks SOCKS4 and SOCKS5. Use `--socks5-hostname` (or "proxy DNS" in a browser) so names are resolved on the server side, where internal names like `grafana.internal` exist.
+
+## -N and -f
+
+- **`-N`** runs no remote command. The connection exists only for its forwards, which is what you want for a tunnel.
+- **`-f`** sends ssh to the background after it authenticates, so you can still type a passphrase first.
+
+With `-f`, add `-o ExitOnForwardFailure=yes`. ssh then waits until every remote forward is set up before it backgrounds, and exits if a port can't be bound instead of running without it.
+
+```bash
+ssh -f -N -o ExitOnForwardFailure=yes -L 5432:10.0.3.5:5432 ops@bastion.example.com
+```
+
+## Bind addresses and GatewayPorts
+
+By default a local or dynamic forward listens on the loopback address only, so other machines can't use it. An explicit bind address changes that:
+
+```bash
+ssh -N -L 0.0.0.0:5432:10.0.3.5:5432 ops@bastion.example.com   # every interface
+ssh -N -L localhost:5432:10.0.3.5:5432 ops@bastion.example.com # this machine only
+```
+
+`*` or an empty address also means every interface. Without a bind address, ssh follows the client's `GatewayPorts` setting, which is `no` by default.
+
+Remote forwards listen on the server's loopback interface by default. To have them listen on other addresses, the server's `sshd_config` must set `GatewayPorts yes` (always all interfaces) or `GatewayPorts clientspecified` (the client's bind address is used). Then:
+
+```bash
+ssh -N -R 0.0.0.0:8080:localhost:3000 ops@dev.example.com
+```
+
+Ports below 1024 need root on the side that listens.
+
+## Tunnels through a jump host
+
+When the server with the forward is only reachable through a bastion, add `-J`. The forward is made from the last host in the chain.
+
+```bash
+ssh -N -J ops@bastion.example.com -L 5432:localhost:5432 deploy@db.internal
+```
+
+Here ssh connects to the bastion, then to `db.internal` through it, and `localhost:5432` is the database's own loopback port. Separate several hops with commas: `-J first,second`.
+
+## Keep a tunnel alive
+
+A tunnel that sits idle can be cut by a firewall or NAT timeout, and ssh may not notice for a long time. `ServerAliveInterval` makes ssh send a request after that many seconds of silence, and `ServerAliveCountMax` (3 by default) is how many can go unanswered before ssh disconnects.
+
+```bash
+ssh -N -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -L 5432:10.0.3.5:5432 ops@bastion.example.com
+```
+
+That keeps the connection busy, and if the server is gone ssh exits after about 90 seconds. To start it again, use autossh, which restarts ssh whenever it exits:
+
+```bash
+autossh -M 0 -f -N -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+  -L 5432:10.0.3.5:5432 ops@bastion.example.com
+```
+
+`-M 0` turns off autossh's own monitoring port and relies on the ServerAlive options. A systemd unit or launchd agent with a restart policy does the same job.
+
+## Save tunnels in ~/.ssh/config
+
+Instead of retyping flags, give the tunnel a host entry. Note that `LocalForward` separates the two halves with a space, where `-L` uses a colon.
+
+```
+Host db-tunnel
+    HostName db.internal
+    User deploy
+    ProxyJump ops@bastion.example.com
+    LocalForward 5432 localhost:5432
+    LocalForward 127.0.0.1:6379 cache.internal:6379
+    ServerAliveInterval 30
+    ExitOnForwardFailure yes
+```
+
+```bash
+ssh -N db-tunnel
+```
+
+`RemoteForward` and `DynamicForward` work the same way, and you can list as many forwards as you need. See [the SSH config file](/blog/ssh-config-file) for how host entries are matched.
+
+## SSH tunnels in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. It keeps tunnels as saved items under **Port forwarding**, each with **Start** and **Stop**:
+
+- A tunnel is **Local**, **Remote** or **SOCKS**, goes **Through** one of your hosts, and has a bind address and port, plus a destination for Local and Remote. An empty bind address or `localhost` listens on `127.0.0.1`, and `*` on every interface.
+- It connects the way the host does, so a host with a **Jump host** carries its tunnel through the jump host too.
+- Each tunnel has its own connection and sends keepalives every 30 seconds unless the host sets its own interval. If the connection drops, the tunnel stops and Qubit tells you why. It doesn't reconnect by itself, so choose **Start** again.
+- The row shows open connections and bytes moved while it runs.
+- Turn on **Start on unlock** to start a tunnel whenever you unlock your vault.
+- Open the command palette (⌘K / Ctrl+Shift+K) and type a tunnel's name to start or stop it, or choose **New tunnel** there.
+
+Tunnels are saved in your vault like hosts, so the ones in a shared vault reach your teammates too. See [Port forwarding](/docs/app/port-forwarding) in the docs.
+
+<Shot name="ssh-terminal" g="dusk" alt="An SSH session in Qubit's terminal">SSH sessions in tabs, beside your saved tunnels.</Shot>
