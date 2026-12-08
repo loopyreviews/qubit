@@ -1,0 +1,168 @@
+---
+title: "The ssh command, with examples"
+headline: "The ssh command: syntax, options and examples"
+description: "The ssh command explained: syntax, the options you'll use most (-p, -i, -l, -J, -L, -X, -x), remote commands, quoting, escape sequences and exit codes."
+date: "2026-12-08"
+gradient: "lilac"
+cover: "ssh-terminal"
+faq:
+  - q: "What does ssh -l do?"
+    a: "It sets the user to log in as. ssh -l deploy server.example.com is the same as putting deploy and an @ sign in front of the host name. It's useful in scripts where the user and host come from separate variables."
+  - q: "What is the difference between ssh -X and ssh -x?"
+    a: "Capital -X turns X11 forwarding on, so graphical programs on the server open windows on your screen. Lowercase -x turns it off, which is useful when your config enables ForwardX11 for a host and you don't want it this time."
+  - q: "What does ssh -i do?"
+    a: "It names the private key file to log in with, for example ssh -i ~/.ssh/id_ed25519_work followed by the host. Without it, ssh tries its default key files, such as ~/.ssh/id_ed25519 and ~/.ssh/id_rsa, and any keys in ssh-agent."
+---
+
+`ssh` is the OpenSSH client. It opens an encrypted connection to a server and gives you a shell there, or runs a single command and returns its output. It's on macOS, Linux and Windows 10 and later. New to SSH? Start with [What is SSH](/blog/what-is-ssh).
+
+## Syntax
+
+```
+ssh [options] destination [command [argument ...]]
+```
+
+The destination is a host, with an optional user in front, or an `ssh://` URI that can carry a port:
+
+```bash
+ssh server.example.com
+ssh deploy@server.example.com
+ssh ssh://deploy@server.example.com:2222
+```
+
+Without a user, ssh logs in with your local user name. Without a command, it starts a login shell. Options go before the destination, since anything after it is treated as the command.
+
+## Common options
+
+| Option | What it does | Example |
+| --- | --- | --- |
+| `-p port` | Connect to another port. The default is 22. | `ssh -p 2222 host` |
+| `-i file` | Use this private key. | `ssh -i ~/.ssh/id_work host` |
+| `-l user` | Log in as this user. | `ssh -l deploy host` |
+| `-J jump` | Connect through a jump host. Commas separate several hops. | `ssh -J bastion app1` |
+| `-L` | Forward a local port to a destination the server can reach. | `ssh -L 5432:db:5432 host` |
+| `-R` | Forward a port on the server back to your side. | `ssh -R 8080:localhost:3000 host` |
+| `-D port` | Start a SOCKS proxy on your computer. | `ssh -D 1080 host` |
+| `-N` | Run no remote command. Used with forwards. | `ssh -N -L ... host` |
+| `-f` | Go to the background before running the command. | `ssh -f -N -L ... host` |
+| `-v` | Verbose. Repeat (`-vv`, `-vvv`) for more. | `ssh -v host` |
+| `-A` | Forward your ssh-agent to the server. | `ssh -A host` |
+| `-X` | Turn X11 forwarding on. | `ssh -X host xclock` |
+| `-x` | Turn X11 forwarding off. | `ssh -x host` |
+| `-Y` | Trusted X11 forwarding. | `ssh -Y host` |
+| `-t` | Force a terminal, even when running a command. | `ssh -t host top` |
+| `-T` | Don't allocate a terminal. | `ssh -T host` |
+| `-o opt=value` | Set any config option. | `ssh -o ConnectTimeout=5 host` |
+| `-C` | Compress the data. Helps on slow links, slows fast ones. | `ssh -C host` |
+| `-4` / `-6` | Use IPv4 only, or IPv6 only. | `ssh -4 host` |
+| `-q` | Quiet. Hide most warnings. | `ssh -q host` |
+
+Everything in the table can be saved per host in your [SSH config file](/blog/ssh-config-file), so `ssh app1` can mean a user, port, key and jump host at once.
+
+## ssh -i: pick a key
+
+```bash
+ssh -i ~/.ssh/id_ed25519_work deploy@server.example.com
+```
+
+Without `-i`, ssh tries the keys in ssh-agent and its default files, such as `~/.ssh/id_ed25519` and `~/.ssh/id_rsa`. When the agent holds many keys, the server may disconnect you with `Too many authentication failures` before it reaches the right one. Add `-o IdentitiesOnly=yes` so ssh offers only the key you named. [SSH keys](/blog/ssh-keys) explains how to make one.
+
+## ssh -l: set the user
+
+```bash
+ssh -l deploy server.example.com
+```
+
+`-l deploy` and `deploy@` in the destination do the same thing. `-l` reads better in scripts that keep the user and host in separate variables:
+
+```bash
+ssh -l "$USER_NAME" "$HOST"
+```
+
+## ssh -X and ssh -x: X11 forwarding
+
+`-X` (capital) forwards X11, so a graphical program started on the server opens its window on your screen. You need an X server locally: XQuartz on macOS, or an X or XWayland session on Linux. The server's sshd must allow it with `X11Forwarding yes`, which is off by default.
+
+```bash
+ssh -X deploy@server.example.com xeyes
+```
+
+`-x` (lowercase) turns X11 forwarding **off**. Use it when your config sets `ForwardX11 yes` for a host and you don't want it for this connection.
+
+`-Y` is trusted forwarding, which skips the X11 security restrictions some programs trip over. The ssh man page warns that anyone who can get around file permissions on the server can reach your local display through the forwarded connection and, for example, read your keystrokes. Only forward X11 to servers you trust.
+
+## Run a command on the server
+
+Put the command after the destination:
+
+```bash
+ssh deploy@server.example.com uptime
+ssh deploy@server.example.com 'df -h /var'
+```
+
+ssh runs it instead of a login shell, prints its output and exits. Your local stdin goes to the remote command, so you can pipe data in:
+
+```bash
+tar czf - ./site | ssh deploy@server.example.com 'tar xzf - -C /srv/www'
+```
+
+### Quoting
+
+ssh joins the command and its arguments with spaces and hands that one string to the remote shell, which parses it again. Two shells read your command: yours, then the server's.
+
+```bash
+ssh host echo $HOME      # your shell expands $HOME first: prints your local home
+ssh host 'echo $HOME'    # the server's shell expands it: prints the remote home
+```
+
+Use single quotes around anything the server should interpret: variables, pipes, `&&`, globs and redirects. `ssh host ls *.log` expands the glob on your computer, which is rarely what you want.
+
+### Interactive commands need -t
+
+When you give a command, ssh doesn't allocate a terminal. Programs that draw on the screen or ask for a password then fail or behave oddly. Add `-t`:
+
+```bash
+ssh -t deploy@server.example.com top
+ssh -t deploy@server.example.com 'sudo systemctl restart nginx'
+```
+
+## Escape sequences
+
+ssh watches what you type for an escape character, `~` by default, at the **start of a line**. Press Enter first, then:
+
+| Keys | What it does |
+| --- | --- |
+| `~.` | Disconnect. The way out of a frozen session. |
+| `~?` | List the escape sequences. |
+| `~C` | Open the ssh command line, to add a port forward like `-L 8080:localhost:80` to the running session. |
+| `~^Z` | Suspend ssh. `fg` brings it back. |
+| `~#` | List forwarded connections. |
+| `~~` | Send a literal `~`. |
+
+When a session hangs after the network drops, Enter then `~.` closes it immediately. `-e none` turns escapes off, which you want when piping binary data.
+
+## Exit codes
+
+ssh exits with the remote command's exit status, so scripts can test it like a local command:
+
+```bash
+if ssh deploy@server.example.com 'test -f /etc/nginx/nginx.conf'; then
+  echo "nginx is configured"
+fi
+```
+
+If ssh itself fails, because the connection was refused, authentication failed or the host key didn't match, it exits with **255**. That lets a script tell a failed command (1, 2 and so on) from a failed connection. For the connection errors, see [Connection refused](/blog/ssh-connection-refused) and [Permission denied (publickey)](/blog/ssh-permission-denied-publickey).
+
+## The ssh command and Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. Its hosts store what you'd otherwise type as flags: **Port**, **Username**, **Key**, **Jump host** and **Agent forwarding**.
+
+- **Copy ssh command** on a host turns it back into an `ssh` command line, adding `-p` when the port isn't 22, `-A` when agent forwarding is on, and `-J` for a jump host. Paste it into a terminal and add `-v` to debug a connection.
+- A [snippet](/docs/app/snippets) is the closest thing to `ssh host command`: **Run** sends a saved command to an open session, or opens a new session to a host and runs it once connected. A host can also have a **Startup snippet**.
+- Tunnels for `-L`, `-R` and `-D` are saved under [Port forwarding](/docs/app/port-forwarding) as **Local**, **Remote** and **SOCKS**.
+- When a session ends, the tab shows the exit code if it wasn't 0.
+- Qubit doesn't forward X11. For `-X`, use the `ssh` command.
+
+See [Hosts](/docs/app/hosts) and [Terminal](/docs/app/terminal) in the docs.
+
+<Shot name="ssh-terminal" g="lilac" alt="An SSH session in Qubit's terminal">SSH sessions in tabs, with snippets in the toolbar.</Shot>
