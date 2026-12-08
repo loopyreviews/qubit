@@ -1,0 +1,64 @@
+---
+title: "Qubit vs Freelens"
+headline: "Qubit vs Freelens: two free, open-source Lens alternatives"
+description: "Freelens and Qubit are both free, open-source Kubernetes apps for macOS, Windows and Linux. Freelens keeps Lens's Electron app alive; Qubit is native and adds SSH. How they compare."
+date: "2026-12-07"
+gradient: "sky"
+cover: "k8s-pods"
+faq:
+  - q: "Is Freelens free?"
+    a: "Yes. Freelens is free and open source under the MIT license, maintained by its community. Qubit is free and MIT-licensed too, and its Kubernetes side needs no account."
+  - q: "What is the difference between Freelens and Qubit?"
+    a: "Freelens is a community fork of OpenLens, built on Electron, with Lens-style extensions. Qubit is a native app written in Rust that covers Kubernetes and SSH hosts in one window and reads your k9s plugins."
+  - q: "Can I switch from Freelens to Qubit without setup?"
+    a: "Yes. Both read the same kubeconfig, so every context you have in Freelens shows up in Qubit when you open it."
+---
+
+When Lens closed its source, the community kept the open-source app going. [Freelens](https://freelensapp.github.io/) is the fork most people moved to: free, MIT-licensed and still shipping. Qubit is another free, open-source way out of a paid Lens seat, built from scratch as a native app and with SSH in the same window. If you are choosing between them, here is how they compare.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Freelens</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Price and license</th><td>Free, MIT</td><td>Free, MIT</td></tr>
+    <tr><th scope="row">Platforms</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>macOS 13+ (Apple silicon and Intel), Windows 10+ (x64 and ARM64), Linux (amd64 and arm64)</td></tr>
+    <tr><th scope="row">Built with</th><td>Rust and GPUI, drawn on the GPU</td><td>Electron</td></tr>
+    <tr><th scope="row">Clusters from your kubeconfig</th><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Logs and a shell in pods</th><td><Yes /></td><td><Yes /> Plus node shells and debug containers</td></tr>
+    <tr><th scope="row">Helm releases</th><td><Yes /> Rollback and uninstall, no Helm binary needed</td><td><Yes /> Bundles Helm</td></tr>
+    <tr><th scope="row">Extensions</th><td>Your k9s plugins, hotkeys and aliases</td><td><Yes /> Lens-style extension API</td></tr>
+    <tr><th scope="row">AI agents</th><td><Yes /> A <code>qubit</code> command and skills for Claude Code, Codex and Muse</td><td>Not stated</td></tr>
+    <tr><th scope="row">SSH hosts, keys and SFTP</th><td><Yes /></td><td><No /></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">Freelens details are from its website, its GitHub README and its v2.1.0 release notes, read on 7 December 2026.</p>
+
+## Where they agree
+
+Both are free with no paid tier, both are MIT-licensed, and both read `~/.kube/config`, so the clusters you already use show up with no setup. Both show live resources, stream logs, open a shell in a container and manage Helm releases.
+
+## Where Freelens is ahead
+
+- **Packaging everywhere.** Freelens ships PKG and DMG for Apple silicon and Intel Macs, EXE, MSI and portable builds for Windows on x64 and ARM64, and AppImage, DEB, RPM, Flatpak and Snap on Linux, plus Homebrew, WinGet, Scoop and the AUR. Qubit's Mac build is Apple silicon only.
+- **Lens's extension ecosystem.** Freelens keeps an extension API and a community list of extensions.
+- **Familiarity.** If you used Lens or OpenLens, Freelens looks and works the way you remember.
+
+## Where Qubit is ahead
+
+- **Native speed.** Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind the Zed editor, with no browser engine underneath. Tables filter as you type and scroll at your display's refresh rate.
+- **SSH in the same app.** Hosts, keys, snippets, SFTP and port forwarding on a terminal built on Ghostty's VT engine, synced through an end-to-end encrypted vault. `⌘⇧M` (Ctrl+Shift+M on Windows and Linux) switches between Kubernetes and SSH.
+- **Your k9s setup.** Qubit reads `plugins.yaml`, the plugins folder, `hotkeys.yaml` and aliases, and `:` takes the commands you know from k9s.
+- **Coding agents.** Claude Code, Codex and Muse can use your clusters and hosts through the `qubit` command without ever seeing your kubeconfig or keys. You set each context and host to Off, Ask or Allow.
+
+<Shot name="k8s-pods" g="sky" alt="Qubit's pods table grouped by deployment with CPU and memory per pod">Pods grouped by deployment, with live CPU and memory.</Shot>
+
+## Which one to pick
+
+- **Pick Freelens** if you want the Lens app you know, need an Intel Mac or Windows on ARM build, or rely on Lens extensions.
+- **Pick Qubit** if you want a native app that stays quick on large clusters, or you also manage servers over SSH.
+
+Both are free and read the same kubeconfig, so you can run them side by side. [Download Qubit](/download) and your clusters are already there.

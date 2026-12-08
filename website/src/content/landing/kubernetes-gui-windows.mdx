@@ -1,0 +1,54 @@
+---
+title: "Kubernetes GUI for Windows"
+headline: "A native Kubernetes GUI for Windows 10 and 11"
+description: "Qubit is a fast, free Kubernetes app for Windows: every resource, Helm releases and CRDs, live logs, YAML and a real shell in any container, across every context in your kubeconfig. Open source."
+date: "2026-12-07"
+gradient: "sky"
+cover: "k8s-overview"
+coverAlt: "Qubit's Kubernetes cluster overview"
+faq:
+  - q: "What is the best Kubernetes GUI for Windows?"
+    a: "Qubit is a free, open-source Kubernetes GUI for Windows 10 and 11 that is native rather than Electron, reads your kubeconfig with no setup, and adds SSH hosts in the same window."
+  - q: "Does Qubit need admin rights on Windows?"
+    a: "No. The installer installs Qubit for your user, in %LOCALAPPDATA%\\Programs\\Qubit, and adds it to the Start menu. Qubit then updates itself."
+  - q: "Do aws, gcloud and kubelogin work on Windows?"
+    a: "Yes. Qubit reads your kubeconfig and runs its exec plugins, such as aws, gcloud and kubelogin, as your shell would."
+  - q: "Is it free?"
+    a: "Yes. Everything Kubernetes in Qubit is free for everyone, at any company size, with unlimited clusters and no account. The code is open source under the MIT license."
+  - q: "Which shells does the terminal dock offer on Windows?"
+    a: "PowerShell 7, Windows PowerShell, Command Prompt, Git Bash and WSL, whichever are installed. PowerShell 7 is the default when present."
+---
+
+Qubit is a native Kubernetes GUI for Windows 10 and 11. Browse every Kubernetes resource, stream logs and open a shell in any container, across every context in your kubeconfig, then switch to SSH for your servers without leaving the window. It is free and open source, and it is the same app on macOS and Linux.
+
+## Install in a minute, no admin needed
+
+[Download the Windows installer](/download), `Qubit-windows-x64-setup.exe`. It installs Qubit for your user in `%LOCALAPPDATA%\Programs\Qubit` and adds it to the Start menu. After that Qubit keeps itself up to date: it downloads new releases in the background and swaps them in when you restart.
+
+## Your kubeconfig, with no setup
+
+Qubit reads your kubeconfig, so the clusters you already use from `kubectl` show up straight away, and it talks to them directly from your PC. Exec plugins such as aws, gcloud and kubelogin work as they do in your shell, nothing about your clusters goes to a Qubit server, and the Kubernetes side doesn't need an account.
+
+## Every resource, one keystroke away
+
+The sidebar groups 27 kinds of resource, from Pods and Deployments to RBAC, storage and network policies, along with Helm releases and custom resources. `Ctrl+K` reaches any context, namespace or resource, `Ctrl+F` filters the table in front of you, and `:` takes the commands, short names and aliases you know from k9s.
+
+## Logs, a shell and YAML
+
+Click any row for an inspector with its usage, YAML, events and, for pods, live logs and a real shell with tab completion, vim and top. Open Logs on a Deployment and every pod's lines arrive merged by time. Edit YAML in the inspector and press `Ctrl+S` to apply it.
+
+## A terminal dock with your Windows shells
+
+Press ``Ctrl+` `` for a terminal dock under the cluster view. It opens PowerShell 7, Windows PowerShell, Command Prompt, Git Bash or WSL, whichever you have, so `kubectl` and `helm` are a keystroke away.
+
+## Native, not a browser in a window
+
+Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind the Zed editor. Tables filter as you type, logs follow as they arrive, and nothing runs in a bundled browser engine.
+
+## Helm, Argo CD and your coding agents
+
+Helm releases are decoded from Helm's own release Secrets, with history, rollback and uninstall, and an Argo CD view shows every application's sync and health. Claude Code, Codex and Muse can use your clusters through the `qubit` command, with Off, Ask or Allow for each context.
+
+## SSH in the same window
+
+Hosts, keys, snippets, SFTP and port forwarding on a Ghostty-powered terminal, one `Ctrl+Shift+M` away. See [Qubit as an SSH client for Windows](/ssh-client-windows), or how it compares with [Lens](/blog/qubit-vs-lens), [Freelens](/blog/qubit-vs-freelens) and [Aptakube](/blog/qubit-vs-aptakube).

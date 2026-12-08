@@ -1,0 +1,48 @@
+---
+title: "Kubernetes IDE"
+headline: "Qubit, a free and open-source Kubernetes IDE"
+description: "Qubit is a native Kubernetes IDE for macOS, Windows and Linux: a command palette for every cluster, an inspector with YAML, logs and a shell, Helm and CRDs, a terminal dock and coding agents. Free and open source."
+date: "2026-12-07"
+gradient: "lilac"
+cover: "k8s-exec"
+coverAlt: "A shell open in a pod beside Qubit's resource table"
+faq:
+  - q: "What is a Kubernetes IDE?"
+    a: "A desktop app that puts your clusters' resources, logs, shells, YAML and Helm releases in one window, the way a code editor puts files, a terminal and search together, so you don't stitch kubectl commands together by hand."
+  - q: "Is Qubit a Lens alternative?"
+    a: "Yes. Lens calls itself a Kubernetes IDE; Qubit covers the same ground as a native, open-source app that is free at any company size and adds SSH. See Qubit vs Lens."
+  - q: "Which platforms does Qubit run on?"
+    a: "macOS 13 or later on Apple silicon, Windows 10 and 11, and Linux on x86_64 and ARM64."
+  - q: "Can AI coding agents use Qubit?"
+    a: "Yes. Qubit ships a qubit command and skills for Claude Code, Codex and Muse, which use your clusters through Qubit without seeing your kubeconfig. Each context is Off, Ask or Allow."
+---
+
+An IDE puts everything you need for one job in one window, with a keyboard shortcut for each part. Qubit does that for Kubernetes: every cluster in your kubeconfig, every resource as a table, an inspector with YAML, logs and a shell, Helm releases and custom resources, and a terminal underneath. It is native, free and open source, on macOS, Windows and Linux.
+
+## A command palette for your clusters
+
+`⌘K` (Ctrl+K on Windows and Linux) reaches any context, namespace, view or resource by name, the way an editor's palette reaches any file. `:` takes the commands, short names and aliases you know from k9s, and `⌘1` to `⌘6` jump to Overview, Pods, Deployments, Nodes, Services and Events.
+
+## An inspector for every object
+
+Click any row for its usage, YAML, events and, for pods, live logs and a real shell with tab completion, vim and top. Edit YAML in place and press `⌘S` to apply it, or open it in your own editor and every save applies. Restart, scale, delete and port-forward from the same place.
+
+## The whole cluster, not just pods
+
+The sidebar groups 27 kinds of resource across Cluster, Workloads, Network, Config, Storage and Access Control, along with Helm releases decoded from Helm's own Secrets and every custom resource definition. An Argo CD view shows sync and health for each application, and the overview charts memory, disk and CPU next to events as they happen.
+
+## A terminal dock
+
+``Ctrl+` `` opens a terminal under the cluster view with your own shell, for the `kubectl` and `helm` commands that are quicker to type.
+
+## Built for agents too
+
+Qubit ships a `qubit` command and skills for Claude Code, Codex and Muse. They list, describe and act on your clusters through Qubit, with Off, Ask or Allow for each context, and never see your kubeconfig.
+
+## Native speed
+
+Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind the Zed editor. Tables filter as you type and scroll at your display's refresh rate, up to 120Hz.
+
+## And SSH
+
+Hosts, keys, SFTP and port forwarding live in the same app, one `⌘⇧M` away. Compare Qubit with [Lens](/blog/qubit-vs-lens), [Freelens](/blog/qubit-vs-freelens), [Aptakube](/blog/qubit-vs-aptakube) and [k9s](/blog/qubit-vs-k9s), or get it for [Mac](/kubernetes-gui-mac), [Windows](/kubernetes-gui-windows) or [Linux](/kubernetes-gui-linux).

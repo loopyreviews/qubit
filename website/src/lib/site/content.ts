@@ -17,12 +17,16 @@ export interface PostData {
   updated?: string;
   gradient: Gradient;
   cover: string;
+  /** Questions the post ends with, as an FAQ (and FAQPage JSON-LD). */
+  faq?: Faq[];
 }
+
+export type Faq = { q: string; a: string };
 
 /** Landing pages: /<slug>, each ending with its questions as an FAQ (and FAQPage JSON-LD). */
 export interface LandingData extends PostData {
   coverAlt: string;
-  faq: { q: string; a: string }[];
+  faq: Faq[];
 }
 
 export interface Entry<T> {
@@ -54,9 +58,8 @@ function check(file: string, data: Record<string, unknown>, landing: boolean) {
   if (typeof data.date !== "string" || !DATE.test(data.date)) fail("date must be YYYY-MM-DD");
   if (data.updated !== undefined && (typeof data.updated !== "string" || !DATE.test(data.updated))) fail("updated must be YYYY-MM-DD");
   if (!GRADIENTS.has(data.gradient as string)) fail(`gradient must be one of ${[...GRADIENTS].join(", ")}`);
-  if (landing && !(Array.isArray(data.faq) && data.faq.every((f) => typeof f?.q === "string" && typeof f?.a === "string"))) {
-    fail("faq must be a list of { q, a }");
-  }
+  const faqOk = Array.isArray(data.faq) && data.faq.every((f) => typeof f?.q === "string" && typeof f?.a === "string");
+  if ((landing || data.faq !== undefined) && !faqOk) fail("faq must be a list of { q, a }");
 }
 
 // Each post and landing page has its own route (src/components/site/LandingPage.tsx says why).

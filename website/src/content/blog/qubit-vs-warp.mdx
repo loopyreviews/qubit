@@ -1,0 +1,62 @@
+---
+title: "Qubit vs Warp"
+headline: "Qubit vs Warp: a Warp alternative for SSH hosts and Kubernetes"
+description: "Warp is an agentic terminal for your local shell. Qubit is a native app for SSH hosts, SFTP and Kubernetes with an encrypted team vault. How they compare, and when to use both."
+date: "2026-12-07"
+gradient: "lilac"
+cover: "ssh-terminal"
+faq:
+  - q: "Is Qubit a Warp alternative?"
+    a: "For remote work, yes. Warp is a terminal for your local shell with AI agents built in. Qubit is built around saved SSH hosts, keys, SFTP, port forwards and Kubernetes clusters, synced through an end-to-end encrypted vault."
+  - q: "Do Warp and Qubit need an account?"
+    a: "Warp's quickstart says an account is optional for the terminal; its agent features use a Warp account. Qubit's Kubernetes side needs no account; its SSH vault starts with creating one, or with a vault kept on your computer only."
+  - q: "Are Warp and Qubit open source?"
+    a: "Both are. Warp's client is under AGPL v3, with its UI framework under MIT. Qubit is under MIT."
+---
+
+[Warp](https://www.warp.dev/) began as a modern terminal and now calls itself an agentic development environment: a fast terminal with AI agents that write and run code beside you. Qubit starts from a different place. It is a native app for the machines you work on, SSH hosts and Kubernetes clusters, with their keys and settings in an end-to-end encrypted vault. They overlap in the terminal, and many people will use both. If you are looking for a Warp alternative for remote servers, here is how they compare.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Warp</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Platforms</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>macOS, Windows, Linux</td></tr>
+    <tr><th scope="row">Built with</th><td>Rust and GPUI, terminal on Ghostty's VT engine</td><td>Rust</td></tr>
+    <tr><th scope="row">Open source</th><td><Yes /> MIT</td><td><Yes /> AGPL v3 client, MIT UI framework</td></tr>
+    <tr><th scope="row">Local shell</th><td><Yes /> In the terminal dock</td><td><Yes /> Its main job</td></tr>
+    <tr><th scope="row">Saved SSH hosts, keys and jump hosts</th><td><Yes /></td><td>Not stated; runs your <code>ssh</code> command</td></tr>
+    <tr><th scope="row">SFTP and port forwarding UI</th><td><Yes /></td><td>Not stated</td></tr>
+    <tr><th scope="row">Kubernetes</th><td><Yes /> 27 resource views, logs, exec, Helm</td><td>Shows the current context in the prompt</td></tr>
+    <tr><th scope="row">AI agents</th><td>Works with Claude Code, Codex and Muse through a <code>qubit</code> command</td><td><Yes /> Built in, with metered usage</td></tr>
+    <tr><th scope="row">Team sharing</th><td>End-to-end encrypted vaults of hosts and keys</td><td>Warp Drive workflows, notebooks and environment variables</td></tr>
+    <tr><th scope="row">Price</th><td>Free for one person; $60 a month per organization for shared vaults</td><td>Free with pay-as-you-go agent usage; Build $20, Max $200, Business $50 a user per month</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">Warp details are from warp.dev, its pricing page, docs.warp.dev and its GitHub README, read on 7 December 2026. Warp's pricing page also lists a lower price for each paid plan under its Monthly and Annual toggle.</p>
+
+## How each handles SSH
+
+In Warp, SSH is something you run: you type `ssh`, and Warp's SSH extension installs a small companion server on the remote host so its features work there, over the connection you already have. Hosts come from your own `~/.ssh/config`.
+
+In Qubit, SSH is something you keep. Each host stores its address, user, port, jump host and keys, groups keep environments together, and `⌘K` (Ctrl+K on Windows and Linux) opens any of them. Nothing is installed on the server. SFTP sits next to the shell, port forwards are saved per host, and snippets hold the commands you run often. The vault syncs between your computers and, on Business, with your team, encrypted on your device with post-quantum algorithms before it leaves.
+
+<Shot name="ssh-hosts" g="lilac" alt="Qubit's Hosts view with production, database and staging groups">Saved hosts in groups, with tags and live sessions.</Shot>
+
+## Where Warp is ahead
+
+- **AI agents built into the terminal**, with codebase indexing, cloud agents and session sharing.
+- **Your local workflow.** Warp Drive shares workflows, notebooks and environment variables with your team.
+
+## Where Qubit is ahead
+
+- **A home for your servers.** Saved hosts, keys, jump hosts, SFTP and port forwards, instead of a list you keep in `~/.ssh/config` yourself.
+- **Kubernetes.** Every cluster in your kubeconfig, with live logs, a shell in any container, Helm releases and a live overview.
+- **Secrets that stay secret.** Hosts and keys live in an end-to-end encrypted vault. Coding agents reach your hosts through Qubit without ever seeing a key.
+
+## Use both
+
+Warp is a fine local terminal and Qubit doesn't try to replace it there. Keep Warp for your laptop's shell, and use [Qubit](/download) for the servers and clusters you connect to.
