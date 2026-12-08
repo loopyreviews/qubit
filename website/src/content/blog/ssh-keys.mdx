@@ -119,6 +119,8 @@ If it still asks for a password, `ssh -v` shows which keys it offered and what t
 
 ## Add an SSH key to GitHub
 
+The short version is below; [GitHub SSH keys](/blog/github-ssh-key) covers testing, multiple accounts and commit signing.
+
 1. Copy the public key: `pbcopy < ~/.ssh/id_ed25519.pub` on macOS, `clip < ~/.ssh/id_ed25519.pub` in Windows Command Prompt, or `cat ~/.ssh/id_ed25519.pub` on Linux and copy the output.
 2. On GitHub, click your profile picture, then **Settings**.
 3. Under **Access** in the sidebar, choose **SSH and GPG keys**, then **New SSH key**.

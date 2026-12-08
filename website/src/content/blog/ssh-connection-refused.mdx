@@ -23,7 +23,7 @@ This error comes from the network, before SSH itself starts. Your computer sent 
 Four causes cover almost every case:
 
 1. sshd isn't running, or isn't installed.
-2. sshd listens on a different port from the one you're using.
+2. sshd listens on a different port from the one you're using (see [SSH port](/blog/ssh-port)).
 3. sshd listens only on some addresses, such as `127.0.0.1`.
 4. A firewall rule rejects the connection.
 
@@ -87,7 +87,7 @@ If it's inactive, start it and make it start at boot:
 sudo systemctl enable --now ssh     # or sshd
 ```
 
-If the unit doesn't exist, the SSH server isn't installed. Desktop installs and minimal images often ship only the client:
+If the unit doesn't exist, the SSH server isn't installed. Desktop installs and minimal images often ship only the client (on Ubuntu, see [enable SSH on Ubuntu](/blog/enable-ssh-ubuntu)):
 
 ```bash
 sudo apt install openssh-server     # Debian, Ubuntu

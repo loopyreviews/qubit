@@ -138,6 +138,8 @@ ssh-keygen -H                      # hash every entry in your file
 
 ## Other ways to trust host keys
 
+A different error, `no matching host key type found`, means the server's host key algorithm is too old for your client; see [no matching host key type found: ssh-rsa](/blog/ssh-rsa-no-matching-host-key-type).
+
 - **SSH certificates.** A `@cert-authority` line in `known_hosts` trusts every host key signed by your organization's CA, so rebuilt servers with freshly signed keys don't trigger the warning.
 - **SSHFP records.** `VerifyHostKeyDNS yes` checks the key against fingerprints published in DNS, which is only as trustworthy as DNSSEC on that zone.
 

@@ -1,0 +1,172 @@
+---
+title: "How to SSH into a Raspberry Pi"
+headline: "How to SSH into a Raspberry Pi"
+description: "Enable SSH on a Raspberry Pi with Imager, raspi-config or the desktop, find its IP address, connect from Windows, macOS or Linux, and switch to SSH keys."
+date: "2026-12-08"
+gradient: "sky"
+cover: "ssh-hosts"
+faq:
+  - q: "Is SSH enabled by default on Raspberry Pi OS?"
+    a: "No. Raspberry Pi OS ships with the SSH server turned off. Turn it on in Raspberry Pi Imager's customisation settings before you write the card, with sudo raspi-config, from the desktop's Interfaces tab, or by creating an empty file called ssh in /boot/firmware."
+  - q: "What is the default username and password for SSH on a Raspberry Pi?"
+    a: "Current Raspberry Pi OS has you choose the username and password, either in Imager's customisation settings or in the first-boot wizard. Log in over SSH with the account you created there."
+  - q: "How do I find my Raspberry Pi's IP address?"
+    a: "Run hostname -I on the Pi, look in your router's list of connected devices, or skip the address and use the hostname with .local, such as raspberrypi.local. That works when your computer supports mDNS."
+---
+
+SSH lets you run commands on a Raspberry Pi from another computer, so it can sit in a cupboard with no screen or keyboard attached. Raspberry Pi OS includes an SSH server, but it's turned off by default. Getting in takes three things: SSH enabled on the Pi, its address on your network, and an account to log in with.
+
+## 1. Enable SSH
+
+Pick whichever fits how you set the Pi up.
+
+### With Raspberry Pi Imager (before first boot)
+
+This is the way to go for a headless Pi. When Imager offers OS customisation, fill in the hostname, username and password, and Wi-Fi if the Pi won't be on Ethernet. In the **Remote Access** section, turn on **Enable SSH** and choose password or public key authentication.
+
+With public key authentication selected, Imager fills in your public key from `~/.ssh/id_rsa.pub` if that file exists. Paste a different key, such as `~/.ssh/id_ed25519.pub`, if that's the one you use.
+
+### With raspi-config
+
+On a Pi you can already log in to, with a keyboard and screen or a console:
+
+```bash
+sudo raspi-config
+```
+
+Choose **Interfacing Options**, then **SSH**, answer **Yes**, then **Ok** and **Finish**.
+
+### From the desktop
+
+Open **Control Centre** from the **Preferences** menu, go to the **Interfaces** tab, set **SSH** to **Enabled** and choose **OK**.
+
+### With a file on the boot partition
+
+Create an empty file named `ssh` on the boot partition and reboot:
+
+```bash
+sudo touch /boot/firmware/ssh
+sudo reboot
+```
+
+## 2. Find the Pi's address
+
+You need either a hostname that resolves or an IP address.
+
+**The .local name.** Raspberry Pi OS announces itself over mDNS. The default hostname is `raspberrypi`, so try:
+
+```bash
+ping raspberrypi.local
+```
+
+If you set a different hostname in Imager, use that name followed by `.local`. Not every computer or network resolves `.local` names. If the ping fails, find the IP address instead.
+
+**On the Pi itself.** If you have a screen attached:
+
+```bash
+hostname -I
+```
+
+On the desktop, hovering over the network icon shows the address. When the Pi boots to the command line, the address is printed near the login prompt.
+
+**From your router.** The admin page lists connected devices. Look for the Pi's hostname.
+
+**With nmap.** Scan your local subnet and look for the `raspberrypi` hostname:
+
+```bash
+sudo nmap -sn 192.168.1.0/24
+```
+
+Change the subnet to match your network.
+
+## 3. Connect
+
+The command is the same on macOS, Linux and Windows 10 or 11, which all include an OpenSSH client. Use the username you created in Imager or the first-boot wizard. Current Raspberry Pi OS asks you to set one, so don't count on an old default account existing:
+
+```bash
+ssh alice@raspberrypi.local
+ssh alice@192.168.1.42
+```
+
+On macOS, run it in Terminal. On Linux, use any terminal. On Windows, use PowerShell or Windows Terminal.
+
+The first connection shows the Pi's host key fingerprint and asks whether to continue. Type `yes`, and ssh saves the key in `~/.ssh/known_hosts`. Then enter the account's password. A prompt like this means you're in:
+
+```
+alice@raspberrypi:~ $
+```
+
+If you reinstall the OS on the same card later, the Pi gets a new host key and ssh refuses to connect until you remove the old entry. See [Host key verification failed](/blog/host-key-verification-failed).
+
+## 4. Switch to an SSH key
+
+Keys are safer than passwords and save you typing one. If you don't have a key yet, make one on your computer:
+
+```bash
+ssh-keygen -t ed25519
+```
+
+Copy the public key to the Pi. You'll enter the password one last time:
+
+```bash
+ssh-copy-id alice@raspberrypi.local
+```
+
+Windows doesn't ship `ssh-copy-id`. From PowerShell, append the key yourself:
+
+```powershell
+type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh alice@raspberrypi.local "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 644 ~/.ssh/authorized_keys"
+```
+
+Now `ssh` logs in without a password. [ssh-copy-id](/blog/ssh-copy-id) and [SSH keys](/blog/ssh-keys) cover both steps in more detail.
+
+Once keys work, you can turn password logins off in `/etc/ssh/sshd_config` on the Pi. You can also limit who may log in with an `AllowUsers` line:
+
+```
+PasswordAuthentication no
+AllowUsers alice
+```
+
+```bash
+sudo systemctl restart ssh
+```
+
+Keep your current session open and test a new login in another window before you close it.
+
+## 5. Save it as a shortcut
+
+Add the Pi to your [SSH config file](/blog/ssh-config-file) so `ssh pi` is all you type:
+
+```
+Host pi
+  HostName raspberrypi.local
+  User alice
+  IdentityFile ~/.ssh/id_ed25519
+```
+
+Set `HostName` to the IP address instead if `.local` names don't resolve on your network. A DHCP reservation in your router keeps the address from changing.
+
+## Troubleshooting
+
+| Error | Likely cause |
+| --- | --- |
+| `Could not resolve hostname raspberrypi.local` | mDNS isn't working on your computer or network, or the hostname is different. Use the IP address. |
+| `Connection timed out` | Usually the wrong IP address, or the Pi isn't on the network yet. Give it a minute after power-on. |
+| `Connection refused` | The Pi is reachable but SSH isn't enabled. See [Connection refused](/blog/ssh-connection-refused). |
+| `Permission denied (publickey,password)` | Wrong username or password, or the key isn't in `authorized_keys`. See [Permission denied (publickey)](/blog/ssh-permission-denied-publickey). |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` | The OS was reinstalled, or another device now has that IP. Run `ssh-keygen -R raspberrypi.local`. |
+
+`ssh -v` prints each step of the connection and shows where it stops.
+
+## Your Pi in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux, so you get the same tool on each computer you use to reach the Pi.
+
+- Choose **New host**, enter `raspberrypi.local` or the IP address as the **Address**, and the username you set up. Leave the password empty to sign in with a key.
+- **Generate key** in the **Keychain** makes an **ED25519** key. Copy its public key from the key's row into the Imager customisation settings or the Pi's `~/.ssh/authorized_keys`.
+- The first connection shows the Pi's host key fingerprint and asks you to **Trust** it.
+- Already have a `Host pi` block? **Import** reads `~/.ssh/config` and brings in the host name, port, user and key file.
+
+See [Hosts](/docs/app/hosts) and [Keys and identities](/docs/app/keys) in the docs.
+
+<Shot name="ssh-hosts" g="sky" alt="Qubit's Hosts view with production, database and staging groups">Keep the Pi in a group next to your other servers.</Shot>

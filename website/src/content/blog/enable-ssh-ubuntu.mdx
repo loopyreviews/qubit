@@ -1,0 +1,174 @@
+---
+title: "How to enable SSH on Ubuntu"
+headline: "Enable SSH on Ubuntu: install, start and allow it"
+description: "Turn on SSH on Ubuntu: install openssh-server, start it, allow it through ufw, find the IP, connect, then switch to key-only logins and read sshd's logs."
+date: "2026-12-08"
+gradient: "peach"
+cover: "ssh-terminal"
+faq:
+  - q: "Is SSH enabled by default on Ubuntu?"
+    a: "Ubuntu Desktop ships only the SSH client, so you install openssh-server to log in to it. Ubuntu Server offers to install the OpenSSH server during setup, and cloud images run it already."
+  - q: "Why is the ssh service inactive on Ubuntu when SSH works?"
+    a: "Since Ubuntu 22.10, systemd listens on port 22 through ssh.socket and starts sshd only when a connection arrives. systemctl status ssh can show inactive while systemctl status ssh.socket shows it listening."
+  - q: "How do I allow SSH through the Ubuntu firewall?"
+    a: "Run sudo ufw allow OpenSSH, or sudo ufw allow 22/tcp, before sudo ufw enable. If sshd listens on another port, allow that port instead, for example sudo ufw allow 2222/tcp."
+---
+
+Ubuntu Desktop comes with the SSH client, so you can connect out of it, but not the SSH server, so nothing can connect in. To log in to an Ubuntu machine over SSH, install **openssh-server**, make sure it's running, and let it through the firewall. The steps below cover Ubuntu 22.04, 24.04 and later, and point out where releases differ.
+
+## 1. Install openssh-server
+
+```bash
+sudo apt update
+sudo apt install openssh-server
+```
+
+Ubuntu Server asks during installation whether to install the OpenSSH server, and cloud images include it, so on those it may already be there. Check with:
+
+```bash
+dpkg -s openssh-server | grep Status
+```
+
+## 2. Start SSH and enable it at boot
+
+The package starts SSH for you. How it runs depends on the release.
+
+**Ubuntu 22.10 and later** use systemd socket activation. systemd listens on port 22 through `ssh.socket` and starts sshd when the first connection arrives. Check the socket:
+
+```bash
+systemctl status ssh.socket
+```
+
+You want `active (listening)`. `systemctl status ssh` may say `inactive (dead)` until someone connects. That's normal. If the socket isn't enabled, turn it on:
+
+```bash
+sudo systemctl enable --now ssh.socket
+```
+
+**Ubuntu 22.04 and earlier** run sshd as a normal service:
+
+```bash
+systemctl status ssh
+sudo systemctl enable --now ssh
+```
+
+On Ubuntu the unit is named `ssh`, not `sshd` as on Fedora or RHEL.
+
+## 3. Allow SSH through the firewall
+
+Ubuntu's firewall, ufw, is off by default. If you've turned it on, or plan to, allow SSH first:
+
+```bash
+sudo ufw allow OpenSSH
+sudo ufw enable
+sudo ufw status
+```
+
+`OpenSSH` is an application profile that openssh-server installs. `sudo ufw app list` shows the profiles, and `sudo ufw allow 22/tcp` does the same by port number. Always allow SSH before `ufw enable` when you're working over SSH, or you cut off your own session.
+
+To slow down password guessing, use `limit` instead of `allow`. It blocks addresses that open too many connections in a short time:
+
+```bash
+sudo ufw limit OpenSSH
+```
+
+On a cloud server, the provider's firewall or security group also has to allow port 22.
+
+## 4. Find the machine's IP address
+
+On the Ubuntu machine:
+
+```bash
+hostname -I
+ip -brief address
+```
+
+Use the address on your local network, such as `192.168.1.42`. On a cloud server, take the public address from the provider's console.
+
+## 5. Test the connection
+
+From another computer:
+
+```bash
+ssh ana@192.168.1.42
+```
+
+The first time, ssh shows the server's host key fingerprint and asks you to confirm it. To compare, print the fingerprint on the Ubuntu machine:
+
+```bash
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Type `yes`, then your Ubuntu password, and you're in. If you get `Connection refused`, sshd isn't listening or the firewall rejects you: see [SSH Connection refused](/blog/ssh-connection-refused). If you're new to all this, [What is SSH](/blog/what-is-ssh) explains each step.
+
+## 6. Set up a key and turn off password logins
+
+Passwords can be guessed, and every server on the internet gets bots trying. Use a key instead. On your own computer, not the server:
+
+```bash
+ssh-keygen -t ed25519
+ssh-copy-id ana@192.168.1.42
+```
+
+[ssh-copy-id](/blog/ssh-copy-id) installs your public key in `~/.ssh/authorized_keys` on the server. Log in again and check you aren't asked for a password. [SSH keys](/blog/ssh-keys) covers passphrases and ssh-agent.
+
+Now turn password logins off. Ubuntu's `/etc/ssh/sshd_config` starts with `Include /etc/ssh/sshd_config.d/*.conf`, so put your settings in a file in that folder instead of editing the main file:
+
+```bash
+sudo tee /etc/ssh/sshd_config.d/10-keys-only.conf <<'EOF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+EOF
+```
+
+sshd keeps the **first** value it reads for each setting, and reads the included files in name order. Some images ship a file in that folder that turns passwords back on, so a low number in the file name makes yours win. Check the result, test the syntax, and restart:
+
+```bash
+sudo sshd -T | grep -E '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
+sudo sshd -t
+sudo systemctl restart ssh
+```
+
+Keep your current session open and test a new login from another terminal before you close it. A login without a key should now fail with `Permission denied (publickey)`.
+
+## 7. Change the port (optional)
+
+To run SSH on a port other than 22, set `Port` in a file in `/etc/ssh/sshd_config.d/`, allow the new port in ufw, then reload systemd and restart the socket on 24.04 and later:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart ssh.socket
+```
+
+Restarting `ssh.service` alone leaves the socket on the old port. [SSH port](/blog/ssh-port) covers this step by step, including 22.10 to 23.10.
+
+## 8. Read the logs
+
+sshd logs every connection, failed logins included, to the journal:
+
+```bash
+sudo journalctl -u ssh -n 50
+sudo journalctl -fu ssh.service      # follow live while you try to log in
+```
+
+`Accepted publickey for ana` means the key worked. `Failed password` lines from addresses you don't know are bots, and they're the reason for step 6.
+
+To turn SSH off again:
+
+```bash
+sudo systemctl disable --now ssh.socket ssh   # 22.10 and later
+sudo systemctl disable --now ssh              # 22.04 and earlier
+```
+
+## Connect to Ubuntu from Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. Once sshd is running:
+
+- Choose **New host**, enter the machine's IP as the **Address**, your Ubuntu **Username**, and the **Password** for the first login. **Port** stays 22 unless you changed it.
+- On the first connection, compare the fingerprint from `ssh-keygen -lf` above before you choose **Trust**.
+- For step 6, choose **Generate key** in **Keychain**, copy the public key from the key's row, and append it to `~/.ssh/authorized_keys` in the Qubit terminal on that host. Then set the key as the host's **Key** and clear the password.
+
+See [Hosts](/docs/app/hosts) and [Keys and identities](/docs/app/keys) in the docs.
+
+<Shot name="ssh-terminal" g="peach" alt="An SSH session in Qubit's terminal">An SSH session to an Ubuntu machine.</Shot>

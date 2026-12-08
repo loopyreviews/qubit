@@ -1,0 +1,212 @@
+---
+title: "How to add an SSH key to GitHub"
+headline: "GitHub SSH key: generate, add and test it"
+description: "Generate an Ed25519 key, add it to GitHub in Settings or with gh ssh-key add, test it with ssh -T, and set up multiple accounts, port 443 and commit signing."
+date: "2026-12-08"
+gradient: "mint"
+cover: "ssh-terminal"
+faq:
+  - q: "How do I add an SSH key to GitHub?"
+    a: "Copy the contents of your public key file, such as ~/.ssh/id_ed25519.pub. On GitHub, open Settings, then SSH and GPG keys, choose New SSH key, pick Authentication as the key type, paste the key and choose Add SSH key. With the GitHub CLI, gh ssh-key add does the same."
+  - q: "How do I test my GitHub SSH key?"
+    a: "Run ssh -T against git at github.com. If the key works, GitHub greets you by username and says it does not provide shell access. Permission denied (publickey) means GitHub didn't accept any key ssh offered."
+  - q: "Can I use the same SSH key for two GitHub accounts?"
+    a: "Use a separate key for each account, so each connection belongs to one account. Give each key its own Host alias in ~/.ssh/config with IdentitiesOnly yes."
+---
+
+GitHub accepts two ways to talk to a repository: HTTPS with a token, and SSH with a key. Once your public key is on your GitHub account, `git push` and `git pull` sign in with the key, without prompting for a token each time.
+
+You need an SSH key pair on your computer, the public half on GitHub, and a remote URL that uses SSH. The steps below follow GitHub's own documentation.
+
+## 1. Check for an existing key
+
+```bash
+ls -al ~/.ssh
+```
+
+If you see `id_ed25519` and `id_ed25519.pub`, you already have a key and can skip to step 3. The `.pub` file is the public key you give to GitHub. The other file is the private key, which never leaves your computer.
+
+## 2. Generate an Ed25519 key
+
+GitHub recommends Ed25519. Use the email address on your GitHub account as the comment:
+
+```bash
+ssh-keygen -t ed25519 -C "you@example.com"
+```
+
+Press Enter to accept the default path, `~/.ssh/id_ed25519`, and set a passphrase when asked. The passphrase encrypts the private key on disk, and ssh-agent saves you from typing it on every push.
+
+If your system doesn't support Ed25519, GitHub's fallback is a 4096-bit RSA key:
+
+```bash
+ssh-keygen -t rsa -b 4096 -C "you@example.com"
+```
+
+For a hardware security key, use `-t ed25519-sk` instead, or `-t ecdsa-sk` if the key doesn't support Ed25519. See [SSH keys](/blog/ssh-keys) for more on key types and passphrases.
+
+## 3. Add the key to ssh-agent
+
+Start the agent and load the key. On Linux:
+
+```bash
+eval "$(ssh-agent -s)"
+ssh-add ~/.ssh/id_ed25519
+```
+
+On macOS, add a block to `~/.ssh/config` so the passphrase is kept in your keychain:
+
+```
+Host github.com
+  AddKeysToAgent yes
+  UseKeychain yes
+  IdentityFile ~/.ssh/id_ed25519
+```
+
+Then load the key with Apple's own `ssh-add`, not one from Homebrew or MacPorts:
+
+```bash
+ssh-add --apple-use-keychain ~/.ssh/id_ed25519
+```
+
+On Windows, start the agent from an elevated PowerShell window, then add the key from a normal one:
+
+```powershell
+Get-Service -Name ssh-agent | Set-Service -StartupType Manual
+Start-Service ssh-agent
+ssh-add c:/Users/YOU/.ssh/id_ed25519
+```
+
+If Git for Windows still asks for the passphrase, it is using its bundled `ssh.exe`. Point it at the Windows one with `git config --global core.sshCommand "C:/Windows/System32/OpenSSH/ssh.exe"`. [ssh-agent](/blog/ssh-agent) covers the agent in more depth.
+
+## 4. Add the public key to your GitHub account
+
+Copy the public key:
+
+```bash
+pbcopy < ~/.ssh/id_ed25519.pub        # macOS
+clip < ~/.ssh/id_ed25519.pub          # Windows
+cat ~/.ssh/id_ed25519.pub             # Linux: select and copy the output
+```
+
+On GitHub, click your profile picture, then **Settings**. Under **Access**, open **SSH and GPG keys** and choose **New SSH key**. Give it a title such as "Work laptop", set the key type to **Authentication**, paste the key and choose **Add SSH key**. GitHub may ask you to confirm your password.
+
+The GitHub CLI does the same from the terminal, after `gh auth login`:
+
+```bash
+gh ssh-key add ~/.ssh/id_ed25519.pub --title "Work laptop" --type authentication
+```
+
+GitHub doesn't accept DSA keys, and RSA keys added after November 2, 2021 must sign with SHA-2. Current OpenSSH does that by default.
+
+## 5. Test the connection
+
+```bash
+ssh -T git@github.com
+```
+
+The first time, ssh shows GitHub's host key fingerprint and asks whether to continue. Compare it with the fingerprints GitHub publishes in its docs before you type `yes`. A working key gives:
+
+```
+Hi octocat! You've successfully authenticated, but GitHub does not provide shell access.
+```
+
+If you get `Permission denied (publickey)` instead, the key isn't loaded or isn't on your account. Run `ssh -vT` with the same address to see which keys ssh offers, and see [Permission denied (publickey)](/blog/ssh-permission-denied-publickey).
+
+## 6. Switch a repository from HTTPS to SSH
+
+Repositories you cloned over HTTPS keep using HTTPS. Check the remote and change it:
+
+```bash
+git remote -v
+# origin  https://github.com/OWNER/REPOSITORY.git (fetch)
+
+git remote set-url origin git@github.com:OWNER/REPOSITORY.git
+git remote -v
+# origin  git@github.com:OWNER/REPOSITORY.git (fetch)
+```
+
+New clones use the SSH address from the start:
+
+```bash
+git clone git@github.com:OWNER/REPOSITORY.git
+```
+
+## Multiple GitHub accounts
+
+GitHub's greeting names the account the key belongs to, so give a personal and a work account a key each. Give each one a Host alias in your [SSH config file](/blog/ssh-config-file):
+
+```
+Host github.com-personal
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/id_ed25519_personal
+  IdentitiesOnly yes
+
+Host github.com-work
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/id_ed25519_work
+  IdentitiesOnly yes
+```
+
+`IdentitiesOnly yes` stops ssh from offering every key in the agent, so GitHub sees the right one first. Use the alias in place of `github.com` in the remote URL:
+
+```bash
+git clone git@github.com-work:acme/api.git
+git remote set-url origin git@github.com-personal:you/dotfiles.git
+```
+
+For a one-off command, `GIT_SSH_COMMAND` picks a key without touching the config:
+
+```bash
+GIT_SSH_COMMAND='ssh -i ~/.ssh/id_ed25519_work -o IdentitiesOnly=yes' git clone git@github.com:acme/api.git
+```
+
+## When port 22 is blocked
+
+Some office and hotel networks block outbound port 22. GitHub also runs SSH on port 443 at `ssh.github.com`. Test it:
+
+```bash
+ssh -T -p 443 git@ssh.github.com
+```
+
+If that works, send all GitHub SSH traffic there:
+
+```
+Host github.com
+  Hostname ssh.github.com
+  Port 443
+  User git
+```
+
+Your remote URLs stay the same, and ssh may ask you to trust the host key once for the new address. GitHub Enterprise Server doesn't offer this.
+
+## Sign commits with your SSH key
+
+Git 2.34 and later can sign commits with an SSH key, and GitHub shows them as **Verified**. Upload the public key a second time with the key type set to **Signing**:
+
+```bash
+gh ssh-key add ~/.ssh/id_ed25519.pub --type signing
+```
+
+Then tell Git to use it:
+
+```bash
+git config --global gpg.format ssh
+git config --global user.signingkey ~/.ssh/id_ed25519.pub
+git config --global commit.gpgsign true
+```
+
+Leave out the last line if you'd rather not sign every commit.
+
+## GitHub keys in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. Its **Keychain** generates keys and keeps them in your encrypted vault:
+
+- Choose **Generate key** and pick **ED25519**, the default, or **ECDSA P-256**, **ECDSA P-384** or **RSA 4096**. A passphrase is optional.
+- Copy the public key from the key's row and paste it into GitHub's **New SSH key** form.
+- Keys live in a vault, so they sync to your other devices, and a shared vault shares them with your team.
+
+See [Keys and identities](/docs/app/keys) in the docs.
+
+<Shot name="ssh-terminal" g="mint" alt="An SSH session in Qubit's terminal">Keys generated in Qubit work for servers and for GitHub.</Shot>
