@@ -1,7 +1,7 @@
 // The page ends on a pale sky tile: the brand over the link groups (folding into rows on a phone,
 // FooterScript), then the company's details.
 import { FOOTER, type FooterGroup } from "@/lib/site/config";
-import { getPosts } from "@/lib/site/content";
+import { getPosts, isComparison } from "@/lib/site/content";
 import Brand from "./Brand";
 import FooterScript from "./FooterScript";
 import Icon from "./Icon";
@@ -11,9 +11,14 @@ export default async function Footer({ home = false }: { home?: boolean }) {
   const compare: FooterGroup = {
     id: "compare",
     title: "Compare",
-    links: posts.map((p) => ({ label: p.data.title, href: `/blog/${p.id}` })),
+    links: posts.filter(isComparison).map((p) => ({ label: p.data.title, href: `/blog/${p.id}` })),
   };
-  const groups = [FOOTER[0], FOOTER[1], compare, ...FOOTER.slice(2)];
+  const guides: FooterGroup = {
+    id: "guides",
+    title: "Guides",
+    links: posts.filter((p) => !isComparison(p)).map((p) => ({ label: p.data.title, href: `/blog/${p.id}` })),
+  };
+  const groups = [FOOTER[0], FOOTER[1], compare, ...(guides.links.length ? [guides] : []), ...FOOTER.slice(2)];
   const href = (h: string) => (!home && h.startsWith("#") ? `/${h}` : h);
   return (
     <>
