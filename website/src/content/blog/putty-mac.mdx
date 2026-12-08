@@ -1,0 +1,111 @@
+---
+title: "PuTTY for Mac"
+headline: "PuTTY for Mac: what to use on macOS, and PuTTY on Linux"
+description: "PuTTY has no Mac release. Use ssh in Terminal, Homebrew's Unix port or a GUI client, convert your .ppk keys, and move your saved sessions across."
+date: "2026-12-08"
+gradient: "sky"
+cover: "ssh-terminal"
+faq:
+  - q: "Is there a PuTTY for Mac?"
+    a: "No official one. PuTTY's FAQ says release versions only run on Windows and Unix, and its author doubts the core team will ever finish a Mac version. Homebrew packages the Unix port, and macOS already has OpenSSH's ssh command in Terminal."
+  - q: "How do I use a .ppk key on a Mac?"
+    a: "Convert it to OpenSSH format with PuTTYgen, either in Conversions, Export OpenSSH key on Windows or with the puttygen command from Homebrew. Qubit can also import the .ppk file directly and stores it in OpenSSH format."
+  - q: "Is PuTTY available on Linux?"
+    a: "Yes. PuTTY's FAQ says the Unix version is provided as source code and that at least some Linux distributions provide it pre-built. Homebrew also has Linux builds for x86_64 and ARM64."
+---
+
+PuTTY is where a lot of people first learn SSH, usually on a Windows PC at work or school. When they switch to a Mac, the first search is often for a PuTTY download for macOS. Here is what PuTTY's own site says about that, what to use instead, and how to bring your `.ppk` keys and saved sessions with you. If you are comparing PuTTY with a full SSH client, [Qubit vs PuTTY](/blog/qubit-vs-putty) covers that side.
+
+## Is there a PuTTY for Mac?
+
+There is no official macOS release. PuTTY's FAQ says release versions of the PuTTY tools only run on Windows and Unix, and that the team has no release-quality port for any other system. On the Mac question itself, its author writes that as of 2026 he doubts the core team will ever finish one.
+
+The FAQ explains why. A native Cocoa version around 2005 was very slow to redraw its window. A second attempt in 2015, built on the Quartz version of GTK 3, came much closer, but that GTK port has since stopped building. The download page reflects this: Windows installers and executables for 64-bit x86, 64-bit Arm and 32-bit x86, plus a Unix source archive, and nothing labelled macOS. The current release is 0.85, from 16 August 2026.
+
+You don't need PuTTY to use SSH on a Mac, though. There are three common routes.
+
+## Option 1: ssh in Terminal
+
+Every Mac ships with OpenSSH, so the `ssh` command is already in Terminal. What PuTTY puts in its configuration window, OpenSSH takes on the command line or in a config file:
+
+```bash
+ssh -p 2222 admin@203.0.113.10
+ssh -i ~/.ssh/id_ed25519 admin@203.0.113.10
+```
+
+To save a session the way PuTTY does, add it to `~/.ssh/config`:
+
+```
+Host prod
+    HostName 203.0.113.10
+    User admin
+    Port 2222
+    IdentityFile ~/.ssh/id_ed25519
+```
+
+Then `ssh prod` connects. The same file drives `scp` and `sftp`, the OpenSSH equivalents of PSCP and PSFTP, and `-L`, `-R` and `-D` cover PuTTY's local, remote and dynamic port forwarding. [The ssh command](/blog/ssh-command) and [the SSH config file](/blog/ssh-config-file) go through the options, and [SSH tunnels](/blog/ssh-tunnel) covers forwarding.
+
+## Option 2: PuTTY's Unix port from Homebrew
+
+If you want the PuTTY tools themselves, Homebrew has a `putty` formula:
+
+```bash
+brew install putty
+```
+
+Its formula page lists version 0.85 under the MIT licence, with builds for Apple silicon and Intel Macs and for Linux. It installs `putty`, `puttygen`, `pscp`, `psftp`, `plink`, `pageant`, `pterm` and `psusan`. This is PuTTY's Unix port, which uses GTK 3, so it isn't a native Mac app like the Windows PuTTY you're used to.
+
+For most Mac users the useful part is `puttygen`, which converts keys.
+
+## Converting a .ppk key to OpenSSH
+
+PuTTY saves private keys in its own `.ppk` format, and OpenSSH on your Mac can't read them. Convert each key once.
+
+**On the Windows PC, with PuTTYgen.** PuTTY's manual says PuTTYgen can export private keys in OpenSSH format. Load the `.ppk` file, enter its passphrase, then choose **Conversions**, **Export OpenSSH key**. For Ed25519 keys it writes OpenSSH's newer format, and **Export OpenSSH key (force new file format)** does the same for RSA. The passphrase stays the same unless you change it.
+
+**On the Mac, with puttygen from Homebrew:**
+
+```bash
+puttygen key.ppk -O private-openssh -o ~/.ssh/id_ed25519
+chmod 600 ~/.ssh/id_ed25519
+```
+
+Name the output after the key type, so `id_rsa` for an RSA key. Then point `IdentityFile` at it in `~/.ssh/config`. If the server doesn't have your public key yet, [SSH keys](/blog/ssh-keys) explains how to set one up and [ssh-copy-id](/blog/ssh-copy-id) how to install it.
+
+## Moving your PuTTY saved sessions
+
+PuTTY keeps its settings in the Windows registry. Its manual and FAQ give the location: saved sessions are under `HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions`. PuTTY can't store them in a file, but the manual shows how to export the registry key with `regedit`. On the Windows PC, run this at a command prompt:
+
+```bat
+regedit /ea putty-sessions.reg HKEY_CURRENT_USER\Software\SimonTatham\PuTTY\Sessions
+```
+
+The result is a text file with one section per saved session, holding its settings such as the host name, port and user name. Nothing on the Mac reads it directly, so copy each host you still use into a `Host` block in `~/.ssh/config`. Once that file is written, any client that imports it picks your hosts up.
+
+## Option 3: a GUI SSH client
+
+If you liked PuTTY because it gave you a window with your saved sessions in a list, a GUI client is closer to that than Terminal. [Qubit](/ssh-client-mac) is a native SSH client for macOS 13 or later on Apple silicon, and also runs on Windows 10 and 11 and Linux.
+
+- **Your .ppk keys work as they are.** Choose **Import** in Qubit's **Keychain**, then paste the key or choose the file, and enter its passphrase. Qubit reads PuTTY keys as well as OpenSSH and PEM, and stores them in OpenSSH format with the same passphrase. Ed25519, ECDSA P-256 and P-384, and RSA keys work; DSA and ECDSA P-521 keys don't.
+- **Hosts come from your SSH config.** Qubit doesn't read PuTTY's registry sessions. Once they're in `~/.ssh/config`, **Import** in Hosts lists them and adds the ones you pick. Or add hosts one by one with **New host** (⌘N).
+- **Sessions are tabs.** ⌘T opens a picker of your hosts, and **SFTP** in a session's toolbar browses that host's files, with uploads, downloads and an editor for text files.
+- **Tunnels are saved.** Local, remote and SOCKS forwards are stored by name and started with **Start**, or from the command palette (⌘K).
+- **Hosts and keys sync.** Your Personal vault is encrypted on your computer before it syncs, for free, so the hosts you add on your Mac are there on your Windows PC too.
+
+<Shot name="ssh-terminal" g="sky" alt="An SSH session in Qubit's terminal">Each session in Qubit is a tab, with SFTP one click away.</Shot>
+
+Qubit does SSH only. PuTTY's manual covers Telnet, serial lines and X11 forwarding, and Qubit has none of them, so keep PuTTY on your Windows PC if you rely on those.
+
+## PuTTY on Linux
+
+PuTTY's home page describes it as a free SSH and Telnet client for Windows and Unix platforms. On Linux, the FAQ says the Unix version is provided as source code, and that at least some Linux distributions provide it pre-built, so check your package manager first. The download page offers the source archive, `putty-0.85.tar.gz`, if yours doesn't, and Homebrew's formula has Linux builds for x86_64 and ARM64.
+
+As on a Mac, OpenSSH's `ssh` client is the usual way in from a Linux terminal. Everything in the Terminal section above, including `~/.ssh/config` and `puttygen` for key conversion, works the same way on Linux. Qubit has Linux builds for x86_64 and ARM64, as a `.deb` for Ubuntu and Debian or as an AppImage.
+
+## Which to use
+
+- **You connect to a few servers now and then**: `ssh` in Terminal, with your hosts in `~/.ssh/config`.
+- **You need PuTTY's own tools, such as plink in a script**: `brew install putty`.
+- **You want saved sessions in a window, with tabs and an SFTP browser**: a GUI client such as Qubit, which reads your `.ppk` keys without converting them.
+
+[Download Qubit](/download) for macOS, Windows or Linux and import your `.ppk` keys to try it.

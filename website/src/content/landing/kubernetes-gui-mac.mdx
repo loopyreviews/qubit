@@ -17,7 +17,7 @@ faq:
   - q: "Does my cluster data go through a Qubit server?"
     a: "No. Qubit talks to your clusters directly from your Mac, and nothing about them goes to a Qubit server."
   - q: "Can I keep using my k9s plugins?"
-    a: "Yes. Qubit reads your k9s plugins.yaml, plugins folder, hotkeys.yaml and aliases, and : takes the commands and short names you know."
+    a: "Yes. Qubit reads your k9s plugins.yaml, plugins folder and hotkeys.yaml, takes aliases in k9s's format, and : takes the commands and short names you know."
   - q: "Which Macs does Qubit run on?"
     a: "Apple silicon Macs on macOS 13 or later. Qubit also runs on Windows 10 and 11 and on Linux, x86_64 and ARM64."
 ---
@@ -52,7 +52,7 @@ Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind th
 
 ## Your k9s setup and your coding agents
 
-Qubit reads the files you've already written for k9s: `plugins.yaml`, the plugins folder, `hotkeys.yaml` and aliases. It also ships a `qubit` command and a skill for Claude Code, Codex and Muse, which run with your kubeconfig without ever seeing it. Set any context to Off, Ask or Allow.
+Qubit reads the files you've already written for k9s: `plugins.yaml`, the plugins folder and `hotkeys.yaml`, and takes aliases in k9s's format. It also ships a `qubit` command and a skill for Claude Code, Codex and Muse, which run with your kubeconfig without ever seeing it. Set any context to Off, Ask or Allow.
 
 ## SSH in the same window
 
