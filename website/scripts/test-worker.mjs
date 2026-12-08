@@ -220,6 +220,13 @@ try {
     }
     const post = await (await get("/blog/qubit-vs-freelens")).text();
     check("a post with questions has FAQPage JSON-LD and a Questions heading", post.includes('"@type":"FAQPage"') && post.includes('id="questions"'));
+    // Cloudflare's email obfuscation would turn `deploy@bastion.example.com` into "[email protected]".
+    const tunnel = await (await get("/blog/ssh-tunnel")).text();
+    const article = tunnel.slice(tunnel.indexOf("<article"), tunnel.lastIndexOf("</article>"));
+    check(
+      "how-to commands keep user@host out of Cloudflare's email matcher",
+      article.includes("bastion.example.com") && !/[\w.%+-]@[\w-]+\.[A-Za-z]/.test(article),
+    );
     const feed = await get("/blog/feed.xml");
     check("the blog has an RSS feed", feed.status === 200 && (await feed.text()).includes("<rss"));
   }

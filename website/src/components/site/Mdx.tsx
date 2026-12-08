@@ -4,6 +4,7 @@ import { compileMDX } from "next-mdx-remote/rsc";
 import type { ReactElement } from "react";
 import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
+import { rehypeNoEmail } from "@/lib/site/rehype-no-email";
 import Icon from "./Icon";
 import Picture from "./Picture";
 
@@ -46,7 +47,7 @@ async function compile(source: string) {
   const { content } = await compileMDX({
     source,
     components: { Shot, Yes, No },
-    options: { mdxOptions: { remarkPlugins: [remarkGfm, remarkClassName], rehypePlugins: [rehypeSlug] } },
+    options: { mdxOptions: { remarkPlugins: [remarkGfm, remarkClassName], rehypePlugins: [rehypeSlug, rehypeNoEmail] } },
   });
   return content;
 }

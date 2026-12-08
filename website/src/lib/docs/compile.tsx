@@ -4,6 +4,7 @@ import rehypeSlug from "rehype-slug";
 import remarkGfm from "remark-gfm";
 import { mdxComponents } from "@/components/docs/mdx";
 import { readSource, type Frontmatter } from "./content";
+import { rehypeNoEmail } from "@/lib/site/rehype-no-email";
 import { rehypeCode } from "./highlight";
 import { remarkDocs, rehypeToc, type TocItem } from "./plugins";
 
@@ -28,7 +29,7 @@ async function compile(id: string): Promise<CompiledDoc | null> {
         // attribute, which the CSP blocks.
         tableCellAlignToStyle: false,
         remarkPlugins: [remarkGfm, remarkDocs],
-        rehypePlugins: [rehypeSlug, rehypeToc(toc), rehypeCode],
+        rehypePlugins: [rehypeSlug, rehypeToc(toc), rehypeCode, rehypeNoEmail],
       },
     },
   });
