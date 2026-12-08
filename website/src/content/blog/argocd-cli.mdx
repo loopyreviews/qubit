@@ -163,7 +163,7 @@ argocd app set web --sync-policy manual
 argocd app rollback web 12
 ```
 
-A rollback is a stopgap. Revert the change in Git, then turn automated sync back on with `argocd app set web --sync-policy automated`.
+A rollback is a stopgap. Revert the change in Git, then turn automated sync back on with `argocd app set web --sync-policy automated`. Turning sync to manual clears the app's automated settings, so if it used pruning or self-heal, pass `--auto-prune` and `--self-heal` again, and check the sync policy with `argocd app get web` before and after.
 
 ## Argo CD in Qubit
 
