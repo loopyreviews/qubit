@@ -28,7 +28,7 @@ When Lens closed its source, the community kept the open-source app going. [Free
     <tr><th scope="row">Clusters from your kubeconfig</th><td><Yes /></td><td><Yes /></td></tr>
     <tr><th scope="row">Logs and a shell in pods</th><td><Yes /></td><td><Yes /> Plus node shells and debug containers</td></tr>
     <tr><th scope="row">Helm releases</th><td><Yes /> Rollback and uninstall, no Helm binary needed</td><td><Yes /> Bundles Helm</td></tr>
-    <tr><th scope="row">Extensions</th><td>Your k9s plugins, hotkeys and aliases</td><td><Yes /> Lens-style extension API</td></tr>
+    <tr><th scope="row">Extensions</th><td>Your k9s plugins and hotkeys, aliases in k9s's format</td><td><Yes /> Lens-style extension API</td></tr>
     <tr><th scope="row">AI agents</th><td><Yes /> A <code>qubit</code> command and skills for Claude Code, Codex and Muse</td><td>Not stated</td></tr>
     <tr><th scope="row">SSH hosts, keys and SFTP</th><td><Yes /></td><td><No /></td></tr>
   </tbody>
@@ -51,7 +51,7 @@ Both are free with no paid tier, both are MIT-licensed, and both read `~/.kube/c
 
 - **Native speed.** Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind the Zed editor, with no browser engine underneath. Tables filter as you type and scroll at your display's refresh rate.
 - **SSH in the same app.** Hosts, keys, snippets, SFTP and port forwarding on a terminal built on Ghostty's VT engine, synced through an end-to-end encrypted vault. `⌘⇧M` (Ctrl+Shift+M on Windows and Linux) switches between Kubernetes and SSH.
-- **Your k9s setup.** Qubit reads `plugins.yaml`, the plugins folder, `hotkeys.yaml` and aliases, and `:` takes the commands you know from k9s.
+- **Your k9s setup.** Qubit reads `plugins.yaml`, the plugins folder and `hotkeys.yaml`, takes aliases in k9s's format, and `:` takes the commands you know from k9s.
 - **Coding agents.** Claude Code, Codex and Muse can use your clusters and hosts through the `qubit` command without ever seeing your kubeconfig or keys. You set each context and host to Off, Ask or Allow.
 
 <Shot name="k8s-pods" g="sky" alt="Qubit's pods table grouped by deployment with CPU and memory per pod">Pods grouped by deployment, with live CPU and memory.</Shot>

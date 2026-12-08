@@ -1,0 +1,96 @@
+---
+title: "MobaXterm for Mac"
+headline: "MobaXterm for Mac: what to use instead on macOS"
+description: "MobaXterm is a Windows program. How to replace its tabs, SFTP browser, X server, macros and tunnels on a Mac with Terminal, iTerm2, XQuartz and Qubit."
+date: "2026-12-08"
+gradient: "dusk"
+cover: "ssh-hosts"
+faq:
+  - q: "Is MobaXterm available for Mac?"
+    a: "No. MobaXterm's site describes it as an enhanced terminal for Windows, and its features page talks about your local Windows PC. There is no macOS download. On a Mac, use Terminal or iTerm2 for tabs, XQuartz for X11, and an SSH client such as Qubit for saved hosts, SFTP and tunnels."
+  - q: "How do I get X11 forwarding on a Mac?"
+    a: "Install XQuartz, the open-source X.Org X Window System for macOS, then connect with ssh -X from Terminal. Remote graphical programs then open in XQuartz windows on your Mac."
+  - q: "Does Qubit replace MobaXterm on a Mac?"
+    a: "For SSH, yes: tabbed sessions, an SFTP browser beside each one, saved tunnels and snippets. Qubit has no X server or X11 forwarding, and no RDP, VNC or serial sessions, so it doesn't replace those parts of MobaXterm."
+---
+
+MobaXterm is popular on Windows because it bundles so much into one program: tabbed SSH, a file browser that opens beside each session, an X server and a tunnel manager. People who move to a Mac go looking for the same thing and don't find it. Here is what MobaXterm runs on, and how to put the pieces you used back together on macOS. For a feature-by-feature comparison with Qubit on Windows as well, see [Qubit vs MobaXterm](/blog/qubit-vs-mobaxterm).
+
+## Is there a MobaXterm for Mac?
+
+No. MobaXterm's home page describes it as an enhanced terminal for Windows with an X11 server, a tabbed SSH client and network tools, shipped as a single portable executable that runs without admin rights. Its features page is written for Windows throughout: the X server displays remote applications on your local Windows PC, and RDP sessions control remote Windows computers. Neither page mentions macOS, and the download page offers a Home Edition and a Professional Edition with no Mac build.
+
+So on a Mac you replace MobaXterm with a few tools, depending on which of its features you used.
+
+## What Mac users miss
+
+These are the MobaXterm features people ask about most, as its own site describes them:
+
+- **Tabbed SSH terminal.** Based on PuTTY, with antialiased fonts and macro support.
+- **SFTP browser.** When you log in to a server with SSH, a graphical SFTP browser opens in the left sidebar, and you can drag files to and from the server.
+- **X server.** A fully configured X server based on X.org, with X11 forwarding over SSH set up automatically, so you don't need to set `DISPLAY`.
+- **Macros.** Record keystrokes in the terminal and replay them later on other servers.
+- **Multi-execution.** Type the same commands into many servers at once.
+- **SSH tunnels.** A graphical manager for creating tunnels.
+
+The free Home Edition caps you at 12 sessions, 2 SSH tunnels and 4 macros. Professional is $69 or 49€ per user, excluding tax. Neither runs on macOS.
+
+## Tabs: Terminal or iTerm2
+
+macOS includes Terminal, with OpenSSH's `ssh` command, and Terminal opens new tabs with ⌘T. Save your servers in `~/.ssh/config` and each tab is one command away:
+
+```bash
+ssh prod
+```
+
+iTerm2 is a popular step up. Its site calls it a replacement for Terminal, and it is free software under the GPL v2 that works on macOS 10.14 or newer.
+
+Neither gives you a list of saved sessions in a sidebar. Your config file is the list. [The SSH config file](/blog/ssh-config-file) shows how to set up host aliases, keys and jump hosts there.
+
+## X11: XQuartz
+
+MobaXterm's X server is the hardest piece to replace. On a Mac, that means XQuartz. Its site describes it as an open-source effort to develop a version of the X.Org X Window System that runs on macOS. It is what Apple shipped as X11.app in OS X 10.5 to 10.7, and the current release needs macOS 10.13 or later.
+
+With XQuartz installed, ask OpenSSH to forward X11 when you connect:
+
+```bash
+ssh -X admin@203.0.113.10
+xclock
+```
+
+The remote program opens as a window on your Mac. Unlike MobaXterm, nothing is set up for you inside one app: XQuartz is a separate program, and you start sessions from Terminal or iTerm2. The server also has to allow X11 forwarding in its `sshd_config`.
+
+## SFTP: a graphical client or the sftp command
+
+Terminal has `sftp` and `scp` built in, and both read your SSH config:
+
+```bash
+sftp prod
+scp report.pdf prod:/srv/reports/
+```
+
+For a drag-and-drop browser like MobaXterm's sidebar, you need a separate app. [WinSCP for Mac](/blog/winscp-mac) compares the graphical options, including FileZilla and Cyberduck, and [What is SFTP](/blog/sftp) explains the protocol.
+
+## SSH sessions with SFTP beside them: Qubit
+
+The closest thing to MobaXterm's SSH side on a Mac is a GUI SSH client. [Qubit](/ssh-client-mac) is a native SSH client for macOS 13 or later on Apple silicon, with builds for Windows 10 and 11 and Linux too.
+
+- **Saved hosts and tabbed sessions.** Hosts are listed in groups, and each session is a tab. ⌘T opens a picker of your hosts, and the command palette (⌘K) connects to any of them by name. **Import** reads your `~/.ssh/config`, so the hosts you set up for Terminal come straight in.
+- **An SFTP browser on each session.** **SFTP** in a terminal's toolbar browses that host's files over the same connection. Drop files in from Finder, right-click to download or rename, and double-click a text file to edit it and save it back with ⌘S.
+- **Saved tunnels, with no cap.** Local, remote and SOCKS tunnels are saved by name, with **Start**, **Stop** and **Start on unlock**. You can start one from the command palette by typing its name.
+- **Snippets in place of macros.** A snippet is a saved command or script. **Type** sends it to the session you have open, **Run** sends it to a session or a host you pick, and a host's **Startup snippet** runs each time you connect.
+- **Jump hosts.** Set another host as a host's **Jump host** to connect through it, as MobaXterm's SSH gateway does.
+
+<Shot name="ssh-hosts" g="dusk" alt="Qubit's Hosts view with production, database and staging groups">Saved hosts in groups, with live sessions, as in MobaXterm's session list.</Shot>
+
+Qubit's **Keychain** imports OpenSSH, PEM and PuTTY `.ppk` private keys, so the keys you used in MobaXterm work without converting them. Your Personal vault, with hosts, keys, snippets and tunnels, is encrypted on your Mac before it syncs, and syncing it across your computers is free. If you still use MobaXterm on a Windows PC, Qubit on that PC shows the same hosts.
+
+Know what Qubit leaves out. It has no X server or X11 forwarding, so pair it with XQuartz and `ssh -X` for graphical programs. It does SSH only, with no RDP, VNC, Telnet or serial sessions, and it has no multi-execution. If you came from PuTTY rather than MobaXterm, [PuTTY for Mac](/blog/putty-mac) covers moving your keys and saved sessions.
+
+## Which to use
+
+- **A few servers, now and then**: Terminal or iTerm2, with your hosts in `~/.ssh/config` and `sftp` for files.
+- **Graphical Linux programs over SSH**: XQuartz with `ssh -X`.
+- **A saved session list with an SFTP browser on each tab**: Qubit, alongside XQuartz if you also need X11.
+
+[Download Qubit](/download) for macOS, Windows or Linux and import your `~/.ssh/config` to try it.

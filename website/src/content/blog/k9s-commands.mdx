@@ -1,0 +1,187 @@
+---
+title: "k9s commands and shortcuts: a cheat sheet"
+headline: "k9s commands cheat sheet: shortcuts, aliases and plugins"
+description: "A k9s cheat sheet: install, launch flags, : commands and aliases, / filters, hotkeys for logs, shell and delete, and the config, plugin and hotkey files."
+date: "2026-12-08"
+gradient: "dusk"
+cover: "k8s-plugins"
+faq:
+  - q: "How do I see all k9s shortcuts?"
+    a: "Press ? in any view. k9s shows the keys that work in that view, including your own hotkeys and plugins. Press ctrl-a to list every resource alias you can type after :."
+  - q: "How do I switch namespace or context in k9s?"
+    a: "Type :ns and pick a namespace, or :ctx to list contexts and :ctx followed by a name to switch straight to one. To start in a namespace or context, run k9s -n shop or k9s --context staging."
+  - q: "Where does k9s keep its config files?"
+    a: "k9s keeps YAML files in a k9s directory whose location follows XDG and depends on your OS. Run k9s info to see the exact paths for config.yaml, plugins.yaml, hotkeys.yaml and aliases.yaml, or set K9S_CONFIG_DIR to choose the directory yourself."
+---
+
+k9s is a terminal UI for Kubernetes: it watches the cluster live and puts most actions on a single key. These are the k9s commands and shortcuts most people use, checked against the k9s README and k9scli.io on 8 December 2026. The examples use a namespace called `shop` and a context called `staging`.
+
+If you want the plain kubectl equivalents, the [kubectl cheat sheet](/blog/kubectl-cheat-sheet) has them grouped by task.
+
+## Install k9s
+
+```bash
+brew install derailed/k9s/k9s      # macOS or Linux, Homebrew
+sudo port install k9s              # macOS, MacPorts
+winget install k9s                 # Windows
+scoop install k9s                  # Windows
+choco install k9s                  # Windows
+go install github.com/derailed/k9s@latest
+```
+
+k9s reads your kubeconfig, so the contexts you use with `kubectl` are already there.
+
+## Launch it
+
+```bash
+k9s                        # current context and namespace
+k9s -n shop                # start in a namespace
+k9s --context staging      # start in another kubeconfig context
+k9s --readonly             # disable every command that changes the cluster
+k9s -c pod                 # open straight into the pod view
+k9s info                   # where k9s reads its config, logs and plugins
+k9s help                   # every flag
+```
+
+`--readonly` is worth an alias for production: every command that changes the cluster is disabled, and so are plugins marked `dangerous`.
+
+## Command mode: `:`
+
+Type `:` and a resource name to open its view. k9s accepts the singular, the plural, the short name or an alias.
+
+```text
+:pod                 pods in the current namespace
+:pod shop            pods in shop
+:pod /web            pods whose name matches web
+:pod app=web,env=dev pods with those labels
+:pod @staging        pods in another context (switches context)
+:dp                  deployments
+:svc                 services
+:ns                  list and switch namespaces
+:ctx                 list and switch contexts
+:ctx staging         switch straight to a context
+:xray deploy shop    Xray view of deployments in shop
+:pulses  or  :pu     Pulses view
+:popeye  or  :pop    Popeye view, a cluster sanitizer
+:screendump  or :sd  saved resource dumps
+:q                   quit
+```
+
+`ctrl-a` lists every resource alias k9s knows. `-` jumps back to the last command, the way `cd -` does, and `[` and `]` move back and forward through history. `esc` leaves any mode or goes up a view.
+
+Xray takes `po`, `svc`, `dp`, `rs`, `sts` or `ds`, with an optional namespace.
+
+## Filters: `/`
+
+In any list, `/` filters what's on screen:
+
+```text
+/web            rows matching a regex (web|api works)
+/! web          rows that don't match
+/-l app=web     filter by label selector
+/-f web         fuzzy find
+```
+
+## Hotkeys for the selected row
+
+| Key | Action | Where |
+| --- | --- | --- |
+| `?` | Help: the keys for this view | Everywhere |
+| `d` | Describe | Any resource |
+| `y` | View YAML | Any resource |
+| `e` | Edit in your editor | Not in read-only mode |
+| `l` | Logs | Resource specific |
+| `p` | Previous logs | Resource specific |
+| `s` | Shell into the container | Pods |
+| `a` | Attach to the container | Pods |
+| `shift-f` | Port forward | Pods, Services, containers |
+| `f` | Show port forwards | Pods, Services, containers |
+| `ctrl-d` | Delete (Tab and Enter to confirm) | Any resource |
+| `ctrl-k` | Kill, no confirmation, like `kubectl delete --now` | Any resource |
+| `r` | Restart | Deployments, DaemonSets, StatefulSets |
+| `z` | View ReplicaSets | Deployments |
+| `ctrl-l` | Roll back | ReplicaSets |
+| `t` | Trigger a CronJob now | CronJobs |
+| `u` | Cordon or uncordon | Nodes |
+| `r` | Drain | Nodes |
+| `shift-j` | Jump to owner | Resources with an owner |
+| `space` | Mark a row; `ctrl-space` marks a range | Lists |
+| `ctrl-w` | Toggle wide columns | Lists |
+| `shift-n`, `shift-a`, `shift-s` | Sort by name, age, status | Lists |
+| `c`, `n` | Copy the resource name, the namespace | Lists |
+
+In the log view, `w` toggles wrapping, `t` toggles timestamps and `f` goes full screen. `ctrl-r` reloads any view.
+
+After `shift-f`, the port forward lives as long as the k9s session. `:pf` lists active forwards, and `ctrl-b` on one runs a benchmark against it.
+
+## Config files
+
+k9s keeps its settings as YAML in a `k9s` directory whose location follows XDG and differs by OS. Rather than guess, run `k9s info`: it prints the path of each file. You can also point k9s at a directory with `K9S_CONFIG_DIR`.
+
+| File | What it holds |
+| --- | --- |
+| `config.yaml` | General settings, under `$XDG_CONFIG_HOME/k9s/` |
+| `aliases.yaml` | Your own short names, as `alias: group/version/resource` |
+| `hotkeys.yaml` | Keys that open a view, under `$XDG_CONFIG_HOME/k9s/` |
+| `plugins.yaml` | Your own commands, under `$XDG_CONFIG_HOME/k9s/` |
+| `plugins/` | More plugin files, in the config and data directories |
+| `views.yaml` | Custom columns per resource |
+| `skins/` | Colour themes |
+
+Hotkeys and plugins can also be set per context, in a `clusters/<cluster>/<context>/` folder under the data directory.
+
+### Aliases
+
+```yaml
+aliases:
+  pp: v1/pods
+  crb: rbac.authorization.k8s.io/v1/clusterrolebindings
+  fred: pod fred app=blee     # an alias can be a whole command
+```
+
+### Hotkeys
+
+```yaml
+hotKeys:
+  shift-1:
+    shortCut: Shift-1
+    description: View deployments
+    command: dp
+  shift-2:
+    shortCut: Shift-2
+    description: Xray deployments
+    command: xray deploy
+```
+
+A hotkey's `command` is whatever you'd type after `:`. Your hotkeys appear in the `?` help, and k9s reloads the file as you save it.
+
+### Plugins
+
+```yaml
+plugins:
+  stern:
+    shortCut: Ctrl-L
+    description: Tail with stern
+    scopes: [deployments, pods]
+    command: stern
+    background: false
+    args: [-n, $NAMESPACE, $NAME, --context, $CONTEXT]
+```
+
+`scopes` says which views get the plugin (`all` for every view). `confirm: true` shows the command before it runs, and `dangerous: true` hides the plugin in read-only mode. Shortcuts can be a letter, `Shift-` plus a letter or `Ctrl-` plus a letter.
+
+## Your k9s setup in Qubit
+
+Qubit is a desktop Kubernetes app that reads your k9s `plugins.yaml`, `plugins/` and `hotkeys.yaml`, so the muscle memory carries over. It doesn't read k9s's `config.yaml`, `views.yaml`, skins or `aliases.yaml`. Its docs are specific about what works.
+
+**Plugins and hotkeys.** Qubit reads `plugins.yaml`, every file in `plugins/`, and `hotkeys.yaml` from `$K9S_CONFIG_DIR`, `$XDG_CONFIG_HOME/k9s`, `~/.config/k9s` and `~/Library/Application Support/k9s`, in that order. A plugin shows in the row menu and the inspector's Actions menu for the kinds in its `scopes`, on the same shortcut. Interactive plugins open a terminal in a dock under the table, and background ones show their output and exit code. `confirm: true` asks first with the command filled in, `dangerous: true` asks first and hides the plugin in read-only mode, and the variables include `$COL-STATUS` and the other column values. If `k9s info` shows your plugins somewhere else, copy them into `~/.config/qubit/`, which uses the same format and wins over the k9s folders.
+
+**Hotkey commands.** A hotkey's `command` is a view, the way you'd type it after `:` in k9s, such as `pods`, `dp`, `helm` or `pods all`, or `ctx <name>` to switch context.
+
+**Command mode.** Type `:` in Qubit as you would in k9s: a kind by name, plural or short name (`po`, `deploy`, `svc`), `ns <name>`, `ctx <name>` and `xray <kind>`. Aliases go in `~/.config/qubit/aliases.yaml`, in k9s's format, so you can copy your k9s `aliases.yaml` there.
+
+**The views you use most** are there with a mouse as well as keys: Xray, Checks (cluster lint in the spirit of Popeye), port forwards with a benchmark, and a per-context read-only mode that hides everything that changes the cluster, dangerous plugins included.
+
+<Shot name="k8s-plugins" g="dusk" alt="A pod's row menu in Qubit with three k9s plugins and their shortcuts">Your k9s plugins in the row menu, on the same keys.</Shot>
+
+For a full side-by-side, including what k9s still does better, read [Qubit vs k9s](/blog/qubit-vs-k9s). Qubit's Kubernetes side is free and needs no account: [download it](/download) and your plugins are already there.

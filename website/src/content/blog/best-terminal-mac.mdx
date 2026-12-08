@@ -1,0 +1,105 @@
+---
+title: "The best terminal for Mac"
+headline: "Best terminal for Mac: iTerm2, Warp, Ghostty and more compared"
+description: "Terminal.app, iTerm2, Warp, Ghostty, WezTerm, kitty and Alacritty compared on price, GPU rendering, splits, config, AI and SSH, plus where Qubit fits."
+date: "2026-12-08"
+gradient: "sky"
+cover: "ssh-terminal"
+faq:
+  - q: "What is the best terminal for Mac?"
+    a: "It depends on what you want from it. iTerm2 has the deepest set of Mac features and is free. Ghostty is fast and uses native macOS tabs and splits. Warp is the pick if you want AI agents built into the terminal. WezTerm and kitty suit people who like to configure everything in a file."
+  - q: "Is Warp better than iTerm2?"
+    a: "They aim at different things. Warp is built around AI agents, with paid plans for agent usage and a free plan that includes its core terminal features. iTerm2 is free GPL v2 software focused on terminal features such as split panes, profiles, tmux integration and shell integration, with a Claude Code integration of its own."
+  - q: "Can Qubit replace my Mac terminal?"
+    a: "No. Qubit is an SSH client and Kubernetes app with a terminal for SSH sessions. Its only local shell is the terminal dock in Kubernetes mode. Keep a local terminal for your laptop's shell and use Qubit for the servers and clusters you connect to."
+---
+
+Every Mac ships with Terminal, and plenty of people never leave it. The rest end up comparing iTerm2, Warp and a newer wave of GPU-rendered terminals such as Ghostty, WezTerm, kitty and Alacritty. This roundup compares them on the things that decide day-to-day use: price and license, rendering, splits and tabs, how you configure them, AI features, and what each does for SSH.
+
+Facts about each terminal come from its own website or GitHub README, and Apple's support pages for Terminal, as of 8 December 2026. Where a site doesn't mention something, the table says so instead of guessing.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">License and price</th><th scope="col">GPU rendering</th><th scope="col">Splits and tabs</th><th scope="col">Config</th><th scope="col">AI features</th><th scope="col">SSH features</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Terminal</th><td>Comes with macOS</td><td>Not stated</td><td>Tabs, and a split into two panes</td><td>Settings window and profiles</td><td>None stated</td><td>New Remote Connection</td></tr>
+    <tr><th scope="row">iTerm2</th><td>GPL v2, free</td><td>Not stated on its features page</td><td>Split panes, vertical tabs, tab groups</td><td>Profiles, Python API</td><td>Claude Code integration, iTerm2 Buddy</td><td><code>it2ssh</code>, file upload and download, tmux integration</td></tr>
+    <tr><th scope="row">Warp</th><td>AGPL v3 client, MIT UI framework; free plan, paid plans from $20 a month</td><td>Not stated</td><td>Vertical tabs</td><td>Themes and settings in the app</td><td>Built-in coding agent, or bring your own</td><td>Not stated on warp.dev</td></tr>
+    <tr><th scope="row">Ghostty</th><td>MIT</td><td>Metal on macOS, OpenGL on Linux</td><td>Native tabs and splits</td><td>Text file, <code>key = value</code></td><td>None stated</td><td>Terminfo and environment setup on remote hosts</td></tr>
+    <tr><th scope="row">WezTerm</th><td>Source on GitHub, funded by sponsors</td><td>GPU-accelerated</td><td>Panes, tabs and windows, local and remote</td><td>Lua</td><td>None stated</td><td>Built-in SSH client, reads <code>~/.ssh/config</code></td></tr>
+    <tr><th scope="row">kitty</th><td>GPL v3</td><td>GPU and SIMD</td><td>Tabs, splits and layouts</td><td><code>kitty.conf</code></td><td>None stated</td><td>ssh kitten sets up the remote shell</td></tr>
+    <tr><th scope="row">Alacritty</th><td>Apache 2.0</td><td>OpenGL</td><td>Not listed; multiple windows</td><td>TOML</td><td>None stated</td><td>None stated</td></tr>
+    <tr><th scope="row">Qubit</th><td>MIT; free for one person</td><td>Drawn on the GPU</td><td>Tabs for SSH sessions</td><td>Settings in the app, hosts in a vault</td><td><code>qubit</code> command for Claude Code, Codex and Muse</td><td>Saved hosts, jump hosts, SFTP, tunnels</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">Read on 8 December 2026 from support.apple.com, iterm2.com, warp.dev and its pricing page, ghostty.org, wezterm.org, sw.kovidgoyal.net/kitty, alacritty.org and each project's GitHub README.</p>
+
+## Terminal
+
+Apple's Terminal is already on your Mac. Its user guide covers tabs (⌘T), window groups, and profiles you can import and export. The keyboard shortcuts page lists **Split window into two panes** on ⌘D and **New remote connection** on ⇧⌘K. Apple doesn't describe GPU rendering or AI features. If you only open a shell now and then, it is enough.
+
+## iTerm2
+
+iTerm2 calls itself a replacement for Terminal. It is free software under GPL v2 and runs on macOS 10.14 or newer. Its features page lists split panes, vertical tabs with tab groups, searchable profiles, and profiles that switch automatically based on the SSH host, user or directory. There is a Python API for scripting.
+
+For remote work, `it2ssh` sets up shell integration on the remote host as you connect, you can drag a file onto the window to upload it, and `tmux -CC` turns tmux windows and panes into native tabs and splits. The AI features are newer: a Claude Code integration that shows each session's state on its tab and can notify you when an agent needs input, and iTerm2 Buddy, a companion app for chatting with AI about what's in your terminal.
+
+If you want an iTerm2 alternative, the usual reasons are speed or a config file you can keep in your dotfiles. Ghostty and WezTerm are the closest swaps.
+
+## Warp
+
+Warp now describes its terminal as a modern terminal for agentic coding, part of a larger platform for coding agents. Its README says you can use Warp's built-in coding agent or bring your own CLI agent, such as Claude Code, Codex or Gemini CLI. The terminal page lists vertical tabs that show git branch, worktrees and pull requests, and Mac, Windows and Linux builds.
+
+The client is open source: its UI framework is MIT and the rest is AGPL v3. On the pricing page the Free plan is $0 and includes core terminal features. Build is $20 a month with $20 of agent usage, Max is $200 a month, and Business starts at $50 per user per month; the Annual toggle shows lower prices.
+
+### Warp vs iTerm2
+
+Pick Warp if you want agents inside the terminal and are happy with a product built around them. Pick iTerm2 if you want a free, mature terminal with deep Mac features, tmux integration and SSH helpers, and prefer to run agents as CLI tools. For how Warp compares on remote servers, see [Qubit vs Warp](/blog/qubit-vs-warp).
+
+## Ghostty
+
+Ghostty's pitch is speed with a native interface. On macOS it renders with Metal, and its tabs and splits are native macOS components. Mac extras include a Quick Terminal that drops down from the menu bar, an AppleScript dictionary, and secure keyboard entry that turns on at password prompts. It runs on macOS and Linux; Windows is planned. Ghostty is MIT licensed.
+
+Configuration is a text file, `config.ghostty`, in a simple `key = value` syntax, and Ghostty is meant to work with none at all. For SSH, its shell integration can install Ghostty's terminfo entry on the remote host and forward a few environment variables, and a `ghostty +ssh` wrapper coming in 1.4.0 does the same for any `ssh` call. Its VT engine is also published as `libghostty` for other apps to embed; Qubit's terminal is built on it.
+
+## WezTerm
+
+WezTerm is a GPU-accelerated terminal and multiplexer written in Rust, running on macOS, Linux, Windows 10, FreeBSD and NetBSD. It multiplexes panes, tabs and windows on local and remote hosts, and its config is a Lua script, usually `~/.wezterm.lua`.
+
+It has the most built-in SSH of the local terminals here. `wezterm ssh` uses an embedded SSH client, reads `~/.ssh/config`, and opens new tabs over the same session without asking you to log in again. For tabs that survive a dropped connection, WezTerm's multiplexing connects to a WezTerm instance on the remote host.
+
+## kitty
+
+kitty is a GPU-based terminal for Linux, macOS and the BSDs, under GPL v3. It uses the GPU and SIMD CPU instructions for speed, and its tabs, splits and layouts can all be scripted. Settings live in `kitty.conf`, usually `~/.config/kitty/kitty.conf`, one option per line. The ssh kitten (`kitten ssh host`) wraps `ssh` and copies your shell setup to the remote host so it feels like your local shell.
+
+## Alacritty
+
+Alacritty is an OpenGL terminal for macOS, Linux, Windows and the BSDs, under Apache 2.0, and its README still calls it beta. It aims for sensible defaults and integrates with other programs instead of reimplementing them, so its site lists no tabs or splits. You get multiple windows from a single process, a vi mode for moving through scrollback, and search. Config is `alacritty.toml`, which Alacritty doesn't create for you. For tabs or splits you'd add a multiplexer such as tmux.
+
+## How to choose
+
+- **You just need a shell.** Terminal is fine and already installed.
+- **You want the most Mac features for free.** iTerm2.
+- **You want AI agents in the terminal itself.** Warp.
+- **You want fast and native with a small config file.** Ghostty.
+- **You want one config across macOS, Linux and Windows.** WezTerm, or Alacritty if you also use tmux.
+- **You live in the terminal and like to script it.** kitty or WezTerm.
+
+All of them are free to start, so try two for a week and keep the one you stop noticing.
+
+## Where Qubit fits
+
+Qubit is not a local terminal, and it doesn't try to replace any of the apps above. It is an SSH client and Kubernetes app for macOS, Windows and Linux. Its terminal, built on Ghostty's VT engine, runs SSH sessions in tabs. The only local shell in Qubit is the terminal dock in Kubernetes mode, which opens with `KUBECONFIG` set to the cluster you're looking at.
+
+What it adds is everything around the connection:
+
+- **Saved hosts** with address, user, port, jump host and keys, grouped by environment, and an import from `~/.ssh/config`.
+- **SFTP** next to the shell, and saved tunnels for local, remote and SOCKS forwarding.
+- **An end-to-end encrypted vault** that syncs hosts and keys between your computers, and on Business, with your team.
+- **Kubernetes**: every cluster in your kubeconfig, with logs, a shell in any container, Xray and Helm.
+
+So keep Ghostty, iTerm2 or Warp for your laptop's shell, and use Qubit for the machines you connect to. More on the SSH side in [the SSH client for Mac](/ssh-client-mac), or [download Qubit](/download). It is free for one person.
