@@ -43,6 +43,8 @@ kubectl get jobs -n shop
 kubectl wait --for=condition=complete job/db-migrate -n shop --timeout=10m
 ```
 
+That wait only watches for success. If the Job fails, for example with `BackoffLimitExceeded`, the `complete` condition never appears and the command sits out the full 10 minutes before reporting a timeout. Run `kubectl describe job db-migrate -n shop` when it times out, or check for `--for=condition=failed` as well in scripts.
+
 For a one-off with no YAML file, `kubectl create job` takes an image and a command:
 
 ```bash
