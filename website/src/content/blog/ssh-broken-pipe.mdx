@@ -75,7 +75,7 @@ sudo sshd -t
 sudo systemctl reload ssh     # or sshd on RHEL, Fedora and others
 ```
 
-`ClientAliveCountMax` is also why some servers drop you on purpose. With a small interval and a count of 0 or 1, a client that misses a reply or two, because a laptop slept, is disconnected. `sudo sshd -T | grep -Ei 'clientalive|channeltimeout'` shows what the server is running with.
+`ClientAliveCountMax` is also why some servers drop you on purpose. With a small interval and a count of 1, a client that misses a single reply, because a laptop slept, is disconnected. A count of 0 turns disconnection off. `sudo sshd -T | grep -Ei 'clientalive|channeltimeout'` shows what the server is running with.
 
 ## TCPKeepAlive is a different thing
 
