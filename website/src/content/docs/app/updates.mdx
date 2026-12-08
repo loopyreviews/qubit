@@ -1,6 +1,6 @@
 ---
 title: Updates
-description: How Qubit keeps itself up to date.
+description: How Qubit keeps itself up to date on macOS, Windows and Linux.
 icon: refresh-cw
 ---
 
@@ -8,18 +8,34 @@ Qubit checks for a new version shortly after it opens and then every four hours.
 version in the background and, when it's ready, says **Qubit X is ready. Restart to update.** with
 a **Restart to update** button in the top bar. If you don't restart, it installs when you quit.
 
-Check by hand with ⌘K **Check for Updates**.
+Check by hand with **Check for Updates** in the command palette (⌘K on macOS, Ctrl+Shift+K on
+Windows and Linux), or **Check now** in **Settings → General**. Turn **Automatic updates** off there
+to stop the regular checks.
+
+## Which builds update themselves
+
+| Build | |
+| --- | --- |
+| **macOS** | Updates itself, from the Applications folder. |
+| **Windows** | Updates itself. After Qubit quits, it swaps the new version into its install folder and starts it again. |
+| **Linux, AppImage** | Updates itself: the new AppImage replaces the old file. |
+| **Linux, .deb** | Doesn't update itself; the package manager owns it. Download the new `.deb` from [usequbit.app/download](https://usequbit.app/download) and install it with `sudo apt install`. |
 
 ## What Qubit checks before installing
 
-Before it replaces itself, Qubit checks the download's size and SHA-256 against the release feed,
-that it's the Qubit app at the expected version, that it's signed with Loopy's Developer ID (team
-`A8X2693XRP`), and that it passes Gatekeeper. If any check fails, it keeps the version you have.
+On every platform, the download's size and SHA-256 must match the release feed, and the version
+inside it must be the one the feed names. If any check fails, Qubit keeps the version you have.
+
+- **macOS**: it must also be the Qubit app (`app.tryloopy.qubit`), signed with Loopy's Developer ID
+  (team `A8X2693XRP`), and pass Gatekeeper.
+- **Windows**: if the copy you run has a valid Authenticode signature, the new `Qubit.exe` must have
+  one too.
 
 ## When it can't update
 
 | Message | What to do |
 | --- | --- |
-| **Move Qubit to your Applications folder to get updates** | You're running it from the disk image or from Downloads. Drag it to Applications and open it from there. |
+| **Move Qubit to your Applications folder to get updates** | macOS only. You're running it from the disk image or from Downloads. Drag it to Applications and open it from there. |
+| **Install the new .deb from usequbit.app/download to update** | Linux `.deb` installs. Download the new `.deb` and install it with apt. |
 | **Qubit can't replace itself in …** | The folder isn't writable by your user. Download the new version from [usequbit.app](https://usequbit.app). |
 | **Couldn't update: …** | Usually the network. Qubit tries again at the next check. |

@@ -1,13 +1,14 @@
 ---
 title: Command palette
-description: Jump to any cluster, view, pod or host, and run actions, with ⌘K.
+description: Jump to any cluster, view, pod or host, and run actions, with ⌘K or Ctrl+K.
 icon: command
 ---
 
 <img className="hero light-only" src="/docs/images/hero/palette-light.webp" alt="The command palette over the cluster overview" />
 <img className="hero dark-only" src="/docs/images/hero/palette-dark.webp" alt="The command palette over the cluster overview" />
 
-Press ⌘K anywhere, or click the search field in the top bar. Type part of a name; ↑ and ↓ move, ↩
+Press ⌘K on macOS anywhere, or click the search field in the top bar. On Windows and Linux press
+Ctrl+K, or Ctrl+Shift+K when a terminal or editor has focus. Type part of a name; ↑ and ↓ move, ↩
 opens, Esc closes.
 
 ## In Kubernetes mode
@@ -25,7 +26,7 @@ SSH items (hosts, snippets, tunnels) also show up once you type.
 
 ## Commands
 
-Type `:` to start a command, as in k9s, or type the same words in ⌘K:
+Type `:` to start a command, as in k9s, or type the same words in the palette:
 
 | Command | |
 | --- | --- |
@@ -50,5 +51,5 @@ aliases:
 | Views | Any of the sidebar's views. |
 | Snippets | **Run …** in the current session. |
 | Tunnels | **Start …** or **Stop …**. |
-| Actions | **New connection** (⌘T), **New host** (⌘N), **Generate key**, **New snippet**, **New tunnel**, **Import ~/.ssh/config**, **Invite member**, **Join organization with invite**, **Sync vault**, **Lock vault** (⌘L). |
+| Actions | **New connection** (⌘T / Ctrl+Shift+T), **New host** (⌘N / Ctrl+Shift+N), **Generate key**, **New snippet**, **New tunnel**, **Import ~/.ssh/config**, **Invite member**, **Join organization with invite**, **Sync vault**, **Lock vault** (⌘L / Ctrl+Shift+L). |
 | Mode | **Switch to Kubernetes**. |

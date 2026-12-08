@@ -1,21 +1,75 @@
 ---
 title: Install Qubit
-description: Download the Mac app and open it for the first time.
+description: Download Qubit for macOS, Windows or Linux and open it for the first time.
 icon: download
 ---
 
-<Card title="Download for macOS (Apple Silicon)" icon="download" href="https://downloads.usequbit.app/latest/Qubit-macOS-arm64.dmg" horizontal>
-  `Qubit-macOS-arm64.dmg`, signed and notarized.
-</Card>
+Qubit runs on macOS 13 or later (Apple silicon), Windows 10 or 11 (x64), and Linux (x86_64 or
+ARM64). Pick your build:
+
+<Columns cols={2}>
+  <Card title="macOS, Apple silicon" icon="download" href="https://downloads.usequbit.app/latest/Qubit-macOS-arm64.dmg">
+    `Qubit-macOS-arm64.dmg`, signed and notarized. macOS 13 or later.
+  </Card>
+  <Card title="Windows, x64" icon="download" href="https://downloads.usequbit.app/latest/Qubit-windows-x64-setup.exe">
+    `Qubit-windows-x64-setup.exe`. Windows 10 or 11.
+  </Card>
+  <Card title="Ubuntu, Debian (.deb), x86_64" icon="download" href="https://downloads.usequbit.app/latest/qubit_amd64.deb">
+    `qubit_amd64.deb`. Ubuntu 22.04, Debian 12 or later.
+  </Card>
+  <Card title="Ubuntu, Debian (.deb), ARM64" icon="download" href="https://downloads.usequbit.app/latest/qubit_arm64.deb">
+    `qubit_arm64.deb`. Ubuntu 22.04, Debian 12 or later.
+  </Card>
+  <Card title="Linux AppImage, x86_64" icon="download" href="https://downloads.usequbit.app/latest/Qubit-linux-x86_64.AppImage">
+    `Qubit-linux-x86_64.AppImage`. Ubuntu 22.04, Fedora 36 or later.
+  </Card>
+  <Card title="Linux AppImage, ARM64" icon="download" href="https://downloads.usequbit.app/latest/Qubit-linux-aarch64.AppImage">
+    `Qubit-linux-aarch64.AppImage`. Ubuntu 22.04, Fedora 36 or later.
+  </Card>
+</Columns>
+
+## Install it
+
+<Tabs>
+  <Tab title="macOS">
+    Open `Qubit-macOS-arm64.dmg` from **Downloads** and drag **Qubit** onto **Applications**. Then
+    open **Qubit** from **Applications**. Qubit can only [update itself](/docs/app/updates) from
+    the Applications folder.
+  </Tab>
+  <Tab title="Windows">
+    Run `Qubit-windows-x64-setup.exe` from **Downloads**. It installs for your user only, into
+    `%LOCALAPPDATA%\Programs\Qubit`, and needs no administrator. Then open **Qubit** from **Start**.
+  </Tab>
+  <Tab title="Linux (.deb)">
+    Install the package with apt, from the folder you downloaded it to:
+
+    ```bash
+    sudo apt install ./qubit_amd64.deb
+    ```
+
+    On ARM64 the file is `qubit_arm64.deb`. It installs Qubit in `/opt/qubit` and the `qubit`
+    command in `/usr/bin/qubit`. Then open **Qubit** from your apps.
+  </Tab>
+  <Tab title="Linux (AppImage)">
+    Make the AppImage executable and run it:
+
+    ```bash
+    chmod +x Qubit-linux-x86_64.AppImage
+    ./Qubit-linux-x86_64.AppImage
+    ```
+
+    On ARM64 the file is `Qubit-linux-aarch64.AppImage`. It doesn't need `libfuse2`; `fusermount3`
+    from the `fuse3` package is enough. The first time it runs, Qubit adds itself to your apps menu.
+  </Tab>
+</Tabs>
+
+## First run
 
 <Steps>
-  <Step title="Move it to Applications">
-    Open `Qubit-macOS-arm64.dmg` and drag **Qubit** onto **Applications**. Qubit can only
-    [update itself](/docs/app/updates) from the Applications folder.
-  </Step>
   <Step title="Open Qubit">
     The first time, Qubit shows a short welcome tour. Choose **Continue** to page through it, or
-    **Skip**. You can see it again later from ⌘K, **Show Welcome Tour**.
+    **Skip**. You can see it again later from the command palette (⌘K on macOS, Ctrl+Shift+K on
+    Windows and Linux), **Show Welcome Tour**.
 
     <img className="shot window light-only" src="/docs/images/app/tour-welcome-light.webp" alt="The first card of Qubit's welcome tour" />
     <img className="shot window dark-only" src="/docs/images/app/tour-welcome-dark.webp" alt="The first card of Qubit's welcome tour" />
@@ -28,14 +82,14 @@ icon: download
 
 ## Two modes
 
-Qubit has two modes, switched with **Kubernetes** and **SSH** in the top bar, or ⌘⇧M:
+Qubit has two modes, switched with **Kubernetes** and **SSH** in the top bar, or ⌘⇧M / Ctrl+Shift+M:
 
 - **Kubernetes** reads your `~/.kube/config` and needs no account. See
   [Kubernetes](/docs/app/kubernetes).
 - **SSH** keeps hosts, keys and the rest in your encrypted vault, so it starts with creating or
   unlocking one.
 
-Kubernetes mode also runs in a browser, served from your Mac or your cluster: see
+Kubernetes mode also runs in a browser, served from your own computer or your cluster: see
 [Web app](/docs/self-hosting/web-app).
 
 <Tip>

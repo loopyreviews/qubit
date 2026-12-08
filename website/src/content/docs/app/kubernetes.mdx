@@ -1,5 +1,5 @@
 ---
-title: Kubernetes clusters in the Mac app
+title: Kubernetes clusters in Qubit
 sidebarTitle: Kubernetes
 description: Clusters, workloads, logs and a shell in any pod, from your kubeconfig.
 icon: ship-wheel
@@ -14,8 +14,9 @@ directly. It needs no account, and nothing about your clusters goes to a Qubit s
 ## Contexts and namespaces
 
 The top bar shows the current context, with a status dot, and the namespace (**All Namespaces** by
-default). Click either to switch, or type a context or namespace name in ⌘K. Exec plugins in your
-kubeconfig (`aws`, `gcloud`, `kubelogin` and so on) work as they do in your shell.
+default). Click either to switch, or type a context or namespace name in the command palette (⌘K /
+Ctrl+Shift+K). Exec plugins in your kubeconfig (`aws`, `gcloud`, `kubelogin` and so on) work as they
+do in your shell.
 
 **qubit-demo (sandbox)** is always in the list: a built-in cluster with sample workloads.
 
@@ -46,15 +47,15 @@ The sidebar groups the common kinds of resource, and Qubit's own views:
 
 In a table:
 
-- **Filter resources…** (⌘F) narrows the rows. Start with `-f` for a fuzzy match, `-l app=web` for a
-  label selector, or `!` to show the rows that don't match.
+- **Filter resources…** (⌘F / Ctrl+Shift+F) narrows the rows. Start with `-f` for a fuzzy match,
+  `-l app=web` for a label selector, or `!` to show the rows that don't match.
 - Click any column header to sort by it. Numbers, ages and sizes sort by value.
 - **Group by** groups rows by deployment, namespace, status or a column.
 - Select several rows to **Restart**, **Copy Names** or delete them together.
 - Right-click a row for **Inspect**, **View Logs**, **Exec Shell**, **Rollout Restart**, **Port
-  Forward**, **Set Image**, **Describe**, **Xray**, the copy actions, your [plugins](/docs/app/plugins)
-  and **Delete** (**Kill Pod** for pods). CronJobs add **Run Now**, **Suspend** and **Resume**; nodes add **Cordon**,
-  **Uncordon**, **Drain** and **Node Shell**.
+  Forward**, **Set Image**, **Describe**, **Xray**, the copy actions, your
+  [plugins](/docs/app/plugins) and **Delete** (**Kill Pod** for pods). CronJobs add **Run Now**,
+  **Suspend** and **Resume**; nodes add **Cordon**, **Uncordon**, **Drain** and **Node Shell**.
 
 
 ## The inspector
@@ -88,8 +89,8 @@ Values** hides them again.
 Click one to open a table of it, custom resources included, with the columns the API server
 defines for it (wide columns start hidden). Its rows have **YAML**, **Describe** and **Events**.
 
-You can also type a kind's name, plural or short name in ⌘K: `deploy`, `pdb`, `sa`, `certificates`.
-See [Command palette](/docs/app/command-palette#commands).
+You can also type a kind's name, plural or short name in the command palette: `deploy`, `pdb`, `sa`,
+`certificates`. See [Command palette](/docs/app/command-palette#commands).
 
 ## Xray
 
@@ -137,21 +138,22 @@ watch are picked up.
 - **Wrap**, **timestamps**, the **previous** container's logs after a restart, and **follow**.
 - **Filter** by text or a regular expression, keeping only matches or highlighting them.
 - **⋯**: **Copy all**, **Copy visible**, **Save to file** and **Clear**.
-- Drag across lines to select them, then press ⌘C.
+- Drag across lines to select them, then press ⌘C (Ctrl+C on Windows and Linux).
 
 ## Terminal
 
-Click the terminal button in the top bar, or press ⌃\`, to open a shell in the dock under the
+Click the terminal button in the top bar, or press Ctrl+\`, to open a shell in the dock under the
 table. It starts in your home folder with `KUBECONFIG` set so `kubectl`, `helm` and the rest talk to
 the context Qubit is showing, without changing your kubeconfig's current context. Press **+** in the
-dock for another shell. Plugins you run open in the same dock. The same button or ⌃\` hides and
+dock for another shell. Plugins you run open in the same dock. The same button or Ctrl+\` hides and
 shows it.
 
 ## Editing
 
-Edit a resource's YAML in the **YAML** tab and press ⌘S to apply it. Qubit strips `status` and
-`managedFields` before you start. If someone changed the resource since you opened it, Qubit says so
-and offers **Reload**; if the API rejects the change, its message shows in the editor.
+Edit a resource's YAML in the **YAML** tab and press ⌘S (Ctrl+S on Windows and Linux) to apply it.
+Qubit strips `status` and `managedFields` before you start. If someone changed the resource since
+you opened it, Qubit says so and offers **Reload**; if the API rejects the change, its message shows
+in the editor.
 
 <img className="shot window light-only" src="/docs/images/app/k8s-edit-light.webp" alt="Editing a deployment's YAML in the inspector" />
 <img className="shot window dark-only" src="/docs/images/app/k8s-edit-dark.webp" alt="Editing a deployment's YAML in the inspector" />
@@ -210,10 +212,11 @@ plugins, and [agents'](/docs/app/agents) writes. Logs, YAML and port forwards st
 
 ## Refreshing
 
-Qubit refreshes the cluster every 8 seconds while **Live** is on. Turn it off with ⌘K **Toggle Live
-Auto-Refresh**, and refresh by hand with ⌘R.
+Qubit refreshes the cluster every 8 seconds while **Live** is on. Turn it off with **Toggle Live
+Auto-Refresh** in the command palette, and refresh by hand with ⌘R (Ctrl+Shift+R on Windows and
+Linux).
 
 ## In a browser
 
-The same views run in a browser, served by `qubit-web` from your Mac (over Tailscale) or from a
-container next to your server. See [Web app](/docs/self-hosting/web-app).
+The same views run in a browser, served by `qubit-web` from your own computer (over Tailscale) or
+from a container next to your server. See [Web app](/docs/self-hosting/web-app).

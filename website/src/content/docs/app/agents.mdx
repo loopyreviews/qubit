@@ -15,13 +15,14 @@ as they ask.
 
 ## Set up
 
-Open **Agents** with the robot button in the top bar or ⌘K **Agents**. Under **Setup**:
+Open **Agents** with the robot button in the top bar, or **Agents** in the command palette (⌘K /
+Ctrl+Shift+K). Under **Setup**:
 
-- **Command line**: **Install** links `/usr/local/bin/qubit` to the command inside Qubit.app. macOS
-  asks for your password once. Qubit has to be in Applications first.
+- **Command line**: **Install** puts the `qubit` command where your shell finds it. See
+  [Where the command goes](#where-the-command-goes).
 - **Claude Code**, **Codex**, **Muse**: **Install** adds Qubit's skill to each agent found on this
-  Mac. Claude Code gets it as a plugin from Qubit's own marketplace; Codex in `~/.codex/skills`;
-  Muse through `muse skills install`.
+  computer. Claude Code gets it as a plugin from Qubit's own marketplace; Codex in
+  `~/.codex/skills`; Muse through `muse skills install`.
 
 The welcome tour offers the same thing on its **Give your agents access** card.
 
@@ -29,6 +30,17 @@ When Qubit updates, **Update** appears next to an agent whose skill is older. If
 Qubit's skill yourself, it shows **Edited** and Qubit leaves your copy alone.
 
 From a terminal: `qubit agent install`, `qubit agent status` and `qubit agent remove`.
+
+### Where the command goes
+
+The command is a link to the one inside Qubit, so updating Qubit updates the command.
+
+| | |
+| --- | --- |
+| **macOS** | A link at `/usr/local/bin/qubit` to `Qubit.app/Contents/Resources/bin/qubit`. macOS asks for your password once. Qubit has to be in Applications first. |
+| **Windows** | No link: Qubit adds its own `bin` folder, with `qubit.exe`, to your user's `PATH`. Open a new terminal to use it. Uninstalling Qubit takes the folder off `PATH` again. |
+| **Linux, .deb** | The package already ships `/usr/bin/qubit`, linked to `/opt/qubit/bin/qubit`, so it already shows as installed. |
+| **Linux, AppImage** | A link at `~/.local/bin/qubit`, with no administrator. An AppImage's files go away when it quits, so Qubit keeps a copy of the command in `~/.local/share/qubit/appimage` and links to that. |
 
 ## Access
 
@@ -91,6 +103,7 @@ agents to read.
 `ssh run` and `kube exec` exit with the remote command's own code.
 
 <Note>
-The command talks to the app over a socket in Qubit's data folder that only your macOS user can
-open. Any program running as you can use it, within the levels you set.
+The command talks to the app over a channel only your user can open: on macOS and Linux, a socket
+in Qubit's data folder; on Windows, a local named pipe that refuses remote clients and checks that
+each client runs as your user. Any program running as you can use it, within the levels you set.
 </Note>
