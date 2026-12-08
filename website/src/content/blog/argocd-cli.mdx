@@ -156,7 +156,7 @@ argocd app rollback web 12
 
 `app history` lists past syncs with an ID and the Git revision each deployed. `app rollback` takes one of those IDs, or no ID for the previous one, and redeploys it. Add `--prune` to delete resources the newer version added.
 
-Argo CD refuses a rollback while automated sync is on, because the next sync would put the Git version back. Turn it off for that app first:
+Argo CD refuses a rollback while automated sync is on, because the next sync would put the Git version back. Turn it off for that app first (`manual` and its alias `none` do the same thing):
 
 ```bash
 argocd app set web --sync-policy manual
