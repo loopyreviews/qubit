@@ -26,7 +26,7 @@ kubectl exec -it web-7d9f8c6b5-x2kqp -n shop -- sh
 - `--` ends kubectl's own flags. Everything after it is the command, passed as is.
 - Type `exit`, or press Ctrl+D, to leave. The container keeps running.
 
-You don't need the pod's name. Name its Deployment, or a Service, and kubectl picks the first pod:
+You don't need the pod's name. Name its Deployment, or a Service that has a selector, and kubectl picks one of its pods:
 
 ```bash
 kubectl exec -it deploy/web -n shop -- sh
