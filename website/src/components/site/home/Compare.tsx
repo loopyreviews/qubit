@@ -1,8 +1,8 @@
-import { fullRows, getPosts } from "@/lib/site/content";
+import { fullRows, getComparisons } from "@/lib/site/content";
 import PostCard from "../PostCard";
 
 export default async function Compare() {
-  const posts = fullRows(await getPosts());
+  const posts = fullRows(await getComparisons());
   return (
     <section className="tile home-blog" id="compare" aria-labelledby="compare-title">
       <div className="section-head">
