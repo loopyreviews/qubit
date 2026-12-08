@@ -22,7 +22,7 @@ export async function GET() {
   <title>Qubit blog</title>
   <link>${ORIGIN}/blog</link>
   <atom:link href="${ORIGIN}/blog/feed.xml" rel="self" type="application/rss+xml"/>
-  <description>How Qubit compares, and what's new.</description>
+  <description>How Qubit compares, kubectl how-tos, and what's new.</description>
   <language>en</language>
 ${items}
 </channel>
