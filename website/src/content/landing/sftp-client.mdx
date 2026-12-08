@@ -1,0 +1,46 @@
+---
+title: "SFTP client for Mac, Windows and Linux"
+headline: "An SFTP client next to your SSH terminal, on Mac, Windows and Linux"
+description: "Qubit is an SFTP client for macOS, Windows and Linux: browse, upload, download, rename and delete files on your servers, edit text files in place, and drag files in from your desktop, on the same SSH connection as your terminal."
+date: "2026-12-08"
+gradient: "sky"
+cover: "ssh-terminal"
+coverAlt: "An SSH session in Qubit's terminal"
+faq:
+  - q: "Is there a free SFTP client for Mac?"
+    a: "Yes. Qubit is free for one person on Apple silicon Macs with macOS 13 or later, and its code is open source. It also runs on Windows 10 and 11 and on Linux."
+  - q: "Can I drag and drop files to upload them?"
+    a: "Yes. Drop files or folders from Finder, File Explorer or your file manager onto the SFTP list to upload them into the folder you're in. Downloads go to your Downloads folder."
+  - q: "Does Qubit's SFTP work through a jump host?"
+    a: "Yes. SFTP opens on the same SSH connection as the host's terminal session, so it goes through the host's jump host and signs in with the same key."
+  - q: "Can I edit a remote file without downloading it?"
+    a: "Yes, for text files up to 2 MB. Double-click to open one in the editor, then press ⌘S or Ctrl+S to save it back to the server."
+  - q: "Does Qubit support FTP or FTPS?"
+    a: "No. Qubit transfers files over SFTP, which runs on the SSH server you already log in to, on port 22 by default."
+---
+
+Qubit is an SFTP client for macOS, Windows and Linux that sits next to your SSH terminal. Open a host's files from its session, move them in and out, and edit config files in place, without a second app or a second login.
+
+## Files on the connection you already have
+
+Choose **SFTP** in a terminal's toolbar and Qubit browses that session's host, on the same SSH connection. Jump hosts, keys, ssh-agent and org certificates work for SFTP because they already worked for the shell. Or open **SFTP** in the sidebar and pick any saved host to connect.
+
+## Upload, download and drag and drop
+
+**Upload** takes files and whole folders. Drop them onto the list from Finder, File Explorer or your file manager instead, if that's quicker. Select one or many files, with Shift-click or ⌘-click (Ctrl-click on Windows and Linux), and download them; folders come down with everything inside. Downloads land in your Downloads folder, and each transfer shows its progress at the bottom with a button to cancel it.
+
+## Rename, delete and copy paths
+
+Right-click to **Rename**, **Delete** or **Copy path**, and make folders with **New folder**. The list shows each file's size, when it changed and its permissions, with icons by file type. Double-click the path to type where you want to go; `~` is your home folder.
+
+## Edit remote files in place
+
+Double-click a text file up to 2 MB and it opens in a tab beside the list. Press `⌘S` (`Ctrl+S` on Windows and Linux) to write it back to the server. Images open in a preview, and anything else offers a download. Double-click a `.zip` or `.tar.gz` to extract it on the server, next to the archive.
+
+## Hosts and keys in one vault
+
+Your hosts, keys and identities live in a vault that is encrypted on your computer before it syncs, so every computer you sign in on has the same servers ready for SFTP. Generate Ed25519, ECDSA or RSA keys in the keychain, or import OpenSSH, PEM and PuTTY keys. On Business, your team shares vaults, so a new teammate gets the same hosts.
+
+## Same app on every desktop
+
+Qubit runs on Apple silicon Macs with macOS 13 or later, Windows 10 and 11, and Linux on x86_64 and ARM64. See the SSH client pages for [Mac](/ssh-client-mac), [Windows](/ssh-client-windows) and [Linux](/ssh-client-linux), or read [what SFTP is](/blog/sftp), with its commands, and [how SSH keys work](/blog/ssh-keys).

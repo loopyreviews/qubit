@@ -1,0 +1,199 @@
+---
+title: "What is a Helm chart? Kubernetes Helm explained"
+headline: "What is a Helm chart? Helm for Kubernetes, with examples"
+description: "What Helm and a Helm chart are, what's inside a chart, where charts come from, and the commands to install, upgrade, configure and remove one, with examples."
+date: "2026-12-08"
+gradient: "lilac"
+cover: "k8s-xray"
+faq:
+  - q: "What is a Helm chart?"
+    a: "A Helm chart is a folder of Kubernetes manifest templates plus a values.yaml file of settings and a Chart.yaml file that names and versions it. Helm fills the templates in with the values and applies the result to a cluster as a release."
+  - q: "What is the difference between a Helm chart and a release?"
+    a: "The chart is the package, and a release is one installed copy of it in a cluster, with its own name and values. You can install the same chart several times, for example once per namespace, and each install is a separate release."
+  - q: "Is Helm still needed if I have kubectl?"
+    a: "No, kubectl apply can deploy any manifest Helm renders. Helm adds templating, one command to install or remove a whole application, and a revision history you can roll back to."
+---
+
+Helm is a package manager for Kubernetes. A **chart** is its package: the manifests an application needs (Deployments, Services, ConfigMaps and so on) written as templates, with the settings you're expected to change pulled out into one file. You install a chart with your own settings, and Helm renders the manifests, applies them, and remembers what it applied so it can upgrade, roll back or remove them later.
+
+Helm is a single binary, `helm`, that uses your kubeconfig the way kubectl does. There's nothing to install in the cluster.
+
+## What's in a chart
+
+`helm create web` scaffolds a chart you can read. Trimmed, it looks like this:
+
+```text
+web/
+  Chart.yaml
+  values.yaml
+  charts/
+  templates/
+    deployment.yaml
+    service.yaml
+    ingress.yaml
+    _helpers.tpl
+    NOTES.txt
+```
+
+**Chart.yaml** names the chart and gives it two versions: `version` is the chart's own, which changes whenever the chart does, and `appVersion` is the version of the application it deploys.
+
+```yaml
+apiVersion: v2
+name: web
+version: 1.5.0
+appVersion: "2.4.0"
+```
+
+**values.yaml** holds the defaults for every setting the templates read:
+
+```yaml
+replicaCount: 2
+image:
+  repository: ghcr.io/example/web
+  tag: ""
+service:
+  port: 80
+```
+
+**templates/** holds the manifests, with Go template expressions where the values go:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  template:
+    spec:
+      containers:
+        - name: web
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+```
+
+`_helpers.tpl` holds named snippets the templates share, and `NOTES.txt` is printed after an install. **charts/** holds dependencies, other charts this one includes, which `Chart.yaml` lists under `dependencies`.
+
+## Where charts come from
+
+Most charts you install are someone else's, published in one of two ways.
+
+A **chart repository** is a web server with an `index.yaml`. Add it once under a short name, then refer to charts as `name/chart`:
+
+```bash
+helm repo add podinfo https://stefanprodan.github.io/podinfo
+helm repo update
+helm search repo podinfo
+```
+
+An **OCI registry** stores charts the way it stores container images. There's no `repo add`; you use the full reference:
+
+```bash
+helm install web oci://ghcr.io/stefanprodan/charts/podinfo --version 7.0.0
+```
+
+[Artifact Hub](https://artifacthub.io) lists public charts from both. Before you install one, read its defaults:
+
+```bash
+helm show values podinfo/podinfo
+```
+
+## Install, upgrade, list and uninstall
+
+```bash
+helm install web podinfo/podinfo -n shop --create-namespace
+helm list -n shop
+```
+
+```text
+NAME  NAMESPACE  REVISION  UPDATED                 STATUS    CHART           APP VERSION
+web   shop       1         2026-12-08 09:12:54.381 +0000 UTC  deployed  podinfo-7.0.0  7.0.0
+```
+
+`web` is the **release** name, an installed copy of the chart. The same chart can be installed many times under different names or in different namespaces. Helm keeps a release in the namespace it was installed into, so pass `-n` every time, or set a default namespace for your context as described in [Kubernetes namespaces](/blog/kubernetes-namespaces). `helm list -A` lists releases in every namespace.
+
+To change a release, upgrade it with new values or a new chart version. `--version` pins the chart version; without it Helm takes the newest:
+
+```bash
+helm upgrade web podinfo/podinfo -n shop --version 7.0.0 -f values-prod.yaml
+```
+
+In scripts and CI, use `upgrade --install`. It installs the release if it doesn't exist and upgrades it if it does, so the same command works the first time and every time after:
+
+```bash
+helm upgrade --install web podinfo/podinfo -n shop -f values-prod.yaml
+```
+
+To remove a release and everything it created:
+
+```bash
+helm uninstall web -n shop
+```
+
+Uninstall also deletes the release's history. Add `--keep-history` to keep it. PersistentVolumeClaims that a StatefulSet created from its volume claim templates aren't part of the release, so they stay behind.
+
+## Override values
+
+There are two ways to change values, and you can combine them.
+
+`-f` (or `--values`) reads a YAML file in the same shape as `values.yaml`. You only include the keys you change:
+
+```yaml
+# values-prod.yaml
+replicaCount: 3
+ui:
+  message: "production"
+```
+
+`--set` sets single keys on the command line, with dots for nesting:
+
+```bash
+helm upgrade --install web podinfo/podinfo -n shop \
+  -f values-prod.yaml \
+  --set replicaCount=4 \
+  --set ui.color=green
+```
+
+Later files override earlier ones, and `--set` overrides files. Here `replicaCount` ends up 4. Prefer files for anything you'll want again: `--set` values aren't written down anywhere except in the release, and an upgrade that passes other values but not those flags drops them. `--set-string` forces a value to be a string, which matters for values like `"true"` or `"0123"`.
+
+To see the values a release is running with:
+
+```bash
+helm get values web -n shop          # only what you set
+helm get values web -n shop --all    # merged with the chart's defaults
+```
+
+## See what a chart renders
+
+`helm template` renders the manifests locally and prints them, without touching a cluster:
+
+```bash
+helm template web podinfo/podinfo -f values-prod.yaml > rendered.yaml
+```
+
+Use it to review what a values change does, to diff two versions of a chart, or to deploy with plain `kubectl apply` or a GitOps tool. Against a live release, `helm get manifest web -n shop` prints what's applied, and `helm upgrade --dry-run` shows what an upgrade would send.
+
+## Releases and revisions
+
+Every install, upgrade and rollback adds a numbered **revision** to the release. Helm stores each one as a Secret in the release's namespace, named `sh.helm.release.v1.web.v1`, `.v2` and so on, with the chart, values and rendered manifest inside. That record is how Helm knows which objects belong to the release and what to delete on uninstall.
+
+```bash
+helm history web -n shop
+helm rollback web 1 -n shop
+```
+
+A rollback adds a revision too. [helm rollback](/blog/helm-rollback) covers it, including releases stuck in `pending-upgrade`. Helm keeps 10 revisions per release unless you set `--history-max`.
+
+Because Helm compares against its own record, change a release with `helm upgrade` rather than `kubectl edit`. The next upgrade puts back whatever the chart renders.
+
+## Helm releases in Qubit
+
+[Qubit](/) is a native Kubernetes GUI that reads your kubeconfig. It reads Helm releases straight from their Secrets, so it shows them without `helm` installed.
+
+- **Helm & CRDs › Helm Releases** lists every release with its chart and version, app version, revision, status and when it was updated.
+- Select a release and open its **Release** tab for **Values** (yours, or **All** with the chart's defaults), the rendered **Manifest**, the chart's **Notes** and its **History**.
+- **History** has **Roll back** on each older revision, and a release's right-click menu has **Uninstall**. Releases with hooks for that step go through `helm`, so the hooks run.
+- **Xray** shows how workloads fit together, including the ones a chart deployed: each Deployment's ReplicaSets and pods, and the ConfigMaps, Secrets and ServiceAccount they use.
+
+Qubit doesn't install or upgrade charts. Run `helm` in the terminal dock (Ctrl+\`), which is pointed at the context Qubit is showing without changing your kubeconfig's current context. To switch clusters, press ⌘K (Ctrl+Shift+K on Windows and Linux) and type the context's name, or see [kubectl config contexts](/blog/kubectl-config-contexts) for the kubectl side.
+
+<Shot name="k8s-xray" g="lilac" alt="Qubit's Xray view of deployments, their pods and the ConfigMaps they use">Xray shows what each workload runs and what it depends on.</Shot>
