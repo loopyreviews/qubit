@@ -24,6 +24,10 @@ const links = [
   { label: "GitHub", href: GITHUB, icon: "github", solid: true },
 ];
 
+// The icons this page uses beyond the usual set: each build's platform logo, the windows mark in the
+// install steps, and the links under the picker.
+const icons = [...BUILDS.map((b) => b.logo), "windows", ...links.map((l) => l.icon)].map((n) => `i-${n}`);
+
 export default function Download() {
   const mac = BUILDS[0];
   return (
@@ -39,7 +43,7 @@ export default function Download() {
           url: "https://usequbit.app/download",
         }}
       />
-      <Base>
+      <Base icons={icons}>
         <main className="dl">
           <section className="tile dl-hero" aria-labelledby="dl-title">
             <div className="dl-intro">
