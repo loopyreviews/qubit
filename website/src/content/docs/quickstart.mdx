@@ -6,13 +6,24 @@ icon: rocket
 
 <Steps>
   <Step title="Install Qubit">
-    [Download Qubit for macOS](https://downloads.usequbit.app/latest/Qubit-macOS-arm64.dmg),
-    open the disk image and drag **Qubit** to **Applications**. Open it; a short welcome tour
+    Download the build for your computer and install it:
+
+    - **macOS** (Apple silicon): open
+      [`Qubit-macOS-arm64.dmg`](https://downloads.usequbit.app/latest/Qubit-macOS-arm64.dmg) and
+      drag **Qubit** to **Applications**.
+    - **Windows** (x64): run
+      [`Qubit-windows-x64-setup.exe`](https://downloads.usequbit.app/latest/Qubit-windows-x64-setup.exe).
+      It installs for your user, with no administrator.
+    - **Ubuntu or Debian**: `sudo apt install ./qubit_amd64.deb` (or `qubit_arm64.deb`).
+    - **Other Linux**: make the AppImage executable with `chmod +x` and run it.
+
+    [Install Qubit](/docs/app/install) has every file and link. Open Qubit; a short welcome tour
     follows.
   </Step>
   <Step title="Create your vault">
     Switch to **SSH** in the top bar. Choose where your vault lives: **Qubit Cloud** (the default,
-    synced and end-to-end encrypted), **Self-hosted** for your own server, or **This Mac only**.
+    synced and end-to-end encrypted), **Self-hosted** for your own server, or **This Mac only**
+    (**This PC only** on Windows and Linux).
     Enter your name, email and a master password, then choose **Create account**.
 
     <img className="shot window light-only" src="/docs/images/app/ssh-onboarding-light.webp" alt="Creating an account with Qubit Cloud" />
@@ -23,8 +34,9 @@ icon: rocket
     for you, Qubit included. See [Recovery key](/docs/security/recovery-key).
   </Step>
   <Step title="Add a host">
-    Choose **Import** to bring in the hosts from your `~/.ssh/config`, or **New host** (⌘N) to add
-    one by hand: a **Label**, the **Address**, a **Username**, and a key or password.
+    Choose **Import** to bring in the hosts from your `~/.ssh/config`, or **New host** (⌘N /
+    Ctrl+Shift+N) to add one by hand: a **Label**, the **Address**, a **Username**, and a key or
+    password.
 
     <img className="shot window light-only" src="/docs/images/app/ssh-editor-light.webp" alt="The host editor beside the host list" />
     <img className="shot window dark-only" src="/docs/images/app/ssh-editor-dark.webp" alt="The host editor beside the host list" />

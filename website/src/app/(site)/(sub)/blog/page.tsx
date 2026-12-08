@@ -8,7 +8,7 @@ import { pageMetadata } from "@/lib/site/meta";
 
 export const metadata = pageMetadata({
   title: "Blog · Qubit",
-  description: "How Qubit compares with Termius, Lens, Infisical, Teleport, k9s and Headlamp, and what's new in Qubit.",
+  description: "How Qubit compares with Lens, Freelens, OpenLens, Aptakube, k9s, Headlamp, Termius, Royal TSX, Warp, Teleport and Infisical, and what's new in Qubit.",
   path: "/blog",
 });
 
@@ -33,7 +33,7 @@ export default async function Blog() {
           <section className="tile blog-head" aria-labelledby="blog-title">
             <h1 id="blog-title">Blog</h1>
             <p className="lede">
-              How Qubit compares with Termius, Lens, Infisical, Teleport, k9s and Headlamp, and what&apos;s new in Qubit. Qubit is a native app for SSH
+              How Qubit compares with Lens, Freelens, OpenLens, Aptakube, k9s, Headlamp, Termius, Royal TSX, Warp, Teleport and Infisical, and what&apos;s new in Qubit. Qubit is a native app for SSH
               hosts, terminals and Kubernetes on Mac, Windows and Linux, with an end-to-end encrypted vault you can share with your team.
             </p>
           </section>

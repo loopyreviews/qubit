@@ -13,8 +13,9 @@ like `vim`, `top` and `tmux` work as they do in a desktop terminal.
 ## Open a session
 
 - Double-click a host, or choose **Connect** in its menu or editor.
-- **New connection** (⌘T) opens a picker of your hosts.
-- ⌘K and type a host's name: **Connect to …** lists the ones you used most recently first.
+- **New connection** (⌘T / Ctrl+Shift+T) opens a picker of your hosts.
+- Open the command palette (⌘K / Ctrl+Shift+K) and type a host's name: **Connect to …** lists the
+  ones you used most recently first.
 
 While it connects, the tab shows each step: **Resolving**, **Connecting**, **Verifying host key**,
 **Authenticating**, **Connected**. If the server asks questions of its own (a one-time code, for
@@ -31,13 +32,16 @@ example), Qubit shows them in an **Authentication** sheet.
 
 ## Tabs
 
-| Shortcut | |
-| --- | --- |
-| ⌘T | New connection |
-| ⌘W | Close the tab |
-| ⌘⇧] or ⌘\} | Next tab |
-| ⌘⇧[ or ⌘\{ | Previous tab |
-| ⌘1 to ⌘9 | Go to a tab |
+| macOS | Windows and Linux | |
+| --- | --- | --- |
+| ⌘T | Ctrl+Shift+T | New connection |
+| ⌘W | Ctrl+Shift+W | Close the tab |
+| ⌘⇧] or ⌘\}, ⌃Tab | Ctrl+Shift+] or Ctrl+Tab | Next tab |
+| ⌘⇧[ or ⌘\{, ⌃⇧Tab | Ctrl+Shift+[ or Ctrl+Shift+Tab | Previous tab |
+| ⌘1 to ⌘9 | Ctrl+1 to Ctrl+9 | Go to a tab |
+
+On Windows and Linux, letter shortcuts take Ctrl+Shift so that Ctrl+W, Ctrl+L and the rest still
+reach the shell. See [Keyboard shortcuts](/docs/app/shortcuts).
 
 When a session ends, the tab says so (**Session ended**, with the exit code if it wasn't 0, or
 **Connection closed**) and keeps the scrollback until you close it.

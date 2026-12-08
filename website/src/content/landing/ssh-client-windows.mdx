@@ -1,0 +1,54 @@
+---
+title: "SSH client for Windows"
+headline: "A modern SSH client for Windows, with SFTP and a team vault"
+description: "Qubit is a fast SSH client for Windows 10 and 11: saved hosts, SSH keys, snippets, SFTP and port forwarding on a GPU-drawn terminal, synced through an end-to-end encrypted vault. Free for one person, open source."
+date: "2026-12-07"
+gradient: "mint"
+cover: "ssh-hosts"
+coverAlt: "Qubit's SSH host list"
+faq:
+  - q: "What is the best SSH client for Windows?"
+    a: "Qubit is a free, open-source SSH client for Windows 10 and 11 with saved hosts, keys, SFTP and port forwarding in one window, synced through an end-to-end encrypted vault, and Kubernetes built in."
+  - q: "Is Qubit a PuTTY alternative?"
+    a: "Yes. Qubit imports PuTTY private keys as well as OpenSSH and PEM keys, works with Pageant or the Windows OpenSSH agent, and keeps every host in one searchable list with SFTP next to the shell."
+  - q: "Is Qubit free on Windows?"
+    a: "Yes, for one person: unlimited hosts and clusters, the encrypted vault and sync across your computers. Teams that share vaults pay $60 a month per organization on Qubit Cloud, and nothing on their own server."
+  - q: "Does it use my ssh-agent?"
+    a: "Yes. Leave a host's key empty and Qubit uses your agent: SSH_AUTH_SOCK when set, else the Windows OpenSSH agent, else Pageant."
+  - q: "Does Qubit need admin rights to install?"
+    a: "No. The installer installs Qubit for your user and adds it to the Start menu, and Qubit updates itself."
+---
+
+Qubit is an SSH client for Windows 10 and 11 that keeps every server you work on in one window: hosts, keys, snippets, SFTP and port forwarding, synced between your computers through a vault only you can read. It also does Kubernetes, and it is the same app on macOS and Linux.
+
+## Every SSH connection, saved
+
+Each host keeps its address, user, port, jump host and SSH keys, so a secure shell to any server is one click or `Ctrl+K` away. Hosts sit in groups, so each environment stays together. Import reads your existing `~/.ssh/config` and known hosts.
+
+## Your keys, your agent
+
+Qubit reads OpenSSH, PEM and PuTTY private keys into an encrypted keychain, so moving from PuTTY doesn't mean converting keys. Or leave a host's key empty and Qubit uses your agent: the Windows OpenSSH agent, or Pageant.
+
+## A terminal built on Ghostty
+
+Qubit's terminal is built on Ghostty's VT engine and drawn on the GPU, so vim, top and tmux behave as they do locally. Shortcuts that would clash with the shell take `Ctrl+Shift`, as in Windows Terminal, so `Ctrl+W`, `Ctrl+L` and `Ctrl+R` still reach the remote side.
+
+## SFTP next to the shell
+
+Browse, upload and download files on the host you're connected to, right next to its terminal, and drag files in from File Explorer. No second app for file transfers.
+
+## Port forwarding and snippets
+
+Local, remote and SOCKS port forwards are saved per host. Snippets keep the commands you run often ready in any session.
+
+## A vault encrypted on your PC
+
+Your hosts and keys live in a vault encrypted on your computer before it syncs. Its keys are wrapped with classical and post-quantum algorithms together: X25519 + ML-KEM-768 and Ed25519 + ML-DSA-65, with XChaCha20-Poly1305 for the data and Argon2id for your master password. Or keep it on this PC only, with no server at all.
+
+## Built for teams
+
+On Business, your team shares vaults with roles, access policies and an audit log, and every organization has an SSH certificate authority that gives members short-lived certificates when they connect. Run the sync server yourself for free, or use Qubit Cloud at $60 a month per organization.
+
+## Kubernetes in the same window
+
+Qubit reads your kubeconfig too, with 27 resource views, Helm releases, live logs and a real shell in any container. Press `Ctrl+Shift+M` to switch. See [Qubit for Kubernetes on Windows](/kubernetes-gui-windows), or how it compares with [Termius](/blog/qubit-vs-termius) and [Royal TSX](/blog/qubit-vs-royal-tsx).

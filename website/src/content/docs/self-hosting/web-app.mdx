@@ -58,10 +58,10 @@ the signed-in user's email, and answers `/api/*` only when it's there.
 `qubit-web` refuses changes before they reach the cluster, but the credentials decide what is
 possible: give it a read-only identity unless you turn changes on.
 
-## On your Mac, with Tailscale
+## On your own computer, with Tailscale
 
-For a laptop or a Mac at home. Your kubeconfig's exec plugins (`aws`, `gcloud`, `kubelogin`) work as
-they do in your shell.
+For a laptop or a computer at home. Your kubeconfig's exec plugins (`aws`, `gcloud`, `kubelogin`)
+work as they do in your shell.
 
 ```bash
 scripts/build-web.sh
@@ -106,8 +106,8 @@ Leave `QUBIT_APP_WEB_LOGIN_HEADER` empty to use `tailscale serve --bg 8788` on t
 
 ## Kubernetes
 
-The [Helm chart](/docs/self-hosting/kubernetes) has an optional `appWeb` component, off by default. It
-reads the cluster it runs in as its own ServiceAccount, bound to a read-only ClusterRole.
+The [Helm chart](/docs/self-hosting/kubernetes) has an optional `appWeb` component, off by default.
+It reads the cluster it runs in as its own ServiceAccount, bound to a read-only ClusterRole.
 
 With ingress-nginx and oauth2-proxy (serving `/oauth2` on the same host), for example:
 
@@ -174,7 +174,7 @@ The read-only ClusterRole covers the core resources except Secrets and the commo
 
 | Where | Credentials |
 | --- | --- |
-| On your Mac (`cargo run`) | `~/.kube/config` or `KUBECONFIG`, exec plugins included. |
+| On your own computer (`cargo run`) | `~/.kube/config` or `KUBECONFIG`, exec plugins included. |
 | In a pod, no kubeconfig | The pod's ServiceAccount, as the `in-cluster` context. |
 | In a container, `KUBECONFIG` | That file. It must be readable by uid `65532`. |
 

@@ -1,0 +1,48 @@
+---
+title: "SSH client for Linux"
+headline: "A native SSH client for Linux, with SFTP and a team vault"
+description: "Qubit is a fast SSH client for Linux on x86_64 and ARM64: saved hosts, SSH keys, snippets, SFTP and port forwarding on a Ghostty-powered terminal, synced through an end-to-end encrypted vault. Open source."
+date: "2026-12-07"
+gradient: "dusk"
+cover: "ssh-terminal"
+coverAlt: "An SSH session in Qubit's terminal"
+faq:
+  - q: "What is a good SSH client for Linux with a GUI?"
+    a: "Qubit is a free, open-source SSH client for Linux on x86_64 and ARM64 that keeps hosts, keys, SFTP and port forwards in one window, synced through an end-to-end encrypted vault, with Kubernetes built in."
+  - q: "Does Qubit read my ~/.ssh/config?"
+    a: "Yes. Import reads ~/.ssh/config, including Include lines, and your known_hosts. Leave a host's key empty and Qubit uses your ssh-agent through SSH_AUTH_SOCK."
+  - q: "Which distributions are supported?"
+    a: "The .deb runs on Ubuntu 22.04, Debian 12 or later; the AppImage on Ubuntu 22.04, Fedora 36 or later. Both come for x86_64 and ARM64."
+  - q: "Is it free?"
+    a: "Yes, for one person, and the code is open source under the MIT license. Teams that share vaults pay $60 a month per organization on Qubit Cloud, or nothing on their own server."
+---
+
+Qubit is a native SSH client for Linux, on x86_64 and ARM64, that keeps every server you work on in one window: hosts, keys, snippets, SFTP and port forwarding, synced between your computers through a vault only you can read. It also does Kubernetes, and it is the same app on macOS and Windows.
+
+## Install it your way
+
+[Download Qubit](/download) as a `.deb` for Ubuntu 22.04, Debian 12 or later, or as an AppImage for Ubuntu 22.04, Fedora 36 or later. The AppImage adds itself to your apps menu and updates itself; the `.deb` installs to `/opt/qubit` and updates with a new package.
+
+## Your ~/.ssh/config, imported
+
+Import reads `~/.ssh/config`, `Include` lines and all, and your `known_hosts`, so the hosts you already have become a searchable list. Each keeps its address, user, port, jump host and keys, in groups, one click or `Ctrl+K` away. Leave a host's key empty and Qubit uses your ssh-agent.
+
+## A terminal built on Ghostty
+
+Qubit's terminal is built on Ghostty's VT engine and drawn on the GPU with GPUI, so vim, top and tmux behave as they do locally. Shortcuts that would clash with the shell take `Ctrl+Shift`, so `Ctrl+W`, `Ctrl+L` and `Ctrl+R` still reach the remote side.
+
+## SFTP, port forwards and snippets
+
+Browse, upload and download files on the host you're connected to, right next to its terminal. Local, remote and SOCKS port forwards are saved per host, and snippets keep the commands you run often ready in any session.
+
+## A vault encrypted on your machine
+
+Your hosts and keys are encrypted on your computer before they sync, with keys wrapped by classical and post-quantum algorithms together: X25519 + ML-KEM-768 and Ed25519 + ML-DSA-65. The sync server only stores ciphertext, and you can run it yourself with Docker, Docker Compose or a Helm chart.
+
+## Built for teams
+
+On Business, your team shares vaults with roles, access policies and an audit log. Every organization has an SSH certificate authority: servers trust it once, and members get short-lived certificates when they connect.
+
+## Kubernetes in the same window
+
+Qubit reads your kubeconfig too, with 27 resource views, Helm releases, live logs and a real shell in any container. Press `Ctrl+Shift+M` to switch. See [Qubit for Kubernetes on Linux](/kubernetes-gui-linux), or how it compares with [Termius](/blog/qubit-vs-termius) and [Warp](/blog/qubit-vs-warp).

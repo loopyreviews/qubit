@@ -1,0 +1,50 @@
+---
+title: "Kubernetes GUI for Linux"
+headline: "A native Kubernetes GUI for Linux, on x86_64 and ARM64"
+description: "Qubit is a fast, free Kubernetes app for Linux as a .deb or AppImage on x86_64 and ARM64: every resource, Helm releases, live logs, YAML and a real shell in any container. Open source."
+date: "2026-12-07"
+gradient: "mint"
+cover: "k8s-pods"
+coverAlt: "Qubit's pods table on Linux"
+faq:
+  - q: "What is the best Kubernetes GUI for Linux?"
+    a: "Qubit is a free, open-source Kubernetes GUI for Linux on x86_64 and ARM64. It is native rather than Electron, reads your kubeconfig with no setup, and adds SSH hosts in the same window."
+  - q: "Which Linux distributions does Qubit support?"
+    a: "The .deb runs on Ubuntu 22.04, Debian 12 or later. The AppImage runs on Ubuntu 22.04, Fedora 36 or later and similar distributions. Both come for x86_64 and ARM64."
+  - q: "Does Qubit update itself on Linux?"
+    a: "The AppImage updates itself in place. A .deb install belongs to your package manager, so you install the new .deb from usequbit.app/download."
+  - q: "Is there a GUI for k9s on Linux?"
+    a: "Qubit works as one: it reads your k9s plugins.yaml, plugins folder, hotkeys.yaml and aliases, and : takes the commands and short names you know from k9s, in a native window with charts and an inspector."
+  - q: "Is it free?"
+    a: "Yes. Everything Kubernetes in Qubit is free, with unlimited clusters and no account, and the code is open source under the MIT license."
+---
+
+Qubit is a native Kubernetes GUI for Linux, on x86_64 and ARM64. Browse every Kubernetes resource, stream logs and open a shell in any container, across every context in your kubeconfig, then switch to SSH for your servers without leaving the window. It is free, open source, and the same app on macOS and Windows.
+
+## A .deb or an AppImage
+
+[Download Qubit](/download) as a `.deb` for Ubuntu 22.04, Debian 12 or later, or as an AppImage for Ubuntu 22.04, Fedora 36 or later and most other distributions. Both come for x86_64 and ARM64. The `.deb` installs to `/opt/qubit` and links `/usr/bin/qubit`; the AppImage adds itself to your apps menu the first time it runs and updates itself after that.
+
+## Your kubeconfig, with no setup
+
+Qubit reads `~/.kube/config` or `KUBECONFIG`, so the clusters you already use show up straight away, and it talks to them directly from your machine. Exec plugins such as aws, gcloud and kubelogin work as they do in your shell, nothing about your clusters goes to a Qubit server, and the Kubernetes side doesn't need an account.
+
+## Every resource, one keystroke away
+
+The sidebar groups 27 kinds of resource, from Pods and Deployments to RBAC, storage and network policies, along with Helm releases and custom resources. `Ctrl+K` reaches any context, namespace or resource, `Ctrl+F` filters the table in front of you, and `:` takes the commands, short names and aliases you know from k9s.
+
+## A k9s GUI that keeps your setup
+
+If you live in k9s, Qubit reads the files you've already written for it: `plugins.yaml`, the plugins folder, `hotkeys.yaml` and aliases. You keep the keyboard, and gain charts, an inspector and a mouse when you want one. See [Qubit vs k9s](/blog/qubit-vs-k9s).
+
+## Logs, a shell and YAML
+
+Click any row for an inspector with its usage, YAML, events and, for pods, live logs and a real shell with tab completion, vim and top. Open Logs on a Deployment and every pod's lines arrive merged by time. Edit YAML in the inspector and press `Ctrl+S`, or open it in your own editor and every save applies.
+
+## Native, not a browser in a window
+
+Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind the Zed editor. Tables filter as you type and logs follow as they arrive, with no bundled browser engine.
+
+## SSH in the same window
+
+Hosts, keys, snippets, SFTP and port forwarding on a Ghostty-powered terminal, one `Ctrl+Shift+M` away. See [Qubit as an SSH client for Linux](/ssh-client-linux), or how it compares with [Freelens](/blog/qubit-vs-freelens) and [Headlamp](/blog/qubit-vs-headlamp).

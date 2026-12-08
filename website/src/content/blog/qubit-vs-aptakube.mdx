@@ -1,0 +1,65 @@
+---
+title: "Qubit vs Aptakube"
+headline: "Qubit vs Aptakube: a free Aptakube alternative"
+description: "Aptakube and Qubit are both fast, Rust-based Kubernetes GUIs for macOS, Windows and Linux. Aptakube is paid past 5 nodes; Qubit is free and open source and adds SSH."
+date: "2026-12-07"
+gradient: "peach"
+cover: "k8s-overview"
+faq:
+  - q: "Is Aptakube free?"
+    a: "Aptakube's free plan covers clusters of up to 5 nodes. Bigger clusters need Personal, $7 a month or $79 a year, or Team, from $59 a seat a year. Qubit's Kubernetes side is free for any cluster size."
+  - q: "Is Aptakube open source?"
+    a: "Aptakube's website does not name an open-source license. Qubit is open source under the MIT license."
+  - q: "Which is faster, Aptakube or Qubit?"
+    a: "Both avoid Electron. Aptakube uses Rust and Tauri on the system's webview; Qubit uses Rust and GPUI and draws its whole interface on the GPU."
+---
+
+[Aptakube](https://aptakube.com/) and Qubit come from the same instinct: a Kubernetes GUI shouldn't be a browser in a window. Both are written in Rust, both read your kubeconfig and install nothing in your clusters, and both run on macOS, Windows and Linux. They differ in price, in how they draw their interface, and in what else they do. If you want an Aptakube alternative, here is how they compare.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Aptakube</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Platforms</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>macOS, Windows (x64 and ARM64), Linux (DEB, RPM, AppImage)</td></tr>
+    <tr><th scope="row">Built with</th><td>Rust and GPUI, drawn on the GPU</td><td>Rust and Tauri, on the system's webview</td></tr>
+    <tr><th scope="row">Open source</th><td><Yes /> MIT</td><td>Not stated</td></tr>
+    <tr><th scope="row">Reads kubeconfig, nothing installed in the cluster</th><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Logs, shell, port forwarding, YAML editing</th><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Helm releases with rollback</th><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Several clusters in one merged view</th><td><No /></td><td><Yes /></td></tr>
+    <tr><th scope="row">GitOps views</th><td>Argo CD</td><td>Argo CD and Flux</td></tr>
+    <tr><th scope="row">SSH hosts, keys and SFTP</th><td><Yes /></td><td><No /></td></tr>
+    <tr><th scope="row">Price for clusters over 5 nodes</th><td>Free</td><td>$79 a year on Personal (2 devices), $59 a seat a year on Team</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">Aptakube details are from aptakube.com and its pricing page, read on 7 December 2026. Monthly billing is $7 on Personal and $5 a seat on Team.</p>
+
+## Speed
+
+Aptakube is built with Tauri: a Rust core with its interface in the operating system's own webview, which keeps the download to about 12 MB. Qubit goes one step further from the browser. Its interface is drawn on the GPU with GPUI, the framework behind the Zed editor, so tables, charts and logs are native views that scroll at your display's refresh rate.
+
+## Where Aptakube is ahead
+
+- **Many clusters at once.** Aptakube lets you select several contexts and merges their resources into one live view, and can diff a resource across clusters. In Qubit you switch between contexts with `⌘K` (Ctrl+K on Windows and Linux).
+- **More specialised views**, including Flux, Gateway API and Karpenter.
+- **Licence management with SSO** for teams buying seats, and a Windows on ARM build.
+
+## Where Qubit is ahead
+
+- **Free at any size.** Aptakube's free plan stops at 5-node clusters. Qubit's Kubernetes side is free for every cluster, with no account and no license key.
+- **Open source.** Qubit's code is on [GitHub](https://github.com/loopyreviews/qubit) under the MIT license.
+- **SSH in the same app.** Hosts, keys, snippets, SFTP and port forwarding on a Ghostty-powered terminal, synced through an end-to-end encrypted vault you can share with your team.
+- **Your k9s setup and coding agents.** Qubit reads your k9s plugins, hotkeys and aliases, and gives Claude Code, Codex and Muse a `qubit` command with Off, Ask or Allow for each context.
+
+<Shot name="k8s-logs" g="peach" alt="Live pod logs in Qubit's inspector">Live logs beside the table, with search.</Shot>
+
+## Which one to pick
+
+- **Pick Aptakube** if you work across many clusters at once and want them merged into one view, or need Flux and Karpenter screens.
+- **Pick Qubit** if you want a free, open-source Kubernetes GUI for clusters of any size, or you also manage servers over SSH.
+
+Both read the same kubeconfig. [Download Qubit](/download) and compare them on your own clusters.

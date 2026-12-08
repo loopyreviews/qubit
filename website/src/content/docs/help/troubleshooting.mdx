@@ -8,9 +8,11 @@ icon: wrench
 
 <AccordionGroup>
   <Accordion title="Qubit doesn't update">
-    Qubit only updates itself from the Applications folder. If it says **Move Qubit to your
-    Applications folder to get updates**, quit it, drag it from the disk image or Downloads into
-    Applications, and open it from there. See [Updates](/docs/app/updates).
+    On macOS, Qubit only updates itself from the Applications folder. If it says **Move Qubit to
+    your Applications folder to get updates**, quit it, drag it from the disk image or Downloads
+    into Applications, and open it from there. On Linux, a `.deb` install doesn't update itself:
+    install the new `.deb` from [usequbit.app/download](https://usequbit.app/download). See
+    [Updates](/docs/app/updates).
   </Accordion>
   <Accordion title="A host's key changed">
     Qubit refuses to connect and shows the old and new fingerprints. Find out why before you choose
@@ -54,12 +56,12 @@ icon: wrench
     which.
   </Accordion>
   <Accordion title="I lost the setup link">
-    Run `qubit-server setup-link`, or look for `First-run setup` in the log. It only exists while the
-    server has no accounts. See [First-run setup](/docs/self-hosting/first-run-setup).
+    Run `qubit-server setup-link`, or look for `First-run setup` in the log. It only exists while
+    the server has no accounts. See [First-run setup](/docs/self-hosting/first-run-setup).
   </Accordion>
   <Accordion title="Emails don't arrive">
-    Send a test email from the [Server page](/docs/self-hosting/server-page). If it fails, the error is
-    the provider's own. With Amazon SES, check the sandbox, the verified domain and the region:
+    Send a test email from the [Server page](/docs/self-hosting/server-page). If it fails, the error
+    is the provider's own. With Amazon SES, check the sandbox, the verified domain and the region:
     see [Amazon SES](/docs/self-hosting/amazon-ses#when-it-fails). Set `QUBIT_PUBLIC_URL` or
     `QUBIT_SMTP_HELO` to a full domain name; some relays drop `localhost`.
   </Accordion>

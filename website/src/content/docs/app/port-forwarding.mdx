@@ -14,13 +14,13 @@ has **Start** and **Stop**; the sidebar counts how many are on.
 
 | Kind | |
 | --- | --- |
-| **Local** | A port on this Mac reaches a service behind the host. For example, `127.0.0.1:5432` to a database at `10.0.3.5:5432`. |
-| **Remote** | A port on the host reaches a service on this Mac. For example, a webhook on the host's port 8080 to your local `localhost:3001`. |
-| **SOCKS** | A SOCKS proxy on this Mac exits through the host. |
+| **Local** | A port on this computer reaches a service behind the host. For example, `127.0.0.1:5432` to a database at `10.0.3.5:5432`. |
+| **Remote** | A port on the host reaches a service on this computer. For example, a webhook on the host's port 8080 to your local `localhost:3001`. |
+| **SOCKS** | A SOCKS proxy on this computer exits through the host. |
 
 ## Add a tunnel
 
-Choose **New tunnel**, or ⌘K **New tunnel**.
+Choose **New tunnel**, or **New tunnel** in the command palette (⌘K / Ctrl+Shift+K).
 
 <img className="shot light-only" src="/docs/images/app/ssh-modal-forward-light.webp" alt="The New tunnel sheet" />
 <img className="shot dark-only" src="/docs/images/app/ssh-modal-forward-dark.webp" alt="The New tunnel sheet" />
@@ -34,4 +34,4 @@ Choose **New tunnel**, or ⌘K **New tunnel**.
 | **Destination**, **Port** | Where it goes. Not needed for SOCKS. |
 | **Start on unlock** | Start it whenever you unlock the vault. |
 
-You can also start and stop tunnels from ⌘K: type the tunnel's name.
+You can also start and stop tunnels from the command palette: type the tunnel's name.
