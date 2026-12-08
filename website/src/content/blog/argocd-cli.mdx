@@ -1,0 +1,178 @@
+---
+title: "Argo CD CLI: install, argocd login and app commands"
+headline: "argocd CLI: install, log in, then sync, diff and roll back"
+description: "Install the argocd CLI, get the initial admin password, log in with a password, SSO, gRPC-web or a port-forward, and manage apps with sync, diff and rollback."
+date: "2026-12-08"
+gradient: "lilac"
+cover: "k8s-port-forwards"
+faq:
+  - q: "How do I get the Argo CD admin password?"
+    a: "Run argocd admin initial-password -n argocd. It reads the argocd-initial-admin-secret Secret through your kubeconfig. Log in as admin, change the password with argocd account update-password, then delete that Secret."
+  - q: "Why does argocd login hang or fail behind an ingress?"
+    a: "The CLI speaks gRPC over HTTP/2, which some proxies and load balancers don't pass through. Add --grpc-web to argocd login and later commands. If the command hangs on a TLS check, --skip-test-tls can help."
+  - q: "Why can't I roll back an Argo CD application?"
+    a: "Argo CD refuses a rollback while automated sync is on, because the next sync would put Git's version straight back. Turn automated sync off for the app, roll back, and fix Git before you turn it on again."
+---
+
+The `argocd` CLI talks to an Argo CD API server, the same one the web UI uses. Everything the UI does, from listing applications to syncing and rolling them back, has a command, which makes the CLI the usual way to drive Argo CD from scripts and CI. This post covers installing it, the ways to log in, and the app commands you'll run most.
+
+## Install the argocd CLI
+
+On macOS, or Linux with Homebrew:
+
+```bash
+brew install argocd
+```
+
+On Linux without Homebrew, download the latest release binary from GitHub and install it:
+
+```bash
+curl -sSL -o argocd-linux-amd64 https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+sudo install -m 555 argocd-linux-amd64 /usr/local/bin/argocd
+rm argocd-linux-amd64
+```
+
+On a Mac without Homebrew, the binaries are `argocd-darwin-arm64` for Apple silicon and `argocd-darwin-amd64` for Intel, from the same release page.
+
+On Windows, download `argocd-windows-amd64.exe` from the release in PowerShell, then put its folder on your `PATH`:
+
+```powershell
+$version = (Invoke-RestMethod https://api.github.com/repos/argoproj/argo-cd/releases/latest).tag_name
+$url = "https://github.com/argoproj/argo-cd/releases/download/" + $version + "/argocd-windows-amd64.exe"
+$output = "argocd.exe"
+Invoke-WebRequest -Uri $url -OutFile $output
+```
+
+Check it with `argocd version --client`, which prints the client's version without contacting a server. Plain `argocd version` prints the server's version too, once you're logged in.
+
+## Get the initial admin password
+
+A fresh Argo CD install creates an `admin` account with a random password, stored in the `argocd-initial-admin-secret` Secret. The CLI reads it through your kubeconfig, so this step needs `kubectl` access to the cluster, without logging in to Argo CD:
+
+```bash
+argocd admin initial-password -n argocd
+```
+
+Log in with it (next section), change it, then delete the Secret:
+
+```bash
+argocd account update-password
+kubectl delete secret argocd-initial-admin-secret -n argocd
+```
+
+## argocd login
+
+```text
+argocd login SERVER [flags]
+```
+
+`SERVER` is the host of the Argo CD API server, with no `https://`. With a username and password:
+
+```bash
+argocd login argocd.example.com --username admin
+```
+
+The CLI prompts for the password, then saves the server and your session as a context, so later commands don't need to log in again. `--name` gives that context a name of your choice.
+
+### Log in with SSO
+
+If Argo CD is set up with an SSO provider:
+
+```bash
+argocd login argocd.example.com --sso
+```
+
+The CLI starts a small local server on port 8085 and opens your browser to sign in. Change the port with `--sso-port` if 8085 is taken. On a machine with no browser, add `--sso-launch-browser=false` and open the printed URL yourself.
+
+### Behind an ingress or load balancer: --grpc-web
+
+The CLI uses gRPC, which needs HTTP/2 end to end. If a proxy in front of Argo CD doesn't support it, commands fail or hang. `--grpc-web` sends the same calls over HTTP/1.1:
+
+```bash
+argocd login argocd.example.com --grpc-web
+```
+
+It's a global flag, so you can add it to any `argocd` command that has the same problem.
+
+### No ingress: port-forward
+
+If the API server isn't exposed outside the cluster, forward its Service and log in through the local port:
+
+```bash
+kubectl port-forward svc/argocd-server -n argocd 8080:443
+argocd login localhost:8080 --insecure
+```
+
+`--insecure` skips certificate checks, which you need when the server uses Argo CD's self-signed certificate. Only use it on a connection you trust, like this local forward. [kubectl port-forward](/blog/kubectl-port-forward) covers the forward itself.
+
+The CLI can also manage the forward for you. `--port-forward` opens one to a random local port for each command, and `--port-forward-namespace` says where Argo CD runs:
+
+```bash
+argocd app list --port-forward --port-forward-namespace argocd
+```
+
+### Skip the API server: --core
+
+`argocd login --core` makes the CLI talk to the Kubernetes API directly with your kubeconfig, without going through the Argo CD API server. What you can do then depends on what your kubeconfig's account is allowed to do in the cluster.
+
+## Application commands
+
+### argocd app list and get
+
+```bash
+argocd app list
+argocd app list -p payments -o name
+argocd app get web
+```
+
+`app list` shows every application, one per line. Filter by project with `-p`, by label with `-l`, by cluster with `-c`, or by repository with `-r`. `app get` shows one application in detail, including each resource's sync and health state. Add `--refresh` to have Argo CD compare against Git again before answering, or `--hard-refresh` to also clear its cache of rendered manifests.
+
+### argocd app diff
+
+```bash
+argocd app diff web
+argocd app diff web --revision 4f2c1a9
+```
+
+`app diff` shows how the live resources differ from what Argo CD would apply. It exits with 0 when there's no difference, 1 when there is one, and 2 on errors, so CI can gate on it. Secrets are left out of the diff. `--local` compares against manifests on your disk, which shows a change's effect before you push it.
+
+### argocd app sync
+
+```bash
+argocd app sync web
+argocd app sync web --dry-run
+argocd app sync web --prune
+argocd app sync -l app.kubernetes.io/instance=platform
+```
+
+`app sync` applies the application's Git state to the cluster and waits for the operation to finish. Without `--prune`, resources that were removed from Git stay in the cluster. `--dry-run` previews the sync. `--resource` limits it to specific resources, written `GROUP:KIND:NAME`. `--async` returns without waiting, and `--timeout` sets a limit in seconds.
+
+### argocd app history and rollback
+
+```bash
+argocd app history web
+argocd app rollback web 12
+```
+
+`app history` lists past syncs with an ID and the Git revision each deployed. `app rollback` takes one of those IDs, or no ID for the previous one, and redeploys it. Add `--prune` to delete resources the newer version added.
+
+Argo CD refuses a rollback while automated sync is on, because the next sync would put the Git version back. Turn it off for that app first (`manual` and its alias `none` do the same thing):
+
+```bash
+argocd app set web --sync-policy manual
+argocd app rollback web 12
+```
+
+A rollback is a stopgap. Revert the change in Git, then turn automated sync back on with `argocd app set web --sync-policy automated`. Turning sync to manual clears the app's automated settings, so if it used pruning or self-heal, pass `--auto-prune` and `--self-heal` again, and check the sync policy with `argocd app get web` before and after.
+
+## Argo CD in Qubit
+
+[Qubit](/) is a desktop Kubernetes IDE. Its [Argo CD view](/docs/app/argo-cd), under **GitOps** in the sidebar, reads the cluster's `Application` resources with your kubeconfig, so it needs no Argo CD login.
+
+- Each application is drawn as a block with its source repository and path, destination, deployed revision, sync and health badges, and when it last synced. The block's colour shows the state that needs attention most.
+- Applications are grouped by ApplicationSet, by parent in an app of apps, or by project.
+- The view reads only. Run `argocd app sync` from the terminal dock (Ctrl+\`), which is pointed at the cluster you're viewing.
+
+To reach the API server without an ingress, use **Port Forward** on the `argocd-server` Service. Unlike `kubectl port-forward`, Qubit moves the forward to another pod if the one it picked goes away, and **Network › Port Forwards** lists it with **Copy URL**.
+
+<Shot name="k8s-port-forwards" g="lilac" alt="Qubit's Port Forwards view with two forwards and their traffic">Port forwards with their traffic, ready to point the argocd CLI at.</Shot>

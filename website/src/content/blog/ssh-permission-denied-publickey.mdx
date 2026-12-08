@@ -82,7 +82,7 @@ A key is trusted for one account on the server: the one whose `authorized_keys` 
 
 You need another way in for this: a password login, a console from your cloud provider, or a colleague.
 
-The public key must be on one line in `~/.ssh/authorized_keys` of the target user, exactly as it appears in your `.pub` file. `ssh-copy-id` puts it there for you if you can still log in another way:
+The public key must be on one line in `~/.ssh/authorized_keys` of the target user, exactly as it appears in your `.pub` file. [`ssh-copy-id`](/blog/ssh-copy-id) puts it there for you if you can still log in another way:
 
 ```bash
 ssh-copy-id -i ~/.ssh/id_ed25519_work.pub deploy@app.example.com

@@ -43,7 +43,7 @@ A restart is a rollout like any other. For a Deployment it creates a new Replica
 
 ## Restart a single pod
 
-To replace one pod, delete it. If a ReplicaSet, StatefulSet, DaemonSet or Job owns it, the controller notices the missing pod and starts a new one.
+To replace one pod, [delete it](/blog/kubectl-delete-pod). If a ReplicaSet, StatefulSet, DaemonSet or Job owns it, the controller notices the missing pod and starts a new one.
 
 ```bash
 kubectl delete pod web-7d9f8c6b5-x2kqp -n shop

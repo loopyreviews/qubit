@@ -1,0 +1,186 @@
+---
+title: "StatefulSet vs Deployment vs DaemonSet in Kubernetes"
+headline: "StatefulSet vs Deployment vs DaemonSet: when to use each"
+description: "How Deployments, StatefulSets and DaemonSets differ: stable pod names and storage, headless Services, ordered rollouts, partitions and one pod per node."
+date: "2026-12-08"
+gradient: "mint"
+cover: "k8s-xray"
+faq:
+  - q: "What is the difference between a StatefulSet and a Deployment?"
+    a: "A Deployment's pods are interchangeable: random names, shared or no storage, replaced in any order. A StatefulSet gives each pod a fixed name such as db-0, its own PersistentVolumeClaim from volumeClaimTemplates, and a stable DNS name, and it creates, updates and removes pods in order."
+  - q: "When should I use a DaemonSet?"
+    a: "When a pod must run on every node, or every node of a kind: log collectors, monitoring agents, CNI and storage plugins. The DaemonSet adds a pod to each new node and removes it when the node leaves."
+  - q: "Does kubectl rollout work with StatefulSets and DaemonSets?"
+    a: "Yes. kubectl rollout status, history, undo and restart accept deployments, statefulsets and daemonsets. Pause and resume are for Deployments."
+---
+
+Kubernetes has three controllers for long-running pods. A **Deployment** runs N copies of a stateless app. A **StatefulSet** runs N copies that each keep their own identity and disk. A **DaemonSet** runs one copy per node. Picking the wrong one usually shows up later, as a database that lost its volume or an agent missing from half the nodes.
+
+## Deployment: interchangeable pods
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: shop
+spec:
+  replicas: 3
+  selector:
+    matchLabels: { app: web }
+  template:
+    metadata:
+      labels: { app: web }
+    spec:
+      containers:
+        - name: web
+          image: ghcr.io/acme/web:1.8.2
+```
+
+Pods get names like `web-7d9f8c6b5-x2kqp`. Any of them can be killed and replaced by a new one with a new name, on any node. A rolling update starts new pods and removes old ones, guided by `maxSurge` and `maxUnavailable`. This fits web servers, APIs and workers that keep their state in a database or queue. Scaling is covered in [kubectl scale deployment](/blog/kubectl-scale-deployment).
+
+## StatefulSet: stable identity and storage
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: shop
+spec:
+  clusterIP: None
+  selector: { app: db }
+  ports:
+    - port: 5432
+      name: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  namespace: shop
+spec:
+  serviceName: db
+  replicas: 3
+  selector:
+    matchLabels: { app: db }
+  template:
+    metadata:
+      labels: { app: db }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 20Gi
+```
+
+What you get:
+
+- **Stable names.** Pods are `db-0`, `db-1`, `db-2`, named `<statefulset>-<ordinal>`. If `db-1` is deleted, the replacement is `db-1` again, wherever it lands.
+- **Stable DNS.** The headless Service (`clusterIP: None`) named in `serviceName` gives each pod its own record, such as `db-0.db.shop.svc.cluster.local`. Peers in a replicated database find each other this way. You create that Service yourself.
+- **Storage per pod.** `volumeClaimTemplates` creates a PersistentVolumeClaim for each pod, `data-db-0`, `data-db-1` and so on, and a rescheduled pod gets its own claim back.
+- **Order.** With the default `podManagementPolicy: OrderedReady`, pods start one at a time from 0 to N-1 and stop in reverse. `Parallel` drops the ordering for faster scaling.
+
+Scaling down or deleting a StatefulSet leaves the claims in place, so the data survives by default. `persistentVolumeClaimRetentionPolicy` with `whenDeleted` and `whenScaled` set to `Delete` changes that. Deletion also doesn't stop pods in order; scale to 0 first if order matters.
+
+## StatefulSet rolling updates and partition
+
+The default `updateStrategy` is `RollingUpdate`. Pods are replaced one at a time from the highest ordinal down, so `db-2` goes first and `db-0` last.
+
+`partition` turns that into a canary. Only pods with an ordinal at or above the partition are updated:
+
+```yaml
+spec:
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      partition: 2
+```
+
+Change the image and only `db-2` moves to it. Pods below 2 stay on the old version, even if they're deleted and recreated. Lower the partition to 1, then 0, to finish:
+
+```bash
+kubectl patch statefulset db -n shop -p '{"spec":{"updateStrategy":{"rollingUpdate":{"partition":0}}}}'
+```
+
+`OnDelete` is the other strategy: nothing updates until you delete pods yourself.
+
+One caution from the Kubernetes docs: a rolling update with `OrderedReady` can get stuck if a new pod never becomes ready, and may need you to revert the template and delete the broken pod by hand.
+
+## DaemonSet: one pod per node
+
+```yaml
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: log-agent
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels: { app: log-agent }
+  template:
+    metadata:
+      labels: { app: log-agent }
+    spec:
+      nodeSelector:
+        kubernetes.io/os: linux
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: agent
+          image: fluent/fluent-bit:3.2
+```
+
+There's no `replicas`. The DaemonSet puts a pod on every eligible node, adds one when a node joins and removes it when the node leaves. `nodeSelector` or node affinity limits it to some nodes, for example only GPU nodes.
+
+Tolerations decide whether it runs on tainted nodes. Kubernetes adds some automatically, so DaemonSet pods tolerate `not-ready`, `unreachable`, `unschedulable` and the memory, disk and PID pressure taints. That's why they stay on a node you're draining; see [kubectl drain](/blog/kubectl-drain). Control-plane nodes are usually tainted, so add the toleration above if the agent belongs there too.
+
+DaemonSets update with `RollingUpdate` by default, one node at a time (`maxUnavailable: 1`). `OnDelete` waits for you to delete each pod.
+
+## Which one to use
+
+| You're running | Use |
+| --- | --- |
+| A stateless web app, API or queue worker | Deployment |
+| A database, Kafka, ZooKeeper, Elasticsearch | StatefulSet |
+| Anything that needs a fixed hostname or its own volume per replica | StatefulSet |
+| A log shipper, metrics agent, CNI or CSI plugin | DaemonSet |
+| One pod per node of a certain kind | DaemonSet with a `nodeSelector` |
+
+If you're unsure, start with a Deployment. A StatefulSet is worth its extra rules only when replicas really aren't interchangeable. Many teams run databases through an operator, which creates StatefulSets for you.
+
+## kubectl rollout works for all three
+
+```bash
+kubectl rollout status statefulset/db -n shop
+kubectl rollout history daemonset/log-agent -n monitoring
+kubectl rollout undo statefulset/db -n shop
+kubectl rollout restart deployment/web -n shop
+kubectl rollout restart daemonset/log-agent -n monitoring
+```
+
+`rollout restart` replaces pods using each controller's own update strategy, so a StatefulSet restarts from the highest ordinal down and a DaemonSet node by node. More on restarts in [kubectl restart pod](/blog/kubectl-restart-pod).
+
+## Workloads in Qubit
+
+[Qubit](/) has a view for each under **Workloads**: Deployments, StatefulSets and DaemonSets, next to Pods, ReplicaSets, Jobs and CronJobs.
+
+- **Rollout Restart** is in the row menu for Deployments, StatefulSets and DaemonSets.
+- The inspector's **Actions** menu has a **Replicas** stepper for Deployments and StatefulSets.
+- **Logs** on a StatefulSet or DaemonSet merges all of its pods by time and tags each line with its pod.
+- **Xray** shows each StatefulSet or DaemonSet with its pods, containers, and the ConfigMaps, Secrets, volume claims and ServiceAccount they use.
+- **Set Image** changes one container's image on any of the three.
+
+<Shot name="k8s-xray" g="mint" alt="Qubit's Xray view of workloads, their pods and the resources they use">Each workload with its pods, containers and what they depend on.</Shot>

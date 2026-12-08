@@ -1,0 +1,134 @@
+---
+title: "How to fix client_loop: send disconnect: Broken pipe"
+headline: "SSH broken pipe: fix client_loop: send disconnect"
+description: "Why SSH sessions die with client_loop: send disconnect: Broken pipe, and how to keep them alive with ServerAliveInterval, ClientAliveInterval and tmux."
+date: "2026-12-08"
+gradient: "sky"
+cover: "ssh-terminal"
+faq:
+  - q: "What does client_loop: send disconnect: Broken pipe mean?"
+    a: "Your ssh client tried to write to a TCP connection that was already gone. Usually a firewall or NAT router dropped the idle connection, the server closed it, or your laptop slept or changed networks. ssh only finds out the next time it sends something."
+  - q: "What should I set ServerAliveInterval to?"
+    a: "30 to 60 seconds works for most networks. Add ServerAliveInterval 30 under Host * in ~/.ssh/config. With the default ServerAliveCountMax of 3, ssh sends a keepalive after 30 seconds of silence and disconnects after about 90 seconds without an answer."
+  - q: "What is the difference between ServerAliveInterval and TCPKeepAlive?"
+    a: "ServerAliveInterval sends messages inside the encrypted SSH connection, so a router sees real traffic and the server has to answer. TCPKeepAlive asks the operating system to send TCP-level probes, which it does only after a long idle period and which can be spoofed."
+---
+
+```
+client_loop: send disconnect: Broken pipe
+```
+
+You left an SSH session open, came back, pressed a key, and got this. The connection had already died. ssh noticed only when it tried to send your keystroke and the operating system answered that the socket's other end was gone. "Broken pipe" is the operating system's name for that (`EPIPE`).
+
+The same failure can also show up as `Connection reset by peer`, `packet_write_wait: Connection to 203.0.113.10 port 22: Broken pipe` on older OpenSSH versions, or a terminal that simply freezes.
+
+## Why idle SSH connections die
+
+An SSH session with nothing happening sends no packets at all. Several things along the way don't like that.
+
+- **NAT routers and firewalls.** Home routers, corporate firewalls and cloud NAT gateways keep a table of open connections and drop entries that have been quiet for a while. Some do it after a few minutes. Once the entry is gone, packets from either side go nowhere, and neither end is told.
+- **The server's own settings.** sshd can disconnect clients that stop answering (`ClientAliveInterval` and `ClientAliveCountMax`), and newer versions can close idle channels with `ChannelTimeout`. A shell's `TMOUT` variable can also log out an idle bash.
+- **Sleep and network changes.** Close the laptop lid, switch from Wi-Fi to a phone hotspot, or connect to a VPN, and your local address changes or disappears. The old TCP connection can't survive that.
+- **The server went away.** A reboot or a restarted sshd ends every session on it.
+
+The fix for the first case is traffic. If the connection never stays quiet long enough for a router to forget it, it stays up.
+
+## Fix it on the client: ServerAliveInterval
+
+`ServerAliveInterval` makes ssh send a message through the encrypted connection after that many seconds without hearing from the server. The server has to reply, so the router sees traffic in both directions. It's off by default (`0`).
+
+Set it for every host in `~/.ssh/config`:
+
+```
+Host *
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+```
+
+`ServerAliveCountMax` is how many of those messages can go unanswered before ssh gives up and disconnects. The default is 3, so with an interval of 30 seconds a dead connection is detected after about 90 seconds. ssh prints `Timeout, server app.example.com not responding.` and exits, instead of a hang that lasts until you type.
+
+To try it once without editing the file:
+
+```bash
+ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=3 deploy@app.example.com
+```
+
+If you already keep host blocks in your config, `Host *` belongs at the end, since ssh uses the first value it finds for each option. See [the SSH config file](/blog/ssh-config-file) for how matching works. `ssh -G app.example.com | grep -i serveralive` prints the values ssh will actually use.
+
+A shorter interval keeps aggressive firewalls happy. A larger count tolerates brief outages, such as a Wi-Fi roam, without killing the session. If drops happen after a few minutes of idle, 30 seconds is enough. If you lose sessions on a flaky connection, try `ServerAliveCountMax 10`.
+
+## Fix it on the server: ClientAliveInterval
+
+If you manage the server, sshd has the same mechanism in the other direction. In `/etc/ssh/sshd_config`, or a file in `/etc/ssh/sshd_config.d/`:
+
+```
+ClientAliveInterval 60
+ClientAliveCountMax 3
+```
+
+sshd then sends a request to the client after 60 seconds of silence and disconnects it after 3 missed replies. Both default to off (`ClientAliveInterval 0`). These messages also keep NAT entries alive, which helps every client at once.
+
+Check the config and reload:
+
+```bash
+sudo sshd -t
+sudo systemctl reload ssh     # or sshd on RHEL, Fedora and others
+```
+
+`ClientAliveCountMax` is also why some servers drop you on purpose. With a small interval and a count of 1, a client that misses a single reply, because a laptop slept, is disconnected. A count of 0 turns disconnection off. `sudo sshd -T | grep -Ei 'clientalive|channeltimeout'` shows what the server is running with.
+
+## TCPKeepAlive is a different thing
+
+`TCPKeepAlive` exists on both sides and is on by default. It asks the operating system to send TCP keepalive probes on the socket. Two things limit it:
+
+- The operating system decides when to send them. On Linux the default is after two hours of idle, far longer than most NAT timeouts.
+- The probes travel outside the encryption, so the man pages describe them as spoofable.
+
+Its real job is noticing that the other side is gone so a dead session gets cleaned up. Leave it on, and rely on `ServerAliveInterval` and `ClientAliveInterval` to keep connections open.
+
+## Surviving drops you can't prevent
+
+Keepalives can't save a session when your network actually changes. For that, keep the work on the server:
+
+```bash
+ssh deploy@app.example.com
+tmux new -s work          # start a named session
+# ... the connection drops ...
+ssh deploy@app.example.com
+tmux attach -t work       # everything is still running
+```
+
+`screen -S work` and `screen -r work` do the same if tmux isn't installed. Long jobs keep running after the SSH connection dies, and you reattach to the same terminal.
+
+mosh is another option. It's a separate program that uses SSH to log in, then runs its own protocol over UDP, so a session continues after the client's IP address changes or the laptop wakes from sleep. It needs `mosh-server` installed on the server and its UDP ports (60000 to 61000 by default) open in the firewall.
+
+For tunnels that must stay up, such as a forwarded database port, run ssh under autossh or a service manager that restarts it. [SSH tunnels](/blog/ssh-tunnel) has an example.
+
+## Connection timeouts are a separate problem
+
+If the session never starts and ssh hangs before printing `Connection timed out`, that's a different failure. Nothing answered at all. `ConnectTimeout` sets how long ssh waits, instead of the operating system's TCP timeout, which can be minutes:
+
+```bash
+ssh -o ConnectTimeout=10 deploy@app.example.com
+```
+
+```
+Host *
+    ConnectTimeout 10
+```
+
+The cause is usually a firewall or security group dropping packets, or a wrong address. If the error is `Connection refused` instead, the host answered and rejected you. [SSH Connection refused](/blog/ssh-connection-refused) walks through both.
+
+## Keepalives in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. It sends keepalives on SSH sessions by default.
+
+- The default is every **30 seconds**. Change it in **Settings → Connections → Keepalive** (Off, 15 s, 30 s, 1 min or 2 min), and override it for one host with the **Keepalive (seconds)** field in the host editor. 0 turns keepalives off.
+- Each keepalive also measures the round trip, so the latency in the terminal toolbar updates as you work.
+- If a keepalive gets no reply within three intervals (15 seconds at least), Qubit ends the session with **Connection timed out (no reply to keepalives)** instead of leaving a frozen tab.
+- When a session drops, click **Reconnect** to start it again. The scrollback from the old session stays in the tab. Qubit doesn't reconnect on its own, so run long jobs in tmux.
+- Connecting gives up after 10 seconds per address if nothing answers, and after 30 seconds if the SSH handshake doesn't finish.
+
+See [Terminal](/docs/app/terminal) and [Hosts](/docs/app/hosts) in the docs.
+
+<Shot name="ssh-terminal" g="sky" alt="An SSH session in Qubit's terminal with the latency readout">The toolbar shows the round-trip time from each keepalive.</Shot>

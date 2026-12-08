@@ -1,0 +1,188 @@
+---
+title: "helm install, upgrade, list and uninstall with examples"
+headline: "helm install, upgrade and uninstall: commands and flags"
+description: "Add a chart repo, install a release into a namespace with your values, preview it with --dry-run, upgrade it safely, list releases and uninstall them."
+date: "2026-12-08"
+gradient: "peach"
+cover: "k8s-workload-logs"
+faq:
+  - q: "What is the difference between helm install and helm upgrade --install?"
+    a: "helm install fails if a release with that name already exists. helm upgrade --install installs the release when it's missing and upgrades it when it's there, so the same command works on the first run and every run after, which is why CI pipelines use it."
+  - q: "Why does helm list show nothing?"
+    a: "helm list only looks in your current namespace. Releases live in the namespace they were installed into, so run helm list -n with that namespace, or helm list -A for every namespace."
+  - q: "Does helm uninstall delete PersistentVolumeClaims?"
+    a: "It deletes the resources in the release's manifest. PVCs a StatefulSet created from its volume claim templates aren't in the manifest, so they stay, along with their data. Delete them with kubectl if you don't need them."
+---
+
+`helm install` takes a chart and a release name and deploys the chart's manifests into your cluster with the values you pass. `helm upgrade` changes a release, `helm list` shows what's installed, and `helm uninstall` removes it. If you're new to charts, [what is a Helm chart](/blog/helm-chart) explains charts, values and releases first.
+
+The examples use Helm 4. Where Helm 3 spells a flag differently, both are given.
+
+## Add a chart repository
+
+Charts published to a chart repository need the repository added once, under a short name:
+
+```bash
+helm repo add podinfo https://stefanprodan.github.io/podinfo
+helm repo update
+```
+
+`helm repo update` downloads each repository's current index. Run it before installing or upgrading, or Helm installs from the index it fetched last time and may miss new chart versions. Then search the repository:
+
+```bash
+helm search repo podinfo/podinfo
+helm search repo podinfo/podinfo --versions
+```
+
+If the name is already taken by another URL, `helm repo add` refuses. `--force-update` replaces the old entry. For a private repository, pass `--username` and `--password-stdin` so the password stays out of your shell history:
+
+```bash
+echo "$REPO_TOKEN" | helm repo add internal https://charts.example.com --username ci --password-stdin
+```
+
+Charts in an OCI registry skip `repo add` entirely. Use the full `oci://` reference wherever a chart name goes.
+
+## helm install
+
+```bash
+helm install web podinfo/podinfo --namespace shop --create-namespace
+```
+
+`web` is the release name and `podinfo/podinfo` the chart. `--namespace` (or `-n`) picks where the release and its resources go, and `--create-namespace` creates the namespace if it isn't there yet. Without `-n`, Helm uses your context's default namespace.
+
+Pin the chart version so the install is repeatable:
+
+```bash
+helm install web podinfo/podinfo -n shop --version 6.17.0
+```
+
+`--version` also takes a range such as `^6.0.0`. Leave it out and Helm takes the newest version in the index. To let Helm pick a release name, use `--generate-name` in place of the name.
+
+### Pass your own values
+
+Read the chart's defaults first:
+
+```bash
+helm show values podinfo/podinfo > podinfo-defaults.yaml
+```
+
+Put the keys you want to change in your own file, then pass it with `-f`:
+
+```yaml
+# values-prod.yaml
+replicaCount: 3
+ui:
+  message: "production"
+```
+
+```bash
+helm install web podinfo/podinfo -n shop -f values-prod.yaml --set ui.color=green
+```
+
+`-f` (or `--values`) can be repeated, and the last file wins. `--set key=value` sets single keys, with dots for nesting, and overrides files. Keep anything you'll need again in a file, since `--set` values exist only in the release record.
+
+### Preview with --dry-run
+
+```bash
+helm install web podinfo/podinfo -n shop -f values-prod.yaml --dry-run=server --debug
+```
+
+`--dry-run` renders the chart and prints the manifests without creating anything. `--dry-run=client` doesn't contact the cluster at all. `--dry-run=server` does, so chart lookups and validation against the real API work. `--debug` adds verbose output, which helps when a template fails to render. To render templates with no cluster in reach, `helm template` does the same job locally.
+
+### Wait for the release to be ready
+
+By default `helm install` returns once the API server accepts the manifests, before any pod is running. Two flags change that:
+
+- **`--wait`** blocks until the release's Deployments, StatefulSets and other resources are ready, up to `--timeout`, which defaults to 5 minutes.
+- **`--rollback-on-failure`** (Helm 4) or **`--atomic`** (Helm 3) removes a failed install so you don't keep a broken release around. Both also turn on waiting.
+
+```bash
+helm install web podinfo/podinfo -n shop -f values-prod.yaml --rollback-on-failure --timeout 10m
+```
+
+## helm upgrade
+
+`helm upgrade` changes a release: a new chart version, new values, or both.
+
+```bash
+helm repo update
+helm upgrade web podinfo/podinfo -n shop --version 7.0.0 -f values-prod.yaml
+```
+
+Each upgrade adds a numbered revision. When an upgrade passes values, Helm starts from the chart's defaults plus what you pass this time, so a key you set with `--set` on an earlier run is dropped unless you pass it again. Pass the same `-f` files every time, or use one of these:
+
+- **`--reuse-values`** keeps the last release's values and merges in this run's overrides.
+- **`--reset-then-reuse-values`** starts from the new chart's defaults, then applies the last release's values. Use it when the new chart version added keys.
+
+### upgrade --install
+
+```bash
+helm upgrade --install web podinfo/podinfo -n shop --create-namespace \
+  --version 7.0.0 -f values-prod.yaml --rollback-on-failure --timeout 10m
+```
+
+`--install` (or `-i`) installs the release if it doesn't exist and upgrades it if it does. It's the one command most pipelines need. With `--rollback-on-failure` (`--atomic` in Helm 3), a failed upgrade rolls back to the last successful revision on its own. Add `--cleanup-on-fail` to also delete resources the failed upgrade created.
+
+Helm keeps 10 revisions per release; `--history-max` changes that. To go back by hand, see [helm rollback](/blog/helm-rollback).
+
+## helm list
+
+```bash
+helm list -n shop
+helm list -A
+```
+
+```text
+NAME   NAMESPACE  REVISION  UPDATED                                 STATUS    CHART         APP VERSION
+web    shop       2         2026-12-08 10:14:02.118 +0000 UTC       deployed  podinfo-7.0.0  7.0.0
+```
+
+`-A` (`--all-namespaces`) lists releases everywhere, which is the fix when `helm list` comes back empty. Narrow it down with these:
+
+```bash
+helm list -A --failed
+helm list -A --pending
+helm list -A -f '^web'
+helm list -A -o json
+```
+
+`--pending` finds releases stuck mid-upgrade, which block the next upgrade. `-f` filters names by regular expression, and `-o json` or `-o yaml` is for scripts.
+
+## helm uninstall
+
+```bash
+helm uninstall web -n shop
+```
+
+This deletes every resource in the release's manifest and the release's history. To keep the history, so `helm history` still shows it afterwards:
+
+```bash
+helm uninstall web -n shop --keep-history
+```
+
+Other flags worth knowing:
+
+- **`--dry-run`** shows what would be uninstalled without removing it.
+- **`--wait`** with **`--cascade foreground`** waits until resources with finalizers are fully gone before returning.
+- **`--no-hooks`** skips the chart's `pre-delete` and `post-delete` hooks.
+- **`--ignore-not-found`** treats a missing release as success, which suits cleanup scripts.
+
+PersistentVolumeClaims created from a StatefulSet's volume claim templates aren't part of the manifest, so they and their data survive an uninstall. List them before deciding:
+
+```bash
+kubectl get pvc -n shop
+```
+
+Without `-n`, `helm uninstall` looks in the default namespace and reports `release: not found`.
+
+## Helm releases in Qubit
+
+[Qubit](/) is a desktop Kubernetes IDE that reads Helm releases from the Secrets Helm stores them in, so it shows them without `helm` installed.
+
+- **Helm & CRDs › Helm Releases** lists every release. A release's **Release** tab shows its **Values** (yours, or **All** with the chart's defaults), **Manifest**, **Notes** and **History**.
+- **Uninstall** and **Roll back** run inside Qubit, following Helm's own steps. Uninstall deletes the release's history, as `helm uninstall` does by default. A release with hooks for that step goes through `helm` instead, so the hooks run.
+- Qubit doesn't install or upgrade charts. Run `helm install` and `helm upgrade` from the terminal dock (Ctrl+\`), which is already pointed at the context you're viewing.
+
+[Read-only mode](/docs/app/kubernetes#read-only-mode) hides rollback and uninstall for a context you don't want changed by accident.
+
+<Shot name="k8s-workload-logs" g="peach" alt="Logs from every pod of a workload in Qubit">Logs from every pod of the release's workloads, to check an upgrade came up clean.</Shot>

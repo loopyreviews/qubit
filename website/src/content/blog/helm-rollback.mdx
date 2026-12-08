@@ -14,7 +14,7 @@ faq:
     a: "The latest revision is stuck in a pending state, usually because helm was interrupted. If no helm command is still running, roll back to the last deployed revision with helm rollback, or delete the stuck revision's Secret, sh.helm.release.v1.NAME.vN."
 ---
 
-`helm rollback` puts a release back the way it was at an earlier revision. Every `helm install`, `helm upgrade` and `helm rollback` records a numbered revision, and Helm keeps the chart, values and rendered manifest of each one, so going back doesn't need the old chart or values file.
+`helm rollback` puts a release back the way it was at an earlier revision. Every `helm install`, `helm upgrade` and `helm rollback` records a numbered revision, and Helm keeps the [chart](/blog/helm-chart), values and rendered manifest of each one, so going back doesn't need the old chart or values file.
 
 ## Find the revision with helm history
 

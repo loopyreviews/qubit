@@ -69,7 +69,7 @@ Without `-c`, kubectl uses the container named in the pod's `kubectl.kubernetes.
 
 ## Containers with no shell: kubectl debug
 
-Distroless and `scratch` images have no shell and often no tools at all, so `exec ... -- sh` has nothing to run. `kubectl debug` adds an **ephemeral container** with an image you choose to the running pod:
+Distroless and `scratch` images have no shell and often no tools at all, so `exec ... -- sh` has nothing to run. [`kubectl debug`](/blog/kubectl-debug) adds an **ephemeral container** with an image you choose to the running pod:
 
 ```bash
 kubectl debug -it web-7d9f8c6b5-x2kqp -n shop --image=busybox:1.37 --target=web

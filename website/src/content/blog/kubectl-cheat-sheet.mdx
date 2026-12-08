@@ -71,7 +71,7 @@ kubectl debug -it web-7d9f8c6b5-x2kqp -n shop --image=busybox:1.37 --target=web
 kubectl cp shop/web-7d9f8c6b5-x2kqp:/tmp/dump.txt ./dump.txt   # needs tar in the image
 ```
 
-More in [kubectl exec](/blog/kubectl-exec).
+More in [kubectl exec](/blog/kubectl-exec), [kubectl cp](/blog/kubectl-cp) and [kubectl debug](/blog/kubectl-debug).
 
 ## Port-forward
 
@@ -151,10 +151,10 @@ What the common statuses mean:
 | Status | Usual cause |
 | --- | --- |
 | `Pending` | No node fits the pod's requests, node selector or tolerations, or a volume claim isn't bound. |
-| `ImagePullBackOff` | Wrong image name or tag, or missing pull credentials. |
+| `ImagePullBackOff` | Wrong image name or tag, or missing pull credentials. See [ImagePullBackOff](/blog/imagepullbackoff). |
 | `CrashLoopBackOff` | The container starts and exits. Read `logs --previous`. |
 | `OOMKilled` | The container went over its memory limit. |
-| `CreateContainerConfigError` | A ConfigMap or Secret the pod refers to doesn't exist. |
+| `CreateContainerConfigError` | A ConfigMap or Secret the pod refers to doesn't exist. See [Secrets and ConfigMaps](/blog/kubernetes-secrets). |
 
 ## Nodes
 

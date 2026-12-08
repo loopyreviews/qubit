@@ -1,0 +1,169 @@
+---
+title: "kubectl drain and cordon: take a Kubernetes node out safely"
+headline: "kubectl drain and cordon: Kubernetes node maintenance"
+description: "Node maintenance with kubectl: get nodes, describe node, cordon and uncordon, drain with --ignore-daemonsets, and fixing a drain blocked by a PodDisruptionBudget."
+date: "2026-12-08"
+gradient: "sky"
+cover: "k8s-overview"
+faq:
+  - q: "What is the difference between kubectl cordon and kubectl drain?"
+    a: "kubectl cordon only marks the node unschedulable, so no new pods land on it; pods already there keep running. kubectl drain cordons the node and then evicts its pods so their controllers recreate them elsewhere."
+  - q: "Why is kubectl drain stuck?"
+    a: "Usually a PodDisruptionBudget. Drain uses the Eviction API, and the API server refuses an eviction that would take a workload below its budget, so drain keeps retrying. Check kubectl get pdb -A for a budget with 0 allowed disruptions."
+  - q: "Does kubectl drain remove DaemonSet pods?"
+    a: "No. Drain refuses to start if DaemonSet pods are on the node unless you pass --ignore-daemonsets, and even then it leaves them running. The DaemonSet controller would recreate them on the same node anyway."
+---
+
+Nodes need maintenance: kernel patches, a Kubernetes upgrade, a new instance type, a disk that's filling up. The safe sequence is always the same. Find the node, stop new pods from landing on it, move the existing pods off, do the work, then let pods back. kubectl covers each step.
+
+## Find the node with kubectl get nodes
+
+```bash
+kubectl get nodes
+```
+
+```text
+NAME        STATUS     ROLES           AGE   VERSION
+cp-1        Ready      control-plane   92d   v1.34.2
+worker-a1   Ready      <none>          92d   v1.34.2
+worker-a2   Ready      <none>          41d   v1.34.2
+worker-b1   NotReady   <none>          12d   v1.34.2
+```
+
+Add `-o wide` for internal and external IPs, OS image, kernel and container runtime, which is usually what you need to match a node to a cloud instance:
+
+```bash
+kubectl get nodes -o wide
+kubectl get nodes -l topology.kubernetes.io/zone=us-east-1a
+kubectl get nodes --show-labels
+```
+
+To see which pods run on a node before you touch it:
+
+```bash
+kubectl get pods -A -o wide --field-selector spec.nodeName=worker-a1
+```
+
+## Read its state with kubectl describe node
+
+```bash
+kubectl describe node worker-a1
+```
+
+The parts worth reading:
+
+- **Conditions**: `Ready`, plus `MemoryPressure`, `DiskPressure` and `PIDPressure`. A `Ready` status of `Unknown` means the node controller lost contact with the kubelet.
+- **Taints** and **Unschedulable**: whether new pods may land here.
+- **Allocated resources**: requests and limits as a share of the node's allocatable CPU and memory.
+- **Non-terminated Pods** and **Events** at the bottom.
+
+For live usage, `kubectl top node` needs metrics-server installed.
+
+## kubectl cordon and uncordon
+
+```bash
+kubectl cordon worker-a1
+```
+
+Cordoning marks the node unschedulable. The scheduler stops placing new pods there, and the pods already running stay put. `kubectl get nodes` shows it as `Ready,SchedulingDisabled`. That's enough when you want a node to empty out slowly, or to keep new work off a node you're investigating.
+
+When you're done:
+
+```bash
+kubectl uncordon worker-a1
+```
+
+Uncordoning doesn't move anything back. The scheduler only uses the node for pods created from then on.
+
+## kubectl drain
+
+```bash
+kubectl drain worker-a1 --ignore-daemonsets --delete-emptydir-data
+```
+
+Drain cordons the node, then evicts every pod on it through the Eviction API. Each pod gets its normal graceful termination, and the Deployment, StatefulSet or other controller that owns it creates a replacement on another node. When drain returns, the node is safe to reboot or delete.
+
+Drain stops before evicting anything in three cases, each with a flag:
+
+| Drain refuses because | Flag | What the flag does |
+| --- | --- | --- |
+| DaemonSet pods are on the node | `--ignore-daemonsets` | skips them; they keep running |
+| A pod uses an `emptyDir` volume | `--delete-emptydir-data` | evicts it; the emptyDir data is lost |
+| A pod has no controller | `--force` | deletes it; nothing recreates it |
+
+The other flags you'll use:
+
+```bash
+kubectl drain worker-a1 --ignore-daemonsets --timeout=10m
+kubectl drain worker-a1 --ignore-daemonsets --grace-period=60
+kubectl drain worker-a1 --ignore-daemonsets --pod-selector='app!=batch'
+kubectl drain worker-a1 --ignore-daemonsets --dry-run=client
+```
+
+`--timeout` is how long drain waits before giving up; 0 means it waits forever. `--grace-period` overrides each pod's `terminationGracePeriodSeconds`. `--dry-run=client` prints what would be evicted.
+
+## What drain does to DaemonSet pods
+
+Nothing. DaemonSet pods are node-local services such as log shippers, CNI and storage agents. The DaemonSet controller pins each one to its node and tolerates the unschedulable taint, so evicting one would only get it recreated in the same place. `--ignore-daemonsets` lets drain finish while they keep running through the maintenance. They go away when the node is removed. See [StatefulSet vs Deployment vs DaemonSet](/blog/statefulset-vs-deployment) for how DaemonSets pick nodes.
+
+## When a PodDisruptionBudget blocks drain
+
+A PodDisruptionBudget limits how many of an app's pods can be down for voluntary disruptions like a drain:
+
+```yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web-pdb
+  namespace: shop
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: web
+```
+
+When an eviction would break the budget, the API server answers `429 Too Many Requests`. Drain prints an error like `Cannot evict pod as it would violate the pod's disruption budget` and retries until the budget allows it or `--timeout` runs out. Find the budget at fault:
+
+```bash
+kubectl get pdb -A
+```
+
+```text
+NAMESPACE   NAME      MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+shop        web-pdb   2               N/A               0                     30d
+```
+
+`ALLOWED DISRUPTIONS` of 0 means no pod of that app may be evicted right now. The usual reasons:
+
+- The Deployment has as many replicas as `minAvailable`, so any eviction breaks it. Scale up first, see [kubectl scale deployment](/blog/kubectl-scale-deployment), or use `maxUnavailable: 1` in the budget.
+- Some of the app's pods are already unhealthy. By default the budget waits for them to become healthy. Setting `unhealthyPodEvictionPolicy: AlwaysAllow` on the budget lets drain evict pods that aren't ready.
+- The replacement pods can't schedule anywhere else, so the app never gets back above the budget.
+
+`--disable-eviction` makes drain delete pods directly and skip budgets entirely. It exists for emergencies, and it can take an app down.
+
+## A maintenance runbook
+
+```bash
+kubectl get nodes -o wide
+kubectl drain worker-a1 --ignore-daemonsets --delete-emptydir-data --timeout=10m
+kubectl get pods -A -o wide --field-selector spec.nodeName=worker-a1   # only DaemonSet pods left
+# reboot, upgrade or replace the node
+kubectl get nodes worker-a1                                           # wait for Ready
+kubectl uncordon worker-a1
+```
+
+Drain one node at a time unless your budgets and spare capacity are planned for more. Parallel drains still respect budgets, but they shrink the room the evicted pods have to land in. If an evicted pod keeps failing on its new node, [kubectl delete pod](/blog/kubectl-delete-pod) covers reading why.
+
+## Nodes in Qubit
+
+[Qubit](/) lists nodes under **Cluster › Nodes**, and ⌘4 jumps there. The overview's **Node Utilization** shows how loaded each node is.
+
+- Right-click a node for **Cordon**, **Uncordon**, **Drain** and **Node Shell**.
+- **Drain** evicts through the Eviction API, so disruption budgets hold. Its options are ignore DaemonSets, delete emptyDir data, force, grace period and timeout. Progress shows per pod, and if a pod blocks the drain, Qubit lists it. When a budget refuses an eviction, Qubit retries it until the timeout.
+- **Node Shell** opens a root shell on the node through a privileged `busybox` pod in `default`, and deletes the pod when you close the shell.
+- **Checks** flags nodes under pressure and workloads without a PodDisruptionBudget, which is worth fixing before your next drain.
+
+In [read-only mode](/docs/app/kubernetes#read-only-mode), node actions are hidden.
+
+<Shot name="k8s-overview" g="sky" alt="Qubit's cluster overview with node utilization">Node Utilization on the overview shows which nodes are busy.</Shot>
