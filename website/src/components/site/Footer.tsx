@@ -1,5 +1,5 @@
-// The page ends on a pale sky tile: the brand over the link groups (folding into rows on a phone,
-// FooterScript), then the company's details.
+// The page ends on a pale sky tile: the link groups (folding into rows on a phone, FooterScript),
+// then a slim bar with the brand and the company's details.
 import { FOOTER, type FooterGroup, type FooterLink } from "@/lib/site/config";
 import { getPosts } from "@/lib/site/content";
 import Brand from "./Brand";
@@ -31,7 +31,6 @@ export default async function Footer({ home = false }: { home?: boolean }) {
         <div className="foot-grid" aria-hidden="true"></div>
         <div className="foot-in">
           <div className="foot-top">
-            <Brand />
             <nav className="foot-nav" aria-label="Footer">
               {groups.map((g) => (
                 <div className="foot-group" key={g.id}>
@@ -62,7 +61,8 @@ export default async function Footer({ home = false }: { home?: boolean }) {
           </div>
 
           <div className="foot-bottom">
-            <p>© 2026 Breezy Industries, LLC. All rights reserved.</p>
+            <Brand />
+            <p>© 2026 Breezy Industries, LLC</p>
             <address>
               2261 Market Street, STE 31850, San Francisco, CA 94114, US · <a href="tel:+12134938072">(213) 493-8072</a>
             </address>
