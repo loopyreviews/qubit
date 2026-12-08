@@ -1,0 +1,171 @@
+---
+title: "How to use ssh-copy-id"
+headline: "ssh-copy-id: install your SSH key on a server"
+description: "ssh-copy-id adds your public key to a server's authorized_keys so you can log in without a password. Usage, -i and -p, what it changes, and a Windows equivalent."
+date: "2026-12-08"
+gradient: "sky"
+cover: "ssh-terminal"
+faq:
+  - q: "What does ssh-copy-id do?"
+    a: "It logs in to the server with a password or a key that already works, creates ~/.ssh and ~/.ssh/authorized_keys if they're missing, and appends your public keys that aren't there yet. Your private key never leaves your computer."
+  - q: "Is there ssh-copy-id for Windows?"
+    a: "Windows' OpenSSH doesn't include it. In PowerShell, pipe the public key over ssh instead: type $env:USERPROFILE\\.ssh\\id_ed25519.pub | ssh user@host \"mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys\", then fix the permissions."
+  - q: "How do I use ssh-copy-id with a different port?"
+    a: "Pass -p with the port number, as in ssh-copy-id -p 2222 followed by the user and host. If the host is in ~/.ssh/config with a Port line, ssh-copy-id uses that too."
+---
+
+`ssh-copy-id` puts your public key on a server so that future logins use the key instead of a password. It signs in one last time with whatever works today, usually a password, and adds the key to `~/.ssh/authorized_keys` for that user.
+
+You need a key pair first. If `ls ~/.ssh/*.pub` shows nothing, make one:
+
+```bash
+ssh-keygen -t ed25519
+```
+
+[SSH keys](/blog/ssh-keys) explains the pair and the options.
+
+## Basic usage
+
+```bash
+ssh-copy-id deploy@app.example.com
+```
+
+```
+/usr/bin/ssh-copy-id: INFO: attempting to log in with the new key(s), to filter out any that are already installed
+/usr/bin/ssh-copy-id: INFO: 1 key(s) remain to be installed -- if you are prompted now it is to install the new keys
+deploy@app.example.com's password:
+
+Number of key(s) added: 1
+
+Now try logging into the machine, with:   "ssh 'deploy@app.example.com'"
+and check to make sure that only the key(s) you wanted were added.
+```
+
+Type the account's password once. After that, `ssh deploy@app.example.com` should log in with the key.
+
+Which key gets copied depends on what you pass:
+
+- **No `-i`.** If your ssh-agent holds keys (`ssh-add -L` prints something), `ssh-copy-id` copies all of them. Otherwise it copies the newest `~/.ssh/id*.pub`.
+- **`-i file`.** It copies that key, whatever the agent holds. If the name doesn't end in `.pub`, `.pub` is added, so `-i ~/.ssh/id_ed25519` still sends only the public half.
+
+## Choose the key with -i
+
+```bash
+ssh-copy-id -i ~/.ssh/id_ed25519_work.pub deploy@app.example.com
+```
+
+Use `-i` whenever you have more than one key. Without it, a full agent can put keys on the server you didn't mean to share.
+
+## Use another port with -p
+
+```bash
+ssh-copy-id -p 2222 -i ~/.ssh/id_ed25519_work.pub deploy@app.example.com
+```
+
+`ssh-copy-id` runs `ssh` underneath, so a host in your [SSH config file](/blog/ssh-config-file) works by its alias, with its `Port`, `User` and `ProxyJump`:
+
+```bash
+ssh-copy-id -i ~/.ssh/id_ed25519_work.pub db1
+```
+
+`-o` passes any other ssh option, such as `-o ProxyJump=ops@bastion.example.com`.
+
+## Other options
+
+| Option | What it does |
+| --- | --- |
+| `-n` | Dry run: print the keys that would be installed, and change nothing. |
+| `-f` | Force: skip the check for keys already on the server. |
+| `-s` | Install with SFTP instead of a shell command, for accounts restricted to SFTP. |
+| `-t path` | Write to a different file than `~/.ssh/authorized_keys`. |
+| `-F file` | Use another ssh config file. |
+| `-x` | Print the shell commands it runs, for debugging. |
+
+## What it changes on the server
+
+On the server, `ssh-copy-id` runs a short shell script as the target user that:
+
+1. Sets `umask 077`, so anything it creates is private to the user.
+2. Creates `~/.ssh` if it's missing, and `~/.ssh/authorized_keys` if that's missing.
+3. Appends each new public key as one line, after a newline if the file didn't end in one.
+4. Runs `restorecon` on the folder if the command exists, to fix SELinux labels.
+
+It never removes or reorders existing lines. Before installing, it tries to log in with each key, and skips keys that already work. That's why running it twice doesn't add duplicates.
+
+The result is one line per key:
+
+```
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk3... you@laptop
+```
+
+## Permissions
+
+sshd ignores `authorized_keys` when other users could change it or the folders above it. `ssh-copy-id` creates new files with the right modes, but it doesn't fix existing ones. If key logins still fail, check on the server:
+
+```bash
+chmod go-w ~
+chmod 700 ~/.ssh
+chmod 600 ~/.ssh/authorized_keys
+```
+
+The server's log names the file it didn't like, for example `Authentication refused: bad ownership or modes for directory /home/deploy`. [Permission denied (publickey)](/blog/ssh-permission-denied-publickey) goes through that and the other causes.
+
+## Windows: a PowerShell equivalent
+
+Windows 10 and 11 include OpenSSH, but not `ssh-copy-id`. Pipe the public key over `ssh` instead:
+
+```powershell
+type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh deploy@app.example.com "umask 077; mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
+```
+
+That does steps 1 to 3 above for a Linux or macOS server, minus the duplicate check, so run it once per key. The `.pub` file must end in a newline, as files from `ssh-keygen` do, or the next key appended will land on the same line.
+
+If the server runs Windows, the file is `C:\Users\<user>\.ssh\authorized_keys` for normal accounts. Accounts in the Administrators group use `C:\ProgramData\ssh\administrators_authorized_keys` instead, which must be writable only by Administrators and SYSTEM.
+
+On macOS, run `which ssh-copy-id` to check that it's installed. Homebrew's `ssh-copy-id` formula installs it if not.
+
+## Verify that the key works
+
+Log in with password authentication turned off, so a silent fallback to the password can't hide a problem:
+
+```bash
+ssh -o PasswordAuthentication=no -o PreferredAuthentications=publickey deploy@app.example.com
+```
+
+To test one key and nothing else from your agent:
+
+```bash
+ssh -i ~/.ssh/id_ed25519_work -o IdentitiesOnly=yes -o PasswordAuthentication=no deploy@app.example.com
+```
+
+If that fails, add `-v` and look for `Offering public key` and `Server accepts key` lines.
+
+## Turn off password logins
+
+Once every account you need logs in with a key, you can stop the server from accepting passwords. In `/etc/ssh/sshd_config`, or a file in `/etc/ssh/sshd_config.d/`:
+
+```
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+```
+
+Check the file and reload:
+
+```bash
+sudo sshd -t && sudo systemctl reload ssh    # sshd on RHEL and Fedora
+```
+
+Keep your current session open and test a new login in another window before you close it. On Debian and Ubuntu, files in `sshd_config.d` are read first and the first value wins, so a cloud image's own file there can override your change. `sudo sshd -T | grep passwordauthentication` shows the value in effect.
+
+## Keys in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. It keeps keys in an encrypted vault rather than in `~/.ssh`:
+
+- **Generate key** in **Keychain** makes an ED25519, ECDSA P-256, ECDSA P-384 or RSA 4096 key. Copy the public key from the key's row and add it to the server's `~/.ssh/authorized_keys`, with `ssh-copy-id`'s steps above or in a Qubit terminal on that host.
+- **Import** takes an existing private key, pasted or from a file, in OpenSSH, PEM or PuTTY format, with its passphrase if it has one.
+- Set the key as a host's **Key**, or on an **Identity** that many hosts share.
+- With **Use org certificate**, your organization signs a short-lived certificate for you when you connect, so nobody's key has to be added to `authorized_keys` at all. See [SSH certificates](/docs/teams/ssh-certificates).
+
+See [Keys and identities](/docs/app/keys) in the docs.
+
+<Shot name="ssh-terminal" g="sky" alt="An SSH session in Qubit's terminal">An SSH session signed in with a key from the keychain.</Shot>

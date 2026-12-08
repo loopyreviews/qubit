@@ -1,0 +1,171 @@
+---
+title: "The scp command, with examples"
+headline: "scp command: copy files over SSH, with examples"
+description: "How to use the scp command: copy files to and from a remote host, folders with -r, another port with -P, a key with -i, a jump host with -J, and common errors."
+date: "2026-12-08"
+gradient: "mint"
+cover: "ssh-terminal"
+faq:
+  - q: "How do I copy a folder with scp?"
+    a: "Add -r before the source, as in scp -r ./site followed by the remote target. scp copies the folder and everything in it. Without -r, it skips the folder and prints not a regular file."
+  - q: "How do I use scp with a different port?"
+    a: "Use an uppercase -P followed by the port number, as in scp -P 2222. The lowercase -p means something else in scp: it preserves modification times and modes."
+  - q: "Does scp still use the SCP protocol?"
+    a: "Not by default. Since OpenSSH 9.0, scp transfers files over the SFTP protocol. The command line is the same. Add -O to fall back to the old SCP protocol for servers that don't have SFTP."
+---
+
+`scp` copies files between computers over SSH. It uses the same logins, keys and `~/.ssh/config` as `ssh`, so if you can `ssh` into a server, you can usually `scp` to it with no extra setup.
+
+The syntax is `scp [options] source... target`. A remote path is written as `[user@]host:path`. A path without a colon is local.
+
+```bash
+scp report.pdf deploy@app.example.com:/srv/reports/
+```
+
+Since OpenSSH 9.0, `scp` moves the data over the SFTP protocol instead of the old SCP protocol. The commands below work the same either way. The [SFTP post](/blog/sftp) covers the protocol itself.
+
+## Copy a file to a remote host
+
+```bash
+scp notes.txt deploy@app.example.com:~/          # into the home folder
+scp notes.txt deploy@app.example.com:/tmp/n.txt  # to a new name
+scp *.log deploy@app.example.com:/var/tmp/logs/  # several files
+```
+
+A remote path that doesn't start with `/` is relative to the user's home folder, so `deploy@app.example.com:` (with nothing after the colon) also means the home folder. Forgetting the colon is a common slip: `scp notes.txt app.example.com` makes a local copy named `app.example.com`.
+
+## Copy a file from a remote host
+
+Swap source and target:
+
+```bash
+scp deploy@app.example.com:/var/log/nginx/error.log .
+scp deploy@app.example.com:'/var/log/nginx/*.log' ./logs/
+```
+
+Quote remote wildcards. Without quotes, your local shell tries to expand `*.log` against local files before `scp` sees it.
+
+## Copy a folder with -r
+
+```bash
+scp -r ./site deploy@app.example.com:/var/www/
+scp -r deploy@app.example.com:/etc/nginx ./nginx-backup
+```
+
+If the target folder already exists, the source folder is copied inside it. `scp` follows symbolic links it meets during a recursive copy. For large trees, or to copy only what changed, `rsync -a` over SSH is usually the better tool.
+
+## Options you'll use most
+
+| Option | What it does |
+| --- | --- |
+| `-r` | Copy folders recursively. |
+| `-P port` | Connect to another SSH port. Uppercase. |
+| `-p` | Preserve modification times, access times and modes. |
+| `-i file` | Use this private key. |
+| `-J host` | Connect through a jump host. |
+| `-C` | Compress the data in transit. |
+| `-l limit` | Limit bandwidth, in Kbit/s. |
+| `-q` | Quiet: no progress meter. |
+| `-v` | Verbose: print ssh's debug output. |
+| `-o option` | Pass any `ssh_config` option, such as `-o IdentitiesOnly=yes`. |
+| `-O` | Use the legacy SCP protocol instead of SFTP. |
+
+### A different port with -P
+
+```bash
+scp -P 2222 backup.tar.gz deploy@app.example.com:/srv/backups/
+```
+
+`ssh` takes the port as `-p`, `scp` as `-P`, because `scp -p` was already taken for preserving times.
+
+### A specific key with -i
+
+```bash
+scp -i ~/.ssh/id_ed25519_work -o IdentitiesOnly=yes app.conf deploy@app.example.com:~/
+```
+
+`IdentitiesOnly=yes` stops ssh from offering every key in your agent first, which can trip the server's limit on attempts. See [SSH keys](/blog/ssh-keys) for making one.
+
+### Through a jump host with -J
+
+```bash
+scp -J ops@bastion.example.com dump.sql deploy@10.0.3.5:/tmp/
+```
+
+The file goes from your machine to `10.0.3.5` through the bastion, over one end-to-end encrypted SSH connection. More on this in [SSH jump hosts](/blog/ssh-jump-host).
+
+### Or put it in ~/.ssh/config
+
+Every option above can live in your [SSH config file](/blog/ssh-config-file), and `scp` reads it:
+
+```
+Host db1
+    HostName 10.0.3.5
+    User deploy
+    Port 2222
+    IdentityFile ~/.ssh/id_ed25519_work
+    ProxyJump ops@bastion.example.com
+```
+
+```bash
+scp dump.sql db1:/tmp/
+```
+
+## Copy between two remote hosts
+
+Name two remote paths:
+
+```bash
+scp deploy@old.example.com:/srv/data.db deploy@new.example.com:/srv/
+```
+
+Since OpenSSH 8.7, `scp` copies between two remote hosts through your own machine by default, which is what `-3` asks for on older versions. Your computer connects to both, and neither server needs credentials for the other. The data does travel through you, so it's slower when you're far from both servers.
+
+```bash
+scp -3 deploy@old.example.com:/srv/data.db deploy@new.example.com:/srv/
+```
+
+`-R` gives the old behaviour: `scp` logs in to the first host and runs `scp` there to push the file to the second. That host must be able to log in to the second one without a password prompt.
+
+## Common scp errors
+
+**`Permission denied (publickey)`.** The login failed before any file moved. Run `scp -v` to see which keys were offered, and work through [Permission denied (publickey)](/blog/ssh-permission-denied-publickey).
+
+**`ssh: connect to host ... port 22: Connection refused`.** Nothing is listening on that port. Check the port (`-P`) and whether sshd is running. See [SSH connection refused](/blog/ssh-connection-refused).
+
+**`Host key verification failed`.** The server's key doesn't match the one in your `known_hosts`. Find out why before you remove it: [host key verification failed](/blog/host-key-verification-failed).
+
+**`scp: /path: No such file or directory`.** The remote path is wrong, or the target folder doesn't exist. `scp` won't create missing parent folders. Run `ssh host mkdir -p /path` first.
+
+**`scp: ./site: not a regular file`.** You copied a folder without `-r`.
+
+**`scp: /srv/app: Permission denied`.** You logged in, but that user can't write there. Copy to a folder the user owns, such as `/tmp`, and move it with `sudo` over `ssh`.
+
+**`scp: Connection closed` or `subsystem request failed`.** The server has no SFTP subsystem, which some embedded devices and locked-down hosts leave out. Fall back to the old protocol:
+
+```bash
+scp -O firmware.bin admin@192.168.1.1:/tmp/
+```
+
+**`protocol error` with `-O`.** The legacy protocol breaks when the remote shell prints anything on login, for example an `echo` in `.bashrc`. Make the startup file print only in interactive shells, or drop `-O`.
+
+## scp vs sftp vs rsync
+
+- **scp** for one-off copies you can describe in one line.
+- **[sftp](/blog/sftp)** when you want to look around first: list, rename, delete, then transfer.
+- **rsync** for big folders or repeat syncs, since it sends only what changed and can resume.
+
+All three run over SSH and read the same config.
+
+## Copying files in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. Its SFTP browser does the common `scp` jobs without flags to remember:
+
+- Choose **SFTP** in a terminal's toolbar to browse that session's host. It opens on the session's own SSH connection, so the host's port, key and jump host apply, the work that `-P`, `-i` and `-J` do on the command line.
+- **Upload** files or whole folders, or drop them onto the list from Finder, File Explorer or your file manager. That covers `scp -r` in one direction.
+- Right-click to **Download** files or folders. Downloads go to your Downloads folder, and each transfer shows its progress at the bottom.
+- Double-click the path above the list to type one, with `~` for your home folder.
+
+Qubit doesn't copy directly between two remote hosts; use `scp` for that. See [SFTP](/docs/app/sftp) in the docs and the [SFTP client](/sftp-client) page.
+
+<Shot name="ssh-terminal" g="mint" alt="An SSH session in Qubit's terminal">The terminal's SFTP button opens the files on the same host.</Shot>

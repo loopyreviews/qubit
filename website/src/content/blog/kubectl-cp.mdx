@@ -1,0 +1,177 @@
+---
+title: "kubectl cp: copy files to and from a Kubernetes pod"
+headline: "kubectl cp: copy files to and from a pod, with examples"
+description: "How to copy files and directories into and out of a pod with kubectl cp, pick a container and namespace, fix the tar error, and what to use when cp can't work."
+date: "2026-12-08"
+gradient: "mint"
+cover: "k8s-exec"
+faq:
+  - q: "How do I copy a file from a pod to my machine?"
+    a: "Run kubectl cp shop/web-7d9f8c6b5-x2kqp:/etc/nginx/nginx.conf ./nginx.conf. The pod side is namespace/pod:path, and the local side should name the file you want, not just a directory."
+  - q: "Why does kubectl cp fail with tar executable file not found?"
+    a: "kubectl cp runs tar inside the container to pack and unpack files. Images without tar, such as distroless or scratch images, can't use it. Stream the file with kubectl exec and cat instead, or add an ephemeral debug container that has tar."
+  - q: "How do I copy a file into a specific container?"
+    a: "Add -c with the container's name: kubectl cp ./app.conf shop/web-7d9f8c6b5-x2kqp:/tmp/app.conf -c web. Without -c, kubectl uses the pod's default container, which is the first one unless the kubectl.kubernetes.io/default-container annotation names another."
+---
+
+`kubectl cp` copies files and directories between your machine and a container in a running pod. It's how you pull a heap dump or a log file out of a pod, or push a config file in to test a change before you bake it into the image.
+
+## Copy a file out of a pod
+
+```bash
+kubectl cp shop/web-7d9f8c6b5-x2kqp:/etc/nginx/nginx.conf ./nginx.conf
+```
+
+The pod side is written `namespace/pod:path`. You can leave the namespace out of the path and pass `-n` instead, which does the same thing:
+
+```bash
+kubectl cp web-7d9f8c6b5-x2kqp:/etc/nginx/nginx.conf ./nginx.conf -n shop
+```
+
+Give the local side a file name. Copying to `.` alone doesn't behave the way `cp` does and often produces nothing useful.
+
+`kubectl cp` needs a pod name. Unlike `kubectl exec`, it doesn't accept `deploy/web`, so look the name up first:
+
+```bash
+kubectl get pods -n shop -l app=web
+```
+
+## Copy a file into a pod
+
+Swap the two arguments:
+
+```bash
+kubectl cp ./nginx.conf shop/web-7d9f8c6b5-x2kqp:/tmp/nginx.conf
+```
+
+The file lands in the container's filesystem, which lasts only as long as the container. When the pod is replaced, by a rollout, an eviction or a crash, the file is gone. For anything you need to keep, use a ConfigMap, a Secret or a volume.
+
+By default kubectl tries to keep the file's owner and permissions. If the container runs as a user that can't take those over, add `--no-preserve`:
+
+```bash
+kubectl cp ./nginx.conf shop/web-7d9f8c6b5-x2kqp:/tmp/nginx.conf --no-preserve
+```
+
+## Pick a container
+
+In a pod with sidecars, `kubectl cp` works in one container. Name it with `-c`:
+
+```bash
+kubectl get pod web-7d9f8c6b5-x2kqp -n shop -o jsonpath='{.spec.containers[*].name}'
+kubectl cp ./app.conf shop/web-7d9f8c6b5-x2kqp:/tmp/app.conf -c web
+```
+
+Without `-c`, kubectl uses the container named in the `kubectl.kubernetes.io/default-container` annotation, or the first container in the pod.
+
+## Copy a directory
+
+`kubectl cp` copies directories recursively with no extra flag:
+
+```bash
+kubectl cp shop/web-7d9f8c6b5-x2kqp:/var/log/nginx ./nginx-logs
+kubectl cp ./static shop/web-7d9f8c6b5-x2kqp:/usr/share/nginx/html/static
+```
+
+Name the destination directory you want, as above, so you know where the files end up.
+
+kubectl doesn't expand wildcards inside the container, so `kubectl cp shop/web-7d9f8c6b5-x2kqp:/var/log/*.log .` won't work. Copy the whole directory, or use the `exec` method below with a shell that expands the pattern.
+
+For a large file over a slow link, `--retries` makes kubectl resume a copy out of the pod after the connection drops:
+
+```bash
+kubectl cp shop/web-7d9f8c6b5-x2kqp:/tmp/heap.hprof ./heap.hprof --retries=5
+```
+
+## How kubectl cp works, and the tar error
+
+`kubectl cp` runs `tar` inside the container through the same API as `kubectl exec`, and streams the archive over that connection. Two things follow from that.
+
+First, the container needs a `tar` binary. Distroless and `scratch` images don't have one, and the copy fails with an error ending in something like:
+
+```text
+exec: "tar": executable file not found in $PATH
+```
+
+Second, you need the same permission as exec. A `Forbidden` error means your user lacks `create` on `pods/exec`:
+
+```bash
+kubectl auth can-i create pods/exec -n shop
+```
+
+The container also has to be running. You can't copy files out of a pod that has finished or is crash looping. For a crashed container, read its logs with `kubectl logs --previous` instead, covered in [logs from multiple pods](/blog/kubectl-logs-multiple-pods).
+
+## Alternatives with kubectl exec
+
+When `kubectl cp` won't do what you need, pipe data through [kubectl exec](/blog/kubectl-exec) yourself.
+
+Read a single file with `cat`. This needs only `cat` in the image:
+
+```bash
+kubectl exec -n shop web-7d9f8c6b5-x2kqp -- cat /etc/nginx/nginx.conf > nginx.conf
+```
+
+Write a file into the pod. `-i` passes your local file on standard input:
+
+```bash
+kubectl exec -i -n shop web-7d9f8c6b5-x2kqp -- sh -c 'cat > /tmp/nginx.conf' < nginx.conf
+```
+
+Copy a directory with `tar` on both ends, which also lets you use wildcards and compression:
+
+```bash
+kubectl exec -n shop web-7d9f8c6b5-x2kqp -- sh -c 'tar czf - /var/log/nginx/*.log' | tar xzf - -C ./logs
+```
+
+Leave out `-t` in all of these. A terminal would mangle binary data on its way through.
+
+For a binary file and no `tar`, encode it in the pod and decode it locally:
+
+```bash
+kubectl exec -n shop web-7d9f8c6b5-x2kqp -- base64 /tmp/dump.bin | base64 -d > dump.bin
+```
+
+## Containers with no shell or tar
+
+If the image has neither `tar` nor `cat`, add an ephemeral container that does, targeted at the one you want to read:
+
+```bash
+kubectl debug -it web-7d9f8c6b5-x2kqp -n shop --image=busybox:1.37 --target=web
+```
+
+With `--target`, the debug container shares the process namespace of `web`. If it runs as the same user, the target's filesystem is usually reachable under `/proc/1/root`, and you can stream a file from there through the debug container, which has `cat` and `tar`:
+
+```bash
+kubectl get pod web-7d9f8c6b5-x2kqp -n shop -o jsonpath='{.spec.ephemeralContainers[*].name}'
+kubectl exec -n shop web-7d9f8c6b5-x2kqp -c debugger-abcde -- cat /proc/1/root/app/config.yaml > config.yaml
+```
+
+Ephemeral containers stay in the pod's spec until the pod is replaced.
+
+## Quick reference
+
+```bash
+# pod -> local
+kubectl cp NS/POD:/path/file ./file
+# local -> pod
+kubectl cp ./file NS/POD:/path/file
+# a specific container
+kubectl cp ./file NS/POD:/path/file -c CONTAINER
+# directory
+kubectl cp NS/POD:/path/dir ./dir
+# no tar in the image
+kubectl exec -n NS POD -- cat /path/file > file
+```
+
+More commands like these are in the [kubectl cheat sheet](/blog/kubectl-cheat-sheet).
+
+## Files in pods with Qubit
+
+[Qubit](/) has no file-copy dialog for pods, so you still use `kubectl cp` or the `exec` pipes above. It makes them quicker to reach:
+
+- Click a pod to open the inspector. The **Overview** tab lists every container, which gives you the name for `-c`, and the **Exec** tab opens a shell in the container so you can find the path you want to copy.
+- Press Ctrl+\` to open the terminal dock. Its shell has `KUBECONFIG` set to the context Qubit is showing, so `kubectl cp` goes to the same cluster without changing your kubeconfig's current context.
+- Right-click a pod and use the copy actions to put its name on the clipboard for the command.
+
+In [read-only mode](/docs/app/kubernetes#read-only-mode), exec is hidden, since it can change the container.
+
+<Shot name="k8s-exec" g="mint" alt="A shell in a pod in Qubit's Exec tab">A shell in the pod, for finding the files to copy.</Shot>
