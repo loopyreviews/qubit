@@ -172,7 +172,7 @@ plugins:
 
 ## Your k9s setup in Qubit
 
-Qubit is a desktop Kubernetes app, and it reads the k9s files above, so the muscle memory carries over. Its docs are specific about what works.
+Qubit is a desktop Kubernetes app that reads your k9s `plugins.yaml`, `plugins/` and `hotkeys.yaml`, so the muscle memory carries over. It doesn't read k9s's `config.yaml`, `views.yaml`, skins or `aliases.yaml`. Its docs are specific about what works.
 
 **Plugins and hotkeys.** Qubit reads `plugins.yaml`, every file in `plugins/`, and `hotkeys.yaml` from `$K9S_CONFIG_DIR`, `$XDG_CONFIG_HOME/k9s`, `~/.config/k9s` and `~/Library/Application Support/k9s`, in that order. A plugin shows in the row menu and the inspector's Actions menu for the kinds in its `scopes`, on the same shortcut. Interactive plugins open a terminal in a dock under the table, and background ones show their output and exit code. `confirm: true` asks first with the command filled in, `dangerous: true` asks first and hides the plugin in read-only mode, and the variables include `$COL-STATUS` and the other column values. If `k9s info` shows your plugins somewhere else, copy them into `~/.config/qubit/`, which uses the same format and wins over the k9s folders.
 
