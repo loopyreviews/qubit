@@ -71,7 +71,7 @@ This runs 10 successful pods, at most 3 at once. With `completionMode: Indexed`,
 
 ## Retries, deadlines and cleanup
 
-`backoffLimit` is how many retries the Job gets before it's marked failed. It defaults to 6. Failed pods are recreated with an exponential delay of 10s, 20s, 40s and so on, capped at ten minutes, so a Job at its fifth retry can sit idle for a while.
+`backoffLimit` is how many retries the Job gets before it's marked failed. It defaults to 6. Failed pods are recreated with an exponential delay of 10s, 20s, 40s and so on, capped at ten minutes (older versions of the docs said six), so a Job at its fifth retry can sit idle for a while.
 
 `activeDeadlineSeconds` is a wall-clock limit for the whole Job, and it wins over `backoffLimit`. When the deadline passes, Kubernetes terminates the running pods and marks the Job `Failed` with reason `DeadlineExceeded`, even if retries remain.
 

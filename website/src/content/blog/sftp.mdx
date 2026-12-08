@@ -108,14 +108,14 @@ sftp stops at the first command that fails and exits with an error, which is wha
 
 ## scp vs sftp
 
-`scp` copies in one line, like `cp`:
+`scp` copies in one line, like `cp` (more in [the scp command](/blog/scp-command)):
 
 ```bash
 scp report.pdf ana@files.example.com:/srv/reports/
 scp -r ana@files.example.com:/srv/reports ./reports
 ```
 
-It can't list, rename or delete. Since OpenSSH 9.0, scp talks the SFTP protocol to the server by default instead of the old scp protocol. `scp -O` brings back the old protocol for servers that have no SFTP subsystem. rsync over SSH is the better choice when you copy the same folder again and again, because it only sends what changed.
+It can't list, rename or delete. Since OpenSSH 9.0, scp talks the SFTP protocol to the server by default instead of the old scp protocol. `scp -O` brings back the old protocol for servers that have no SFTP subsystem. rsync over SSH is the better choice when you copy the same folder again and again, because it only sends what changed. For a GUI on a Mac, see [WinSCP alternatives for Mac](/blog/winscp-mac).
 
 ## The server side: Subsystem, internal-sftp and ChrootDirectory
 

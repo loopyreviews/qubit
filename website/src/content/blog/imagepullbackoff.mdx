@@ -60,7 +60,7 @@ Registries also answer `not found` for a private repository when you aren't logg
 
 ## Private registry without imagePullSecrets
 
-`pull access denied`, `401 Unauthorized`, `403 Forbidden` or `authorization failed` mean the registry wants credentials the node doesn't have. Store them in a Secret of type `kubernetes.io/dockerconfigjson`, in the same namespace as the pod:
+`pull access denied`, `401 Unauthorized`, `403 Forbidden` or `authorization failed` mean the registry wants credentials the node doesn't have. Store them in a [Secret](/blog/kubernetes-secrets) of type `kubernetes.io/dockerconfigjson`, in the same namespace as the pod:
 
 ```bash
 kubectl create secret docker-registry regcred -n shop \
