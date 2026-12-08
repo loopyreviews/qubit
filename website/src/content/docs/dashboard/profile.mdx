@@ -7,16 +7,46 @@ icon: user-round
 <img className="shot light-only" src="/docs/images/dashboard/account-light.webp" alt="The Profile page with the key fingerprint, two-factor status and Sign out" />
 <img className="shot dark-only" src="/docs/images/dashboard/account-dark.webp" alt="The Profile page with the key fingerprint, two-factor status and Sign out" />
 
-**Profile**, under **Account**, shows:
+**Profile**, under **Account** in the sidebar, is about you rather than an organization. It has your
+picture, then three sections.
 
-- Your name and email.
+## Picture
+
+Click the round picture to add one: PNG, JPEG, WebP or GIF, up to 20 MB. Drag and zoom to crop it,
+then save. The dashboard uploads a 512×512 copy. With a picture set, clicking it offers **Upload
+new** and **Remove**.
+
+## Personal details
+
+- **Name**: choose **Edit**, type, and press Enter or **Save**. Escape or **Cancel** drops the
+  change. Up to 100 characters.
+- **Email address**: choose **Edit** and enter the new address. Qubit mails a link to it, and the
+  row says **Check** *address* **for a link to confirm it.** Your email changes only when you open
+  that link, within 30 minutes. A newer request replaces the last one. The old address gets a
+  notice that the email changed.
+- **Password**: changed in the desktop app only. It never leaves your devices.
+
+Changing your email needs a session signed in with your master password. If you signed in with an
+[email link](/docs/dashboard/sign-in#email-sign-in-links), the dashboard asks you to sign in with
+your master password first, because the link only proves you own the old address. The change also
+needs email on the server; on a self-hosted server, see [Email](/docs/self-hosting/email). If
+another account already uses the address, the dashboard says so.
+
+## Security
+
 - Your **Key fingerprint**. Admins compare it with theirs before
   [confirming](/docs/teams/confirming-members) you.
 - **Two-factor**: **ON** or **OFF**. Turn it on in the [desktop app](/docs/security/two-factor).
-- **Session**, with **Sign out**.
 
 You change your password, recovery key and two-factor in the desktop app, because they need your
 keys.
+
+## Manage account
+
+- **Sign out** signs out of the dashboard in this browser.
+- **Sign out everywhere** signs out every device and browser signed in to your account, this one
+  too. It asks you to confirm first. Use it if you lost a device or signed in on one you don't
+  trust.
 
 ## Appearance
 

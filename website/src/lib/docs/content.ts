@@ -10,7 +10,8 @@ import nav from "@/content/docs/nav.json";
 
 export const CONTENT_DIR = path.join(process.cwd(), "src/content/docs");
 
-export type Frontmatter = { title: string; sidebarTitle?: string; description?: string; icon?: string };
+/** `heading` is the page's H1 when it should differ from `title`, which stays the <title>. */
+export type Frontmatter = { title: string; heading?: string; sidebarTitle?: string; description?: string; icon?: string };
 
 export type NavPage = {
   /** "app/hosts"; the home page is "index". */

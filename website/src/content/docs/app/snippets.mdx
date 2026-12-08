@@ -7,18 +7,50 @@ icon: code
 <img className="shot window light-only" src="/docs/images/app/ssh-snippets-light.webp" alt="Snippets with Type and Run buttons" />
 <img className="shot window dark-only" src="/docs/images/app/ssh-snippets-dark.webp" alt="Snippets with Type and Run buttons" />
 
-A snippet is a saved script: one command or several lines. Choose **New snippet** and give it a
-**Label**, the **Script** and optional **Tags**.
+A snippet is a saved script: one command or several lines. Choose **New snippet** and fill in:
+
+| Field | |
+| --- | --- |
+| **Label** | The name you see in lists and search for in the palette. Required. |
+| **Script** | The command or commands to send. Required. |
+| **Tags** | Optional, separated by commas or new lines. They show as chips on the snippet's row. |
 
 <img className="shot light-only" src="/docs/images/app/ssh-modal-snippet-light.webp" alt="The New snippet sheet" />
 <img className="shot dark-only" src="/docs/images/app/ssh-modal-snippet-dark.webp" alt="The New snippet sheet" />
 
+A new snippet goes into the vault picked in the top bar's vault pill, or into **Personal** when the
+pill shows **All vaults**. Editing a snippet keeps it in its vault. See
+[Shared vaults](/docs/teams/shared-vaults#where-an-item-lives).
+
+## The list
+
+Each row shows the label, its tags and the script's first line, with **+N lines** when there are
+more. The search field matches the label, the script and the tags; with several words, a snippet
+must contain all of them. Click a row to edit the snippet, or the trash icon to delete it.
+
 ## Use one
 
-- **Type** sends it to the terminal you have open, and runs it there.
-- **Run** asks which session to run it in, or opens a **New session**.
+- **Type** sends it to the terminal you have open, and runs it there. It shows only while the
+  current session is connected.
+- **Run** asks where to run it: a connected session (**Open session**), or a host
+  (**New session**), which opens a new tab to that host and runs the snippet once it connects.
+  With no sessions and no hosts, the sheet says **Add a host first.**
 - In a terminal, **Snippets** in the toolbar does the same.
-- Open the command palette (⌘K / Ctrl+Shift+K) and type the snippet's name: **Run …**.
+- Open the command palette (⌘K on macOS, Ctrl+Shift+K on Windows and Linux) and type the snippet's
+  name: **Run …** runs it in the current session.
 - A host's **Startup snippet** runs every time you connect to it. See [Hosts](/docs/app/hosts).
 
-Snippets in a shared vault are shared with everyone who can read it.
+## How the script is sent
+
+Qubit types the script into the shell as if you had typed it: each line ends with Enter, and an
+Enter is added after the last line if the script doesn't end with one. A multi-line script runs
+line by line in the remote shell, so a line that waits for input, such as a password prompt, takes
+the next line as its answer. Put such commands last, or run them by hand.
+
+If the session dropped, Qubit shows **Run failed: no connected session**. Reconnect from the
+terminal's toolbar, or use **Run** and pick the host to open a new session.
+
+## Sharing
+
+Snippets in a shared vault are shared with everyone who can read it. Read-only members can run
+them but not change them; see [Roles](/docs/teams/roles).

@@ -37,7 +37,33 @@ An organization on Free can have one member, you. Inviting a second person asks 
 pending invites count toward the limit. Everything else in Qubit, including the Kubernetes side, is
 free and has no limits.
 
+When an organization is at the limit, sending an invite fails with **The Free plan is for 1 member.
+Upgrade this organization to Business to add more.** Only invites that are still open count:
+revoked, accepted and expired invites don't. To free the slot an unused invite holds, revoke it.
+See [Invites](/docs/teams/invites).
+
 If a Business subscription ends, nothing is deleted: the organization keeps its members and vaults,
 but nobody new can join, by invite or by accepting an old one, until it's on Business again.
+
+## One plan per organization
+
+Business is priced per organization, not per member: one subscription covers everyone in it, so
+your teammates don't need a plan of their own. If you belong to two organizations, each has its own
+plan.
+
+Your **Personal** vault isn't part of any organization and has no plan. It syncs across your
+computers on Qubit Cloud for free.
+
+## Prices
+
+The dashboard's **Billing** page shows the price Stripe charges, in the currency of the
+subscription, and the renewal date once you're on Business. Invoices are in Stripe's customer
+portal, under **Manage**.
+
+## Qubit Cloud or your own server
+
+Qubit Cloud and a self-hosted server run the same server software. The plans and the member limit
+apply only on Qubit Cloud. On your own server, every organization gets everything above with no
+billing; see [Self-hosting](/docs/self-hosting/overview).
 
 See [Billing](/docs/cloud/billing) to upgrade.

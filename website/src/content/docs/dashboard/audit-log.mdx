@@ -8,8 +8,48 @@ icon: history
 <img className="shot light-only" src="/docs/images/dashboard/audit-light.webp" alt="The dashboard's audit log" />
 <img className="shot dark-only" src="/docs/images/dashboard/audit-dark.webp" alt="The dashboard's audit log" />
 
-Owners and admins see **Audit log** in the sidebar. Each row has the action, who did it, what it
-was about, the IP address and when; hover the time for the exact date. **Search events** filters
-the rows. The page shows the latest 500 events.
+Owners and admins see **Audit log** in the sidebar. It's the same log the desktop app shows; see
+[Organization audit log](/docs/teams/audit-log) for every action and what it means.
 
-The actions are listed in [Audit log](/docs/teams/audit-log).
+## Reading a row
+
+| Column | |
+| --- | --- |
+| Action | The event, such as `member.invited` or `vault.key_rotated`. |
+| Who | The email address of the account that did it. |
+| What | What the action was about: an email address, a vault, a policy, a host. |
+| IP address | The address the server saw the request come from. Empty when there was none. |
+| When | How long ago, like `5m ago` or `2d ago`, or the date once it's over 30 days old. Hover or focus it for the exact date and time, in your browser's time zone. |
+
+Rows are newest first. The page loads the latest 500 events; older events stay on the server, but
+this page doesn't page back through them.
+
+## Search
+
+**Search events** filters the loaded rows as you type. It matches the action, the email address,
+the target and the IP address, ignoring case. For example:
+
+- `member.` for everything about members,
+- an email address for what one person did,
+- an IP address to see everything from one place.
+
+When nothing matches, the page says **No events match**. On a new organization with no events yet,
+it says **No events yet**.
+
+## Who can see it
+
+Only owners and admins can read the audit log. Members and read-only members don't see **Audit
+log** in the sidebar, and if they open its address directly the dashboard sends them to
+**Members**. See [Roles](/docs/teams/roles).
+
+## IP addresses behind a proxy
+
+On a self-hosted server behind a reverse proxy, every row shows the proxy's address unless the
+server is set to trust it. Set `QUBIT_TRUST_PROXY=true`, and the server takes the client's address
+from the last `X-Forwarded-For` entry. See [Docker](/docs/self-hosting/docker#put-tls-in-front).
+
+## What it never shows
+
+The log never says which vault items changed or what they contain. Vault items are end-to-end
+encrypted, so the server can only record that someone changed or deleted items in a shared vault,
+and how many. See [What the server sees](/docs/security/what-the-server-sees).

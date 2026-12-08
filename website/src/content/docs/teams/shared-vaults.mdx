@@ -11,18 +11,45 @@ You have a **Personal** vault that only you can open. Each organization has one 
 vaults; a new organization starts with **Shared**. Owners and admins add more with **New vault**,
 for example one for production and one for staging.
 
+**Vaults**, under the organization in the sidebar, lists them. Each row shows the vault's name, how
+many items it holds, its key version and your role. Click a vault to see its hosts.
+
+## Create a vault
+
+Owners and admins choose **New vault**, type a name and choose **Create**. For members and read-only
+members the button is dimmed and does nothing. See [Roles](/docs/teams/roles).
+
+## Keys
+
 Each vault has its own key. The key's version (**key v1**, **key v2**…) goes up every time it
-rotates, which happens when a confirmed member is removed.
+rotates, which happens when a confirmed member is removed. Rotating re-encrypts every item and
+shares the new key with everyone who remains; see
+[Removing members](/docs/teams/confirming-members#removing-members).
+
+A new member can't open any shared vault until an owner or admin
+[confirms](/docs/teams/confirming-members) them, which wraps every vault key to their public keys.
 
 ## See one vault or all of them
 
 The vault pill in the top bar filters every SSH view: **All vaults**, **Personal**, or one shared
-vault, with how many items each holds.
+vault, with how many items each holds. A shared vault shows as *organization* · *vault* when its
+name differs from the organization's. The pill appears once the vault is unlocked.
+
+If a vault you filtered to goes away, for example because you were removed from the organization,
+the pill goes back to **All vaults**.
 
 ## Where an item lives
 
 Every host, key, identity, snippet and tunnel belongs to one vault. Put what the team needs in a
 shared vault and what's yours alone in **Personal**.
+
+A new item goes into the vault picked in the pill. With **All vaults** picked, it goes into
+**Personal**. So to add a host for the team, pick the shared vault first, then choose **New host**.
+Editing an item keeps it in its vault. To move one, create it again in the other vault and delete
+the original.
+
+Read-only members can use the items in a shared vault, connect to its hosts and run its snippets,
+but can't add or change them.
 
 Changes to shared vaults sync to everyone who can open them, and the
 [audit log](/docs/teams/audit-log) records how many items each person changed, without saying which.

@@ -1,0 +1,124 @@
+---
+title: "kubectl scale: scale a deployment up, down or to 0"
+headline: "kubectl scale deployment: change replicas, scale to 0 and back"
+description: "How to scale a Kubernetes Deployment or StatefulSet with kubectl scale, scale everything in a namespace to 0 and restore it, use --current-replicas, and avoid fighting a HorizontalPodAutoscaler."
+date: "2026-12-08"
+gradient: "sky"
+cover: "k8s-pods"
+faq:
+  - q: "How do I scale a deployment to 0 in Kubernetes?"
+    a: "Run kubectl scale deployment/web --replicas=0 -n shop. Kubernetes stops all of web's pods but keeps the Deployment, its ReplicaSets and its Services, so kubectl scale deployment/web --replicas=3 brings it back."
+  - q: "Why does my deployment scale back after kubectl scale?"
+    a: "A HorizontalPodAutoscaler is managing it. The autoscaler sets the replica count from its metrics, within its minReplicas and maxReplicas, and overwrites a manual change. Change the autoscaler's limits instead, or delete it."
+  - q: "Does kubectl scale restart pods?"
+    a: "No. Scaling changes only the replica count, so existing pods keep running. Scaling up adds pods, scaling down removes some, and no new rollout or revision is created."
+---
+
+`kubectl scale` sets how many replicas a Deployment, StatefulSet, ReplicaSet or ReplicationController should run. The controller then starts or stops pods until the count matches. Nothing else in the spec changes, so it doesn't start a rollout.
+
+## Scale a deployment
+
+```bash
+kubectl scale deployment/web --replicas=5 -n shop
+kubectl get deployment web -n shop
+```
+
+```text
+NAME   READY   UP-TO-DATE   AVAILABLE   AGE
+web    5/5     5            5           12d
+```
+
+`READY` shows ready pods over the desired count. To wait until new pods are up, use `rollout status`:
+
+```bash
+kubectl rollout status deployment/web -n shop
+```
+
+Scaling down removes pods. The ReplicaSet removes pending pods first, then pods on nodes that run the most replicas, then the newest. Each pod gets its normal termination grace period.
+
+## Scale a deployment to 0
+
+```bash
+kubectl scale deployment/web --replicas=0 -n shop
+```
+
+All of web's pods stop. The Deployment, its ReplicaSets, Services, ConfigMaps and Secrets stay, so scaling back up gives you the same app. It's a common way to stop a workload for a while without deleting anything, for example a staging environment overnight.
+
+To stop every Deployment in a namespace, save the counts first, because `--replicas=0` loses them:
+
+```bash
+kubectl get deployments -n shop -o jsonpath='{range .items[*]}{.metadata.name}={.spec.replicas}{"\n"}{end}' > shop-replicas.txt
+kubectl scale deployment --all --replicas=0 -n shop
+```
+
+And to bring them back:
+
+```bash
+while IFS='=' read -r name n; do
+  kubectl scale deployment "$name" --replicas="$n" -n shop
+done < shop-replicas.txt
+```
+
+`-l` instead of `--all` scales only the Deployments with a label:
+
+```bash
+kubectl scale deployment -l tier=worker --replicas=0 -n shop
+```
+
+## Scale only if nothing changed: --current-replicas
+
+`--current-replicas` is a precondition. kubectl scales only if the current count is the one you give, and fails otherwise:
+
+```bash
+kubectl scale deployment/web --current-replicas=3 --replicas=5 -n shop
+```
+
+Use it in scripts, or when two people might be scaling the same thing, so you don't scale from a number you didn't expect. `--resource-version` does the same for the whole object.
+
+## StatefulSets
+
+```bash
+kubectl scale statefulset/postgres --replicas=3 -n shop
+```
+
+A StatefulSet scales in order. With the default `OrderedReady` policy it adds `postgres-1`, waits for it to be ready, then adds `postgres-2`. Scaling down removes the highest ordinal first, one pod at a time. With `podManagementPolicy: Parallel`, it starts or stops them all at once.
+
+Scaling down keeps each removed pod's PersistentVolumeClaims, unless the StatefulSet's `persistentVolumeClaimRetentionPolicy` sets `whenScaled: Delete`. Scaling up again reattaches `data-postgres-2` to the new `postgres-2`. Clustered databases often need their own steps to add or remove a member, so check the operator or chart before scaling one by hand.
+
+A DaemonSet has no replica count: it runs one pod on each matching node, and `kubectl scale` doesn't apply to it.
+
+## Scaling with a HorizontalPodAutoscaler
+
+If a HorizontalPodAutoscaler targets the Deployment, it owns the replica count. Check first:
+
+```bash
+kubectl get hpa -n shop
+```
+
+The autoscaler checks its metrics every 15 seconds by default and sets the count to what they call for, within `minReplicas` and `maxReplicas`. A manual `kubectl scale` is overwritten as soon as the metrics disagree with it, though scaling down waits for a 5-minute stabilization window. To change the range, change the autoscaler:
+
+```bash
+kubectl patch hpa web -n shop -p '{"spec":{"minReplicas":4,"maxReplicas":12}}'
+```
+
+Scaling to 0 is the exception. If you set the Deployment to 0 replicas and the autoscaler's minimum is above 0, the autoscaler stops adjusting it until you scale the Deployment up again. That makes `--replicas=0` a safe way to pause a workload with an autoscaler.
+
+Also remove `replicas` from the Deployment's manifest once an autoscaler manages it. Otherwise each `kubectl apply` resets the count to the number in the file.
+
+To create an autoscaler from the command line:
+
+```bash
+kubectl autoscale deployment web --min=2 --max=10 --cpu=70% -n shop
+```
+
+## Scale in Qubit
+
+[Qubit](/) shows each Deployment's and StatefulSet's **Ready** count in its tables, and changes the replica count from the inspector.
+
+- Open a Deployment or StatefulSet and use the **Replicas** stepper in the **Actions** menu. Each click adds or removes one replica, down to 0, and Qubit confirms with the new count.
+- **Config › Autoscalers (HPA)** lists the autoscalers in the cluster, so you can check whether one manages the workload before you scale it. Qubit doesn't check for you.
+- The table refreshes every 8 seconds, so you see pods start and stop.
+
+Scaling is hidden in [read-only mode](/docs/app/kubernetes#read-only-mode). To scale every Deployment in a namespace at once, open the terminal dock (Ctrl+\`) and use `kubectl scale --all` there. To restart pods rather than change their number, see [how to restart a pod](/blog/kubectl-restart-pod).
+
+<Shot name="k8s-pods" g="sky" alt="The Pods table in Qubit">Pods with their status, restarts and age, refreshed live.</Shot>

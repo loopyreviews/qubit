@@ -1,0 +1,179 @@
+---
+title: "kubectl cheat sheet: the commands you use every day"
+headline: "kubectl cheat sheet: common kubectl commands, grouped by task"
+description: "A compact kubectl commands cheat sheet: contexts and namespaces, get and describe, logs, exec, port-forward, rollouts, scaling, apply and delete, and debugging a broken pod."
+date: "2026-12-08"
+gradient: "mint"
+cover: "k8s-overview"
+faq:
+  - q: "What are the most used kubectl commands?"
+    a: "kubectl get, describe, logs, exec, apply and delete cover most daily work. Add kubectl config use-context to switch clusters, kubectl rollout to restart or undo a deployment, and kubectl port-forward to reach a pod from your machine."
+  - q: "How do I see all resources in a Kubernetes namespace?"
+    a: "kubectl get all -n shop lists pods, Services, Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs, CronJobs and HorizontalPodAutoscalers. It leaves out ConfigMaps, Secrets, Ingresses, volume claims and custom resources, so ask for those by name, for example kubectl get configmaps,secrets,ingresses -n shop."
+  - q: "How do I find out why a pod isn't starting?"
+    a: "Run kubectl describe pod and read the Events at the bottom, which name scheduling, image pull and probe failures. If the container starts and then crashes, kubectl logs --previous shows the output of the run that failed."
+---
+
+These are the kubectl commands most people use every week, grouped by what you're trying to do. The examples use a namespace called `shop` and a Deployment called `web`. Most commands take `-n` for the namespace, `-A` for all namespaces, and `--context` to run once against another cluster.
+
+Short names save typing: `po` for pods, `deploy` for Deployments, `svc` for Services, `ns` for namespaces, `cm` for ConfigMaps, `sts` for StatefulSets. `kubectl api-resources` lists every kind with its short name.
+
+## Contexts and namespaces
+
+```bash
+kubectl config get-contexts                        # list contexts, * marks the current one
+kubectl config current-context
+kubectl config use-context staging                 # switch cluster
+kubectl config set-context --current --namespace=shop   # default namespace
+kubectl get namespaces
+kubectl create namespace shop
+```
+
+More in [kubectl contexts](/blog/kubectl-config-contexts) and [Kubernetes namespaces](/blog/kubernetes-namespaces).
+
+## Get and describe
+
+```bash
+kubectl get pods -n shop
+kubectl get pods -A                                # every namespace
+kubectl get pods -n shop -o wide                   # node and pod IP
+kubectl get pods -n shop -l app=web                # by label
+kubectl get pods -n shop --field-selector=status.phase!=Running
+kubectl get pods -n shop -w                        # watch for changes
+kubectl get pods -n shop --sort-by=.status.startTime
+kubectl get deploy,svc,ingress -n shop             # several kinds at once
+kubectl get deployment web -n shop -o yaml
+kubectl get pod web-7d9f8c6b5-x2kqp -n shop -o jsonpath='{.status.podIP}'
+kubectl describe pod web-7d9f8c6b5-x2kqp -n shop   # details and recent events
+kubectl explain deployment.spec.strategy           # field documentation
+```
+
+## Logs
+
+```bash
+kubectl logs web-7d9f8c6b5-x2kqp -n shop
+kubectl logs web-7d9f8c6b5-x2kqp -n shop -c web    # one container
+kubectl logs -f deploy/web -n shop                 # follow one of web's pods
+kubectl logs web-7d9f8c6b5-x2kqp -n shop --previous   # the crashed run
+kubectl logs -n shop -l app=web --prefix --tail=100   # every matching pod
+kubectl logs web-7d9f8c6b5-x2kqp -n shop --since=15m --timestamps
+```
+
+`kubectl logs deploy/web` reads a single pod. More in [logs from multiple pods](/blog/kubectl-logs-multiple-pods).
+
+## Exec and copy files
+
+```bash
+kubectl exec -it web-7d9f8c6b5-x2kqp -n shop -- sh
+kubectl exec -it web-7d9f8c6b5-x2kqp -n shop -c web -- bash
+kubectl exec deploy/web -n shop -- env             # one command, no terminal
+kubectl debug -it web-7d9f8c6b5-x2kqp -n shop --image=busybox:1.37 --target=web
+kubectl cp shop/web-7d9f8c6b5-x2kqp:/tmp/dump.txt ./dump.txt   # needs tar in the image
+```
+
+More in [kubectl exec](/blog/kubectl-exec).
+
+## Port-forward
+
+```bash
+kubectl port-forward pod/web-7d9f8c6b5-x2kqp 8080:80 -n shop
+kubectl port-forward svc/web 8080:80 -n shop       # one pod behind the Service
+kubectl port-forward deploy/web :80 -n shop        # random local port
+kubectl port-forward --address 0.0.0.0 svc/web 8080:80 -n shop
+```
+
+More in [kubectl port-forward](/blog/kubectl-port-forward).
+
+## Rollouts
+
+```bash
+kubectl set image deployment/web web=registry.example.com/web:1.4.2 -n shop
+kubectl rollout status deployment/web -n shop
+kubectl rollout history deployment/web -n shop
+kubectl rollout undo deployment/web -n shop        # previous revision
+kubectl rollout undo deployment/web -n shop --to-revision=3
+kubectl rollout restart deployment/web -n shop     # replace every pod
+kubectl rollout pause deployment/web -n shop
+kubectl rollout resume deployment/web -n shop
+```
+
+More in [how to restart a pod](/blog/kubectl-restart-pod).
+
+## Scale
+
+```bash
+kubectl scale deployment/web --replicas=5 -n shop
+kubectl scale deployment/web --replicas=0 -n shop
+kubectl scale deployment/web --current-replicas=3 --replicas=5 -n shop
+kubectl scale statefulset/postgres --replicas=3 -n shop
+kubectl autoscale deployment web --min=2 --max=10 --cpu=70% -n shop
+kubectl get hpa -n shop
+```
+
+More in [kubectl scale](/blog/kubectl-scale-deployment).
+
+## Create, apply and delete
+
+```bash
+kubectl apply -f web.yaml
+kubectl apply -f k8s/                              # every file in a folder
+kubectl apply -k overlays/prod                     # kustomize
+kubectl diff -f web.yaml                           # what apply would change
+kubectl create deployment web --image=nginx:1.27 --replicas=2 -n shop
+kubectl expose deployment web --port=80 --target-port=8080 -n shop
+kubectl create configmap web-config --from-file=config.yaml -n shop
+kubectl create secret generic web-db --from-literal=password=change-me -n shop
+kubectl create deployment web --image=nginx:1.27 --dry-run=client -o yaml > web.yaml
+kubectl edit deployment web -n shop
+kubectl label pod web-7d9f8c6b5-x2kqp -n shop tier=frontend
+kubectl delete -f web.yaml
+kubectl delete pod web-7d9f8c6b5-x2kqp -n shop
+kubectl delete pod web-7d9f8c6b5-x2kqp -n shop --grace-period=0 --force   # last resort
+```
+
+## Debug a broken pod
+
+```bash
+kubectl get pods -n shop                           # STATUS and RESTARTS
+kubectl describe pod web-7d9f8c6b5-x2kqp -n shop   # Events at the bottom
+kubectl logs web-7d9f8c6b5-x2kqp -n shop --previous
+kubectl get events -n shop --sort-by=.lastTimestamp
+kubectl events -n shop --for pod/web-7d9f8c6b5-x2kqp
+kubectl top pods -n shop --containers              # needs metrics-server
+kubectl top nodes
+kubectl get endpointslices -n shop -l kubernetes.io/service-name=web   # pods behind a Service
+kubectl run tmp -n shop --rm -it --image=busybox:1.37 --restart=Never -- sh   # throwaway pod
+kubectl auth can-i delete pods -n shop             # check your permissions
+```
+
+What the common statuses mean:
+
+| Status | Usual cause |
+| --- | --- |
+| `Pending` | No node fits the pod's requests, node selector or tolerations, or a volume claim isn't bound. |
+| `ImagePullBackOff` | Wrong image name or tag, or missing pull credentials. |
+| `CrashLoopBackOff` | The container starts and exits. Read `logs --previous`. |
+| `OOMKilled` | The container went over its memory limit. |
+| `CreateContainerConfigError` | A ConfigMap or Secret the pod refers to doesn't exist. |
+
+## Nodes
+
+```bash
+kubectl get nodes -o wide
+kubectl describe node node-1
+kubectl cordon node-1                              # no new pods
+kubectl drain node-1 --ignore-daemonsets --delete-emptydir-data
+kubectl uncordon node-1
+kubectl debug node/node-1 -it --image=busybox:1.37   # host filesystem at /host
+```
+
+## The same tasks in Qubit
+
+[Qubit](/) reads your kubeconfig and puts most of this sheet behind a right-click.
+
+- Press ⌘K / Ctrl+Shift+K and type a context or namespace to switch, or a kind's name or short name, such as `deploy` or `cm`, to open it. `:ctx` and `:ns` work as in k9s.
+- Right-click a row for **View Logs**, **Exec Shell**, **Port Forward**, **Rollout Restart**, **Set Image**, **Describe**, **Kill Pod** and **Delete**. Nodes add **Cordon**, **Uncordon**, **Drain** and **Node Shell**.
+- The inspector's **Replicas** stepper scales a Deployment or StatefulSet, and its **YAML** tab edits and applies a resource with ⌘S / Ctrl+S.
+- For everything else, the terminal dock (Ctrl+\`) opens a shell with `KUBECONFIG` set to the context Qubit is showing.
+
+<Shot name="k8s-overview" g="mint" alt="Qubit's cluster overview">The cluster overview, with the context and namespace in the top bar.</Shot>

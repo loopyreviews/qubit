@@ -166,7 +166,8 @@ save.
 ## Port forwarding
 
 **Port Forward** on a pod, Service, Deployment, StatefulSet, DaemonSet or ReplicaSet forwards one
-of its ports to `127.0.0.1`, on the same port or one you choose. Like `kubectl port-forward`, it
+of its ports to `127.0.0.1`, on a local port you choose, or a free one if you leave **Local port**
+at Auto. Like `kubectl port-forward`, it
 picks a ready pod; unlike it, Qubit moves to another pod if that one goes away.
 
 <img className="shot window light-only" src="/docs/images/app/k8s-port-forwards-light.webp" alt="The Port Forwards view with two forwards and their traffic" />
