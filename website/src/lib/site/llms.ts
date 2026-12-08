@@ -1,5 +1,5 @@
 // llms.txt (llmstxt.org): what Qubit is, and every page worth reading, in plain Markdown; and
-// llms-full.txt, every landing page, comparison and docs page in full.
+// llms-full.txt, every landing page, blog post and docs page in full.
 import { getDocMarkdown, listDocPages, type DocPage } from "@/lib/docs/markdown";
 import { DOCS, ORIGIN } from "./config";
 import { getLanding, getPosts } from "./content";
@@ -31,13 +31,13 @@ export async function llmsTxt() {
 ${line("Home", `${ORIGIN}/`, "What Qubit does, its security and its pricing")}
 ${pages.map((p) => line(p.data.title, `${ORIGIN}/${p.id}`, p.data.description)).join("\n")}
 
-## Compare
+## Blog
 
 ${posts.map((p) => line(p.data.title, `${ORIGIN}/blog/${p.id}`, p.data.description)).join("\n")}
 
 ## Docs
 
-${line("Everything on this site, in full", `${ORIGIN}/llms-full.txt`, `Every landing page${docPages.length ? ", comparison and docs page" : " and comparison"} as Markdown`)}
+${line("Everything on this site, in full", `${ORIGIN}/llms-full.txt`, `Every landing page${docPages.length ? ", blog post and docs page" : " and blog post"} as Markdown`)}
 ${line("Docs", ORIGIN + DOCS, "Using Qubit, self-hosting the sync server and how the vault is encrypted")}
 ${docLines.join("\n")}
 ${line("Download", `${ORIGIN}/download`, "Qubit for macOS (Apple silicon), Windows and Linux")}
@@ -73,7 +73,7 @@ export async function llmsFullTxt() {
     ...posts.map((p) => section({ title: p.data.headline, path: `/blog/${p.id}`, description: p.data.description, body: p.body, faq: p.data.faq })),
     ...docSections,
   ];
-  const holds = docSections.length ? "every landing page, comparison and docs page" : "every landing page and comparison";
+  const holds = docSections.length ? "every landing page, blog post and docs page" : "every landing page and blog post";
   const intro = `# Qubit, in full
 
 > A fast, native app for Kubernetes and SSH on macOS, Windows and Linux. This file holds ${holds} on ${ORIGIN} as Markdown. The index is ${ORIGIN}/llms.txt; the docs are at ${ORIGIN}${DOCS}.`;

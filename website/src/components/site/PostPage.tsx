@@ -87,7 +87,7 @@ export default async function PostPage({ slug }: { slug: string }) {
             {` · ${readingMinutes(post.body)} min read`}
           </p>
         }
-        more={{ title: "More comparisons", posts: posts.filter((p) => p.id !== post.id) }}
+        more={{ title: "More from the blog", posts: posts.filter((p) => p.id !== post.id) }}
       >
         <Mdx id={`blog/${post.id}`} source={post.body} />
         {faq.length ? (
