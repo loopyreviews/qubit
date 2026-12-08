@@ -49,6 +49,7 @@ export const FOOTER: FooterGroup[] = [
       { label: "Dashboard alternative", href: "/kubernetes-dashboard-alternative" },
       platforms("Kubernetes", "Kubernetes GUI", "/kubernetes-gui"),
       platforms("SSH", "SSH client", "/ssh-client"),
+      { label: "SFTP client", href: "/sftp-client" },
       { label: "Sign in", href: "/signin" },
     ],
   },

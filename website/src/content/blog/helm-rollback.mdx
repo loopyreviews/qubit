@@ -1,0 +1,128 @@
+---
+title: "helm rollback: undo a bad Helm upgrade"
+headline: "helm rollback: roll a release back to an earlier revision"
+description: "How helm rollback works: find a revision with helm history, roll back to it or to the previous one, the flags worth knowing, and how to fix a release stuck in pending-upgrade."
+date: "2026-12-08"
+gradient: "dusk"
+cover: "k8s-pods"
+faq:
+  - q: "How do I roll back a Helm release to the previous version?"
+    a: "Run helm rollback web -n shop with no revision number, or with 0. Helm rolls back to the revision just before the current one, even if that revision failed, so check helm history first."
+  - q: "Does helm rollback delete the newer revisions?"
+    a: "No. A rollback adds a new revision that copies the chart, values and manifest of the one you picked. The revisions in between stay in helm history until --history-max trims the oldest."
+  - q: "How do I fix another operation (install/upgrade/rollback) is in progress?"
+    a: "The latest revision is stuck in a pending state, usually because helm was interrupted. If no helm command is still running, roll back to the last deployed revision with helm rollback, or delete the stuck revision's Secret, sh.helm.release.v1.NAME.vN."
+---
+
+`helm rollback` puts a release back the way it was at an earlier revision. Every `helm install`, `helm upgrade` and `helm rollback` records a numbered revision, and Helm keeps the chart, values and rendered manifest of each one, so going back doesn't need the old chart or values file.
+
+## Find the revision with helm history
+
+```bash
+helm history web -n shop
+```
+
+```text
+REVISION  UPDATED                   STATUS      CHART       APP VERSION  DESCRIPTION
+1         Mon Dec  1 10:02:11 2026  superseded  web-1.4.0   2.3.0        Install complete
+2         Thu Dec  4 15:40:37 2026  superseded  web-1.5.0   2.4.0        Upgrade complete
+3         Mon Dec  8 09:12:54 2026  deployed    web-1.5.1   2.4.1        Upgrade complete
+```
+
+`deployed` is the revision that's live. `superseded` revisions were live once. `failed` means the install, upgrade or rollback didn't finish. To see what a revision ran with before you go back to it:
+
+```bash
+helm get values web -n shop --revision 2
+helm get manifest web -n shop --revision 2
+```
+
+## Roll back
+
+```bash
+helm rollback web 2 -n shop
+```
+
+```text
+Rollback was a success! Happy Helming!
+```
+
+The first argument is the release, the second the revision. Leave the revision out, or pass `0`, to go back to the revision just before the current one:
+
+```bash
+helm rollback web -n shop
+```
+
+"The one before" means current minus one, whatever its status. If revision 3 was a failed upgrade and revision 2 a failed attempt before it, `helm rollback web` lands on another failure. Read `helm history` and pass the number of the last good revision.
+
+`-n` matters. Helm stores a release in the namespace it was installed into, and without `-n` it looks in your context's default namespace and reports `release: not found`. [Kubernetes namespaces](/blog/kubernetes-namespaces) covers setting a default.
+
+## What a rollback creates
+
+A rollback doesn't rewind the history. It adds a revision:
+
+```text
+REVISION  STATUS      CHART       DESCRIPTION
+2         superseded  web-1.5.0   Upgrade complete
+3         superseded  web-1.5.1   Upgrade complete
+4         deployed    web-1.5.0   Rollback to 2
+```
+
+Revision 4 is a copy of revision 2's chart, values and manifest. Helm applies that manifest against what's running, deletes resources that only the newer revision created (unless they're annotated `helm.sh/resource-policy: keep`), and marks revision 4 `deployed`. Your next `helm upgrade` starts from revision 4's values, so if you upgrade with `--reuse-values` you get the old values back too.
+
+Helm keeps 10 revisions per release by default. Change that with `--history-max` on `helm upgrade` or `helm rollback`, where `0` means no limit.
+
+## Flags worth knowing
+
+- **`--wait`** waits until the rolled-back Deployments, StatefulSets and other resources are ready before reporting success, up to `--timeout` (5 minutes by default). Without it, Helm reports success once the API server accepts the changes. Add `--wait-for-jobs` to wait for Jobs to finish too.
+- **`--cleanup-on-fail`** deletes resources the rollback created if the rollback fails, so a half-applied rollback doesn't leave new objects behind.
+- **`--dry-run`** shows what would happen without changing anything.
+- **`--no-hooks`** skips the chart's `pre-rollback` and `post-rollback` hooks.
+- **`--force`** (Helm 3) replaces resources by deleting and recreating them when a patch fails. In Helm 4 it's `--force-replace`. Deleting a Deployment or Service to recreate it means downtime, and a recreated Service of type LoadBalancer can get a new address. Use it when a field that can't be changed in place blocks the rollback, and not as a default.
+
+## A release stuck in pending-upgrade
+
+If `helm upgrade` is killed partway, by Ctrl+C, a CI timeout or a lost connection, the newest revision stays in `pending-upgrade`, `pending-install` or `pending-rollback`. The next upgrade fails:
+
+```text
+Error: UPGRADE FAILED: another operation (install/upgrade/rollback) is in progress
+```
+
+First make sure nothing is still running: another pipeline or a colleague may really be mid-upgrade. Then pick one of these.
+
+**Roll back to the last deployed revision.** Helm's rollback doesn't refuse a pending release, and it supersedes the stuck revision:
+
+```bash
+helm history web -n shop
+helm rollback web 3 -n shop
+```
+
+**Delete the stuck revision.** Helm keeps each revision as a Secret named `sh.helm.release.v1.<release>.v<revision>` in the release's namespace. Deleting the pending one makes the previous revision the latest again:
+
+```bash
+kubectl get secret -n shop -l owner=helm,name=web
+kubectl delete secret sh.helm.release.v1.web.v4 -n shop
+```
+
+The resources the interrupted upgrade already changed stay as they are, so run the upgrade again afterwards.
+
+A release stuck in `pending-install` has no earlier revision to roll back to. Run `helm uninstall web -n shop` and install it again.
+
+To stop this from happening, give long upgrades enough `--timeout`, and use `--atomic` (Helm 3) or `--rollback-on-failure` (Helm 4), which roll back on their own when an upgrade fails.
+
+## helm rollback or kubectl rollout undo
+
+`kubectl rollout undo deployment/web` also goes back to an older version, but only of one Deployment's pod template, using the ReplicaSets the Deployment kept. It doesn't know about Helm. The ConfigMaps, Services and other objects the chart changed stay as they are, Helm's history still says the newer revision is deployed, and the next `helm upgrade` overwrites your undo. For a release Helm manages, use `helm rollback`. Use `rollout undo` for Deployments you apply with kubectl. The [kubectl cheat sheet](/blog/kubectl-cheat-sheet) lists the other rollout commands.
+
+## Roll back in Qubit
+
+[Qubit](/) is a native Kubernetes GUI that reads Helm releases straight from their Secrets, so it doesn't need `helm` installed to show them.
+
+- **Helm & CRDs › Helm Releases** lists every release with its chart, app version, revision, status and when it was last updated.
+- A release's **History** lists every revision with its status, chart, app version and description. Each older revision has a **Roll back** button, and the confirmation names the revision it will create. **Values** shows the values you supplied, or **All** with the chart's defaults, and **Manifest** and **Notes** show the rest.
+- Qubit does the rollback itself the way Helm does: a new revision, a three-way merge of the old manifest, resources annotated `keep` left alone. A release with `pre-rollback` or `post-rollback` hooks goes through `helm rollback` instead, so the hooks run.
+- Qubit doesn't wait for readiness, which is what `--wait` would do. Watch the Pods table, which refreshes every 8 seconds.
+- If the latest revision is pending, Qubit refuses and says another operation is in progress. Clear it with one of the fixes above, from the terminal dock (Ctrl+\`), which is already pointed at the cluster you're looking at.
+
+[Read-only mode](/docs/app/kubernetes#read-only-mode) hides **Roll back** and **Uninstall** for a context.
+
+<Shot name="k8s-pods" g="dusk" alt="The Pods table in Qubit">Pods with their status, restarts and age, refreshed live.</Shot>

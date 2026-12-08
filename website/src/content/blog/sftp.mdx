@@ -1,0 +1,155 @@
+---
+title: "What is SFTP?"
+headline: "SFTP: what it is, its port, commands, and SFTP vs FTPS"
+description: "SFTP transfers files over an SSH connection on port 22. How it differs from FTPS, how to use the sftp command and its common commands, batch mode, scp versus sftp, and setting up an SFTP-only server."
+date: "2026-12-08"
+gradient: "sky"
+cover: "ssh-terminal"
+faq:
+  - q: "What port does SFTP use?"
+    a: "Port 22, the same as SSH, because SFTP runs inside an SSH connection. If the server listens elsewhere, connect with sftp -P and the port number."
+  - q: "Is SFTP the same as FTPS?"
+    a: "No. SFTP is a file transfer protocol that runs over SSH on one port. FTPS is the old FTP protocol wrapped in TLS, with a control connection on port 21 or 990 and separate data connections."
+  - q: "Should I use scp or sftp?"
+    a: "Use scp for a quick one-line copy and sftp when you want to browse, rename or delete files, or run a batch of transfers. Since OpenSSH 9.0, scp uses the SFTP protocol under the hood anyway."
+---
+
+SFTP, the SSH File Transfer Protocol, moves files between computers over an SSH connection. It uses SSH's encryption and logins, so any server you can `ssh` into usually accepts `sftp` too, on the same port 22 with the same keys.
+
+Despite the name, SFTP isn't FTP over SSH. It is its own protocol, carried as an SSH subsystem, and it can list folders, rename and delete files and change permissions as well as transfer them.
+
+## SFTP port
+
+SFTP has no port of its own. It uses whatever port the SSH server listens on, 22 by default. Everything travels over that one connection: commands, file listings and file data. That makes it simple to put through a firewall, since there is only one port to open.
+
+If the server's SSH port is different, pass it with a capital `-P` (lowercase `-p` means something else in sftp):
+
+```bash
+sftp -P 2222 ana@files.example.com
+```
+
+## SFTP vs FTPS
+
+| | SFTP | FTPS |
+| --- | --- | --- |
+| Protocol | Its own protocol, inside SSH | FTP, wrapped in TLS |
+| Ports | One, 22 by default | Control on 21 (explicit) or 990 (implicit), plus a range for data |
+| Logins | SSH passwords, keys, certificates | FTP user and password, optionally client certificates |
+| Server identity | SSH host key | X.509 certificate |
+| Firewalls | One port | Data ports have to be opened, and NAT can break passive mode |
+
+Both encrypt everything. Pick SFTP when you control the server or already use SSH. FTPS mostly matters when a partner or an old system only speaks FTP. Plain FTP, without the S, sends passwords in clear text and shouldn't be used over the internet.
+
+## How to use sftp
+
+`sftp` comes with OpenSSH on macOS, Linux and Windows 10 and later. Connect like ssh:
+
+```bash
+sftp ana@files.example.com
+sftp ana@files.example.com:/var/www   # start in a remote folder
+sftp -J ops@bastion.example.com deploy@10.0.3.5  # through a jump host
+```
+
+sftp reads [your SSH config file](/blog/ssh-config-file), so `sftp prod` works for any host defined there, with its user, port, key and jump host.
+
+You get an `sftp>` prompt. Commands act on the server; the ones starting with `l` act on your own computer. sftp has a remote and a local working folder, and transfers go between them.
+
+```
+sftp> pwd
+sftp> lpwd
+sftp> cd /var/www/site
+sftp> lcd ~/Projects/site/dist
+sftp> put index.html
+sftp> put -r assets
+sftp> get logs/access.log
+sftp> bye
+```
+
+That prints both working folders, moves into the site folder on the server and the build folder locally, uploads a file and a whole folder, downloads a log and quits.
+
+## Common sftp commands
+
+| Command | What it does |
+| --- | --- |
+| `ls`, `lls` | List the remote or local folder. `ls -l` shows sizes, dates and permissions. |
+| `cd`, `lcd` | Change the remote or local folder. |
+| `pwd`, `lpwd` | Print the remote or local folder. |
+| `get remote [local]` | Download a file. `-R` for a folder, `-p` to keep permissions and times. |
+| `put local [remote]` | Upload a file. Same flags as `get`. |
+| `reget`, `reput` | Resume an interrupted download or upload. |
+| `mkdir`, `lmkdir` | Make a remote or local folder. |
+| `rm`, `rmdir` | Delete a remote file or an empty remote folder. |
+| `rename old new` | Rename or move a remote file. |
+| `chmod mode path` | Change permissions on the server, for example `chmod 644 index.html`. |
+| `df -h` | Free space on the server, if it supports it. |
+| `!command` | Run a command on your computer. `!` alone opens a local shell. |
+| `exit`, `bye`, `quit` | Leave sftp. |
+
+`get` and `put` accept wildcards: `get *.csv` downloads every CSV in the folder.
+
+Starting sftp with `-r` makes `get` and `put` recursive by default, so you can skip the `-R`.
+
+## Batch mode with -b
+
+To script transfers, put the commands in a file and pass it with `-b`:
+
+```
+# deploy.sftp
+cd /var/www/site
+put -r dist/*
+-rm old-banner.png
+```
+
+```bash
+sftp -b deploy.sftp deploy@web.example.com
+```
+
+sftp stops at the first command that fails and exits with an error, which is what a deploy script wants. A `-` before a command, as on the `rm` line above, lets it fail without stopping the batch. `-b -` reads the commands from standard input. Batch mode can't answer a password prompt, so use a key.
+
+## scp vs sftp
+
+`scp` copies in one line, like `cp`:
+
+```bash
+scp report.pdf ana@files.example.com:/srv/reports/
+scp -r ana@files.example.com:/srv/reports ./reports
+```
+
+It can't list, rename or delete. Since OpenSSH 9.0, scp talks the SFTP protocol to the server by default instead of the old scp protocol. `scp -O` brings back the old protocol for servers that have no SFTP subsystem. rsync over SSH is the better choice when you copy the same folder again and again, because it only sends what changed.
+
+## The server side: Subsystem, internal-sftp and ChrootDirectory
+
+The SSH server decides whether SFTP is available. In `/etc/ssh/sshd_config`, the `Subsystem` line turns it on, and most distributions ship with one:
+
+```
+Subsystem sftp internal-sftp
+```
+
+`internal-sftp` runs the SFTP server inside sshd. The other common form names the separate `sftp-server` program, whose path depends on the system.
+
+To give some users file access only, with no shell, and lock them into one folder:
+
+```
+Match Group sftponly
+    ChrootDirectory /srv/sftp/%u
+    ForceCommand internal-sftp
+    AllowTcpForwarding no
+    X11Forwarding no
+```
+
+The chroot folder and every folder above it must be owned by root and not writable by group or others, or sshd refuses the login. So users can't write to the top of their own chroot. Create a folder inside it that they own, such as `/srv/sftp/ana/upload`. With `internal-sftp`, the chroot needs no other files. Run `sshd -t` to check the config, then reload sshd.
+
+## SFTP in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux, with an SFTP browser next to the terminal:
+
+- Choose **SFTP** in a terminal's toolbar to browse that session's host, or **SFTP** in the sidebar to pick a session or a host. It opens on the session's own SSH connection, so a host with a jump host or a key works the same way.
+- The list shows each file's size, when it changed and its permissions. Double-click a folder to open it, or double-click the path to type one.
+- **Upload** files or folders, or drop them onto the list from Finder, File Explorer or your file manager. **New folder**, and right-click to **Download**, **Rename**, **Copy path** or **Delete**. Shift-click or ⌘-click (Ctrl-click) selects several at once.
+- Downloads, folders included, go to your Downloads folder. Each transfer shows its progress at the bottom and can be cancelled.
+- Text files up to 2 MB open in an editor; ⌘S (Ctrl+S) saves them back to the server. Images open in a preview.
+- Double-click a `.zip`, `.tar.gz` or other archive to extract it next to itself. That runs `tar`, `unzip` or `gzip` on the server, so it needs a shell account.
+
+Qubit shows permissions but doesn't change them; run `chmod` in the terminal next to it. See [SFTP](/docs/app/sftp) in the docs, the [SFTP client](/sftp-client) page, and [what is an SSH tunnel](/blog/ssh-tunnel) for reaching servers that aren't directly reachable.
+
+<Shot name="ssh-terminal" g="sky" alt="An SSH session in Qubit's terminal">The terminal's SFTP button opens the files on the same host.</Shot>
