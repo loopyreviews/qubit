@@ -1,0 +1,177 @@
+---
+title: "Kubernetes RBAC: Roles, bindings and kubectl auth can-i"
+headline: "Kubernetes RBAC explained, with kubectl auth can-i"
+description: "How Kubernetes RBAC works: Roles, ClusterRoles and bindings, service accounts, a read-only user, and checking access with kubectl auth can-i --as and --list."
+date: "2026-12-08"
+gradient: "lilac"
+cover: "k8s-overview"
+faq:
+  - q: "How do I check my permissions in Kubernetes?"
+    a: "Run kubectl auth can-i with a verb and a resource, for example kubectl auth can-i delete pods -n shop. It prints yes or no. kubectl auth can-i --list -n shop lists everything you may do in that namespace."
+  - q: "What is the difference between a Role and a ClusterRole?"
+    a: "A Role grants permissions inside one namespace. A ClusterRole has no namespace: it can cover cluster-scoped resources such as nodes, or be bound in one namespace with a RoleBinding, or in every namespace with a ClusterRoleBinding."
+  - q: "Can a Kubernetes RBAC rule deny access?"
+    a: "No. RBAC permissions are purely additive and there are no deny rules. A subject can do whatever any of its bindings allows, so removing access means removing or narrowing a binding."
+---
+
+Every request to the Kubernetes API comes from someone, a person with a kubeconfig or a pod using a service account. RBAC (role-based access control) decides whether that someone may do what they asked. It has four object types and one rule worth memorizing: permissions only add up. There is no deny.
+
+## Roles and ClusterRoles
+
+A **Role** is a list of rules in one namespace. Each rule names API groups, resources and verbs:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-reader
+  namespace: shop
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+```
+
+`apiGroups: [""]` is the core group, where pods, services, secrets and configmaps live. Deployments are in `apps`, Jobs in `batch`. Subresources such as `pods/log`, `pods/exec` and `deployments/scale` are listed separately, so reading a pod doesn't automatically allow reading its logs or opening a shell in it.
+
+The verbs map to HTTP requests: `get`, `list` and `watch` read; `create`, `update`, `patch`, `delete` and `deletecollection` write. `*` means all of them, and it's rarely what you want.
+
+A **ClusterRole** has the same shape with no namespace. You need one for cluster-scoped resources such as nodes and namespaces, and it's also how you define a role once and reuse it in many namespaces.
+
+## RoleBindings and ClusterRoleBindings
+
+A role does nothing until something binds it to a subject: a user, a group or a service account.
+
+- A **RoleBinding** grants a Role, or a ClusterRole, inside the binding's namespace.
+- A **ClusterRoleBinding** grants a ClusterRole across the whole cluster.
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dana-pod-reader
+  namespace: shop
+subjects:
+  - kind: User
+    name: dana
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: pod-reader
+  apiGroup: rbac.authorization.k8s.io
+```
+
+Binding a ClusterRole with a RoleBinding is the common pattern: one `pod-reader` ClusterRole, a RoleBinding in each namespace that needs it. A binding's `roleRef` can't be changed after you create it. To point it at a different role, delete the binding and create a new one.
+
+## Create them with kubectl
+
+`kubectl create` writes the same objects without YAML:
+
+```bash
+kubectl create role pod-reader -n shop --verb=get,list,watch --resource=pods,pods/log
+kubectl create clusterrole node-reader --verb=get,list,watch --resource=nodes
+
+kubectl create rolebinding dana-pod-reader -n shop --role=pod-reader --user=dana
+kubectl create rolebinding ci-view -n shop --clusterrole=view --serviceaccount=ci:deployer
+kubectl create clusterrolebinding ops-node-reader --clusterrole=node-reader --group=ops
+```
+
+Add `--dry-run=client -o yaml` to any of them to get a manifest you can keep in Git.
+
+## Service accounts
+
+Pods talk to the API as a service account, `default` in their namespace unless the pod spec names another. Give each app its own and bind only what it needs:
+
+```bash
+kubectl create serviceaccount web -n shop
+kubectl create rolebinding web-config-reader -n shop \
+  --clusterrole=view --serviceaccount=shop:web
+```
+
+```yaml
+spec:
+  serviceAccountName: web
+```
+
+In RBAC, a service account's username is `system:serviceaccount:<namespace>:<name>`, so `web` above is `system:serviceaccount:shop:web`. The group of all service accounts in a namespace is `system:serviceaccounts:<namespace>`, plural.
+
+## The built-in roles
+
+Most clusters ship four user-facing ClusterRoles:
+
+| ClusterRole | Grants |
+| --- | --- |
+| `cluster-admin` | everything, everywhere when bound with a ClusterRoleBinding |
+| `admin` | read and write on most things in a namespace, including Roles and RoleBindings |
+| `edit` | read and write on most objects, no Roles or RoleBindings |
+| `view` | read-only on most objects, no Secrets, Roles or RoleBindings |
+
+`edit` deserves care. It can read Secrets and run pods as any service account in the namespace, so it effectively has the API access of every service account there. `view` leaves Secrets out for the same reason: reading them would expose service account tokens.
+
+## A read-only user
+
+To let someone look at one namespace and change nothing, bind `view` there:
+
+```bash
+kubectl create rolebinding dana-view -n shop --clusterrole=view --user=dana
+```
+
+Confirm the result with `kubectl auth can-i --list -n shop --as=dana`, covered below. If they should read across the cluster, including nodes, use a ClusterRoleBinding to `view` plus a small ClusterRole for the cluster-scoped kinds:
+
+```bash
+kubectl create clusterrolebinding dana-view-all --clusterrole=view --user=dana
+kubectl create clusterrolebinding dana-nodes --clusterrole=node-reader --user=dana
+```
+
+## kubectl auth can-i
+
+`kubectl auth can-i` asks the API server whether a request would be allowed. It answers `yes` or `no`:
+
+```bash
+kubectl auth can-i delete pods -n shop
+kubectl auth can-i get pods --subresource=log -n shop
+kubectl auth can-i create deployments.apps -n shop
+kubectl auth can-i '*' '*' -n shop
+```
+
+Check someone else with `--as`, which uses impersonation, so you need permission to impersonate:
+
+```bash
+kubectl auth can-i get secrets -n shop --as=dana
+kubectl auth can-i list pods -n shop --as=system:serviceaccount:shop:web
+kubectl auth can-i get nodes --as=dana --as-group=ops
+```
+
+`--list` prints every rule that applies in a namespace:
+
+```bash
+kubectl auth can-i --list -n shop
+kubectl auth can-i --list -n shop --as=system:serviceaccount:shop:web
+```
+
+In scripts, `-q` suppresses the output so only the exit code is left.
+
+## Least privilege habits
+
+- Bind roles to groups from your identity provider, so access follows team membership when people join or leave.
+- Prefer RoleBindings over ClusterRoleBindings. Most people need one or two namespaces.
+- Treat `get` and `list` on Secrets, `create` on pods and `pods/exec` as sensitive. Each one can expose credentials.
+- Creating or updating a role requires already holding its permissions, or the `escalate` verb. Binding a role requires holding its permissions, or the `bind` verb. Don't hand out either casually.
+- Review `cluster-admin` bindings now and then: `kubectl get clusterrolebindings -o wide | grep cluster-admin`.
+
+Namespaces are the unit most RBAC is scoped to, so it helps to plan them together; see [Kubernetes namespaces](/blog/kubernetes-namespaces). For what Secrets access exposes, see [Kubernetes Secrets](/blog/kubernetes-secrets).
+
+## RBAC in Qubit
+
+[Qubit](/) lists Service Accounts, Roles, Cluster Roles, Role Bindings and Cluster Role Bindings under **Access Control**.
+
+- **Permissions** shows what a service account, user or group can do: every rule, its scope, and the binding and role it comes from.
+- Under **Roles**, a Role or ClusterRole shows who is bound to it. The row menu has **Permissions** for a service account and **Who's Bound** for a role.
+- **Can I** asks the API server whether the subject, or you, may do something such as `delete pods -n prod`, the same question `kubectl auth can-i` asks.
+
+Qubit also has a [read-only mode](/docs/app/kubernetes#read-only-mode) per context. It hides every action that changes the cluster inside Qubit, which is handy on production. It only applies inside Qubit; kubectl and every other client still get whatever RBAC allows.
+
+<Shot name="k8s-overview" g="lilac" alt="Qubit's cluster overview">The cluster overview; Access Control and Permissions are in the sidebar.</Shot>

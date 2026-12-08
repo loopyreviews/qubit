@@ -1,0 +1,221 @@
+---
+title: "How to install kubectl on Mac, Windows and Linux"
+headline: "Install kubectl on macOS, Windows and Linux (Ubuntu too)"
+description: "Install kubectl with brew, winget, apt, dnf, snap or a curl download, check it with kubectl version --client, match your cluster's version and turn on completion."
+date: "2026-12-08"
+gradient: "sky"
+cover: "k8s-overview"
+faq:
+  - q: "What is the easiest way to install kubectl on a Mac?"
+    a: "Run brew install kubectl if you have Homebrew. Without Homebrew, download the binary with curl from dl.k8s.io, make it executable and move it to /usr/local/bin. Check it with kubectl version --client."
+  - q: "Which kubectl version should I install?"
+    a: "One within one minor version of your cluster's control plane. A v1.37 kubectl works with v1.36, v1.37 and v1.38 clusters. If you work with clusters on very different versions, keep more than one kubectl binary."
+  - q: "Does installing kubectl connect it to a cluster?"
+    a: "No. kubectl reads a kubeconfig file, ~/.kube/config by default, to know which cluster to talk to and how to log in. Your cloud's CLI or your cluster admin gives you that file."
+---
+
+kubectl is a single binary. Installing it means putting that binary on your `PATH`, either through a package manager or by downloading it from `dl.k8s.io`. The steps below follow the official pages on kubernetes.io for each platform. After installing, you need a kubeconfig before kubectl can reach a cluster, which the last sections cover.
+
+## Pick a version first
+
+kubectl supports clusters within one minor version of itself. A v1.37 client works with v1.36, v1.37 and v1.38 control planes. Package managers and the `stable.txt` URL give you the newest release, which is right for most people. If your cluster is several minor versions behind, install a matching kubectl instead of the latest one.
+
+Check your cluster's version once kubectl can reach it:
+
+```bash
+kubectl version
+```
+
+The `Server Version` line is the control plane.
+
+## Install kubectl on macOS
+
+### With Homebrew
+
+```bash
+brew install kubectl
+```
+
+`brew install kubernetes-cli` is the same formula under its other name. Upgrade later with `brew upgrade kubectl`.
+
+### With curl
+
+Download the binary for your Mac's chip. `stable.txt` holds the latest stable version number, so the URL always points at the current release.
+
+```bash
+# Apple silicon
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/darwin/arm64/kubectl"
+
+# Intel
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/darwin/amd64/kubectl"
+```
+
+To check the download, fetch the matching checksum (swap `arm64` for `amd64` on Intel) and compare:
+
+```bash
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/darwin/arm64/kubectl.sha256"
+echo "$(cat kubectl.sha256)  kubectl" | shasum -a 256 --check
+```
+
+It prints `kubectl: OK` when the file is intact. Then make it executable and move it onto your `PATH`:
+
+```bash
+chmod +x ./kubectl
+sudo mv ./kubectl /usr/local/bin/kubectl
+sudo chown root: /usr/local/bin/kubectl
+```
+
+For a specific version, replace the `$(curl ... stable.txt)` part with the version, for example `v1.36.0`.
+
+## Install kubectl on Linux and Ubuntu
+
+### With curl
+
+```bash
+# x86-64
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+
+# ARM64
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/arm64/kubectl"
+```
+
+Verify it against its checksum the same way as on macOS, with `sha256sum` in place of `shasum -a 256`:
+
+```bash
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl.sha256"
+echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+```
+
+### With apt on Ubuntu and Debian
+
+The Kubernetes packages live at `pkgs.k8s.io`, with one repository per minor version. The URL's `v1.37` is the minor version you'll get, so change it to track another one.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y apt-transport-https ca-certificates curl gnupg
+
+# Create the keyrings folder first if it doesn't exist: sudo mkdir -p -m 755 /etc/apt/keyrings
+curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.37/deb/Release.key | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+sudo chmod 644 /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.37/deb/ /' | sudo tee /etc/apt/sources.list.d/kubernetes.list
+sudo chmod 644 /etc/apt/sources.list.d/kubernetes.list
+
+sudo apt-get update
+sudo apt-get install -y kubectl
+```
+
+Because each repository holds a single minor version, `apt-get upgrade` gets you patch releases only. To move to the next minor version, edit the version in `kubernetes.list` and update again.
+
+### With dnf on Fedora, RHEL and CentOS
+
+```bash
+cat <<EOF | sudo tee /etc/yum.repos.d/kubernetes.repo
+[kubernetes]
+name=Kubernetes
+baseurl=https://pkgs.k8s.io/core:/stable:/v1.37/rpm/
+enabled=1
+gpgcheck=1
+gpgkey=https://pkgs.k8s.io/core:/stable:/v1.37/rpm/repodata/repomd.xml.key
+EOF
+
+sudo dnf install -y kubectl
+```
+
+### With snap
+
+```bash
+snap install kubectl --classic
+```
+
+## Install kubectl on Windows
+
+### With winget, Chocolatey or Scoop
+
+Use whichever package manager you already have:
+
+```powershell
+winget install -e --id Kubernetes.kubectl
+choco install kubernetes-cli
+scoop install kubectl
+```
+
+Open a new terminal afterwards so it picks up the updated `PATH`.
+
+### With curl.exe
+
+Without a package manager, download the binary with `curl.exe` in PowerShell. The Windows download URL needs an explicit version; read the current one from `https://dl.k8s.io/release/stable.txt`.
+
+```powershell
+curl.exe -LO "https://dl.k8s.io/release/v1.37.0/bin/windows/amd64/kubectl.exe"
+curl.exe -LO "https://dl.k8s.io/release/v1.37.0/bin/windows/amd64/kubectl.exe.sha256"
+$(Get-FileHash -Algorithm SHA256 .\kubectl.exe).Hash -eq $(Get-Content .\kubectl.exe.sha256)
+```
+
+The last line prints `True` when the checksum matches. Move `kubectl.exe` to a folder on your `PATH`, or add its folder to `PATH`.
+
+## Check the install
+
+```bash
+kubectl version --client
+```
+
+This prints the version of the kubectl you installed without contacting a cluster. Add `--output=yaml` for the full build details. If the shell says `command not found`, the folder holding kubectl isn't on your `PATH`, or the terminal was open before you installed it.
+
+## Turn on shell completion
+
+Completion fills in commands, flags and resource names with Tab.
+
+**zsh**, the default shell on macOS. Add this to `~/.zshrc`:
+
+```bash
+source <(kubectl completion zsh)
+```
+
+If you then see `command not found: compdef`, put these two lines at the top of `~/.zshrc`:
+
+```bash
+autoload -Uz compinit
+compinit
+```
+
+**bash** on Linux, with the `bash-completion` package installed:
+
+```bash
+echo 'source <(kubectl completion bash)' >>~/.bashrc
+```
+
+On macOS, bash completion needs `brew install bash-completion@2` first, and the line goes in `~/.bash_profile`.
+
+**PowerShell**:
+
+```powershell
+kubectl completion powershell >> $PROFILE
+```
+
+To use `k` as a short alias in bash with completion:
+
+```bash
+echo 'alias k=kubectl' >>~/.bashrc
+echo 'complete -o default -F __start_kubectl k' >>~/.bashrc
+```
+
+## Connect to your first cluster
+
+kubectl reads `~/.kube/config`, or the files listed in `KUBECONFIG`. Each entry there is a context: a cluster, a user and a default namespace. Managed clusters write it for you. On EKS that's `aws eks update-kubeconfig`, covered in [EKS kubeconfig](/blog/eks-kubeconfig). Once you have more than one cluster, [kubectl config contexts](/blog/kubectl-config-contexts) shows how to list them and switch between them.
+
+```bash
+kubectl config get-contexts
+kubectl get nodes
+```
+
+If `get nodes` lists your nodes, you're set. The [kubectl cheat sheet](/blog/kubectl-cheat-sheet) has the commands you'll use next.
+
+## Qubit doesn't need kubectl
+
+[Qubit](/) is a desktop Kubernetes IDE for macOS, Windows and Linux. It reads the same kubeconfig and talks to the API server itself, so you can browse clusters, stream logs and open a shell in a pod without kubectl installed. Exec plugins in your kubeconfig, such as `aws`, `gcloud` or `kubelogin`, still need to be installed, since Qubit runs them the way your shell does.
+
+kubectl is still useful next to it. Qubit's terminal dock (Ctrl+\`) opens a shell with `KUBECONFIG` set to the context you're viewing, so the `kubectl` you just installed talks to that cluster without changing your kubeconfig's current context.
+
+<Shot name="k8s-overview" g="sky" alt="Qubit's cluster overview with memory, CPU and disk charts">The cluster overview Qubit opens with, read straight from your kubeconfig.</Shot>

@@ -1,0 +1,215 @@
+---
+title: "Kustomize: bases, overlays and patches for Kubernetes YAML"
+headline: "Kustomize explained: kustomization.yaml, overlays, patches"
+description: "What Kustomize is, how kubectl apply -k reads kustomization.yaml, and how to use bases, overlays, patches, generators and image tags, with Helm compared."
+date: "2026-12-08"
+gradient: "mint"
+cover: "k8s-xray"
+faq:
+  - q: "Do I need to install Kustomize separately?"
+    a: "No. kubectl has included Kustomize since 1.14, so kubectl kustomize and kubectl apply -k work out of the box. A standalone kustomize binary exists too, with kustomize build as its main command."
+  - q: "What is the difference between kubectl apply -k and kubectl apply -f?"
+    a: "apply -f sends the YAML files you name as they are. apply -k reads a kustomization.yaml in the directory, builds the final manifests from its resources, patches and generators, and applies the result."
+  - q: "Should I use Kustomize or Helm?"
+    a: "Kustomize suits manifests you own and want to vary per environment without templates. Helm suits packaging an application for others, or installing third-party software that's published as a chart. Many teams use both."
+---
+
+Kustomize changes Kubernetes YAML without templates. You keep plain manifests that work on their own, then write a `kustomization.yaml` that says which files to include and what to change: a name prefix, labels, an image tag, a patch to one field. Kustomize builds the final YAML from that, and kubectl applies it.
+
+It's built into kubectl. `kubectl kustomize` prints what Kustomize builds, and `kubectl apply -k` applies it.
+
+## A first kustomization.yaml
+
+Start with a directory of ordinary manifests:
+
+```text
+web/
+  deployment.yaml
+  service.yaml
+  kustomization.yaml
+```
+
+The kustomization lists them as resources and adds what should apply to all of them:
+
+```yaml
+# web/kustomization.yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: shop
+resources:
+  - deployment.yaml
+  - service.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/name: web
+```
+
+Look at the output before applying it:
+
+```bash
+kubectl kustomize web/
+```
+
+Every resource now has `namespace: shop` and the label. `labels` adds labels to the objects only. Add `includeSelectors: true` under the entry to put them into selectors as well, which you should decide before the first deploy, since a Deployment's selector can't change later.
+
+Apply, compare and delete with the same `-k` flag:
+
+```bash
+kubectl diff -k web/
+kubectl apply -k web/
+kubectl get -k web/
+kubectl delete -k web/
+```
+
+## Bases and overlays
+
+Kustomize's main use is one set of manifests deployed to several environments with small differences. The shared manifests are the **base**. Each environment is an **overlay**, a kustomization that pulls in the base and changes it.
+
+```text
+web/
+  base/
+    deployment.yaml
+    service.yaml
+    kustomization.yaml
+  overlays/
+    staging/
+      kustomization.yaml
+    prod/
+      kustomization.yaml
+      replicas.yaml
+```
+
+The overlay names the base as a resource, by path:
+
+```yaml
+# overlays/prod/kustomization.yaml
+resources:
+  - ../../base
+namespace: shop-prod
+namePrefix: prod-
+patches:
+  - path: replicas.yaml
+```
+
+The base knows nothing about its overlays, so you can add an environment without touching it. Deploy one environment by pointing `-k` at its overlay:
+
+```bash
+kubectl apply -k overlays/prod
+```
+
+`namePrefix` is prepended to the name of every resource, so `web` becomes `prod-web`.
+
+## Patches
+
+A patch changes part of a resource from the base. The most common kind is a strategic merge patch: a partial manifest with just enough to identify the object and the fields to change.
+
+```yaml
+# overlays/prod/replicas.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 4
+```
+
+Kustomize finds the Deployment named `web` and merges `replicas: 4` into it. Lists of containers merge by name, so a patch can change one container's resources without restating the rest:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  template:
+    spec:
+      containers:
+        - name: web
+          resources:
+            limits:
+              memory: 512Mi
+```
+
+For changes a merge can't express, such as removing a field or replacing one list item by index, use a JSON 6902 patch. It needs a `target` to say which resource it applies to:
+
+```yaml
+patches:
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: web
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 4
+```
+
+`target` can also pick resources by `labelSelector` or `annotationSelector`, which applies one patch to many objects at once.
+
+## Change image tags
+
+The `images` field sets an image's name or tag everywhere it's used, without a patch:
+
+```yaml
+images:
+  - name: ghcr.io/example/web
+    newTag: "2.4.1"
+```
+
+`newName` swaps the registry or repository too. A release pipeline only has to change this one line to roll out a new build.
+
+## ConfigMap and Secret generators
+
+Generators build ConfigMaps and Secrets from files, `.env` files or literal values:
+
+```yaml
+configMapGenerator:
+  - name: web-config
+    files:
+      - nginx.conf
+    literals:
+      - LOG_LEVEL=info
+secretGenerator:
+  - name: web-db
+    envs:
+      - db.env
+```
+
+Kustomize appends a hash of the contents to each generated name, such as `web-config-8mbdf7882g`, and rewrites every reference to `web-config` to match. When the contents change, the name changes, so the Deployment's pod template changes and its pods roll on their own. Turn the suffix off with `generatorOptions`:
+
+```yaml
+generatorOptions:
+  disableNameSuffixHash: true
+```
+
+Without the suffix, editing a ConfigMap no longer restarts anything. A `secretGenerator` produces an ordinary Secret, base64 encoded and unencrypted, so don't commit the files it reads. [Kubernetes Secrets](/blog/kubernetes-secrets) covers how Secrets are stored and decoded.
+
+## The standalone kustomize binary
+
+Kustomize is also its own project with its own binary, available through Homebrew, Chocolatey and as a download from its releases:
+
+```bash
+kustomize build overlays/prod
+kustomize build overlays/prod | kubectl apply -f -
+```
+
+`kustomize build` prints the same output as `kubectl kustomize`.
+
+## Kustomize vs Helm
+
+Both produce Kubernetes YAML for more than one environment, from different starting points.
+
+[Helm](/blog/helm-chart) packages an application as a chart of templates with a `values.yaml`. You install it as a release, and Helm records each revision so it can upgrade, [roll back](/blog/helm-rollback) and uninstall the whole set. That suits software you publish for other people, and most third-party software ships as a chart.
+
+Kustomize keeps your manifests as valid YAML you can read and apply directly, and it has no release record: what's in the cluster is whatever you last applied. That suits manifests your team owns, where the differences between environments are a few fields.
+
+They combine. Argo CD deploys applications from either one, and you can save the output of `helm template` to a file, list it under `resources` and patch it with Kustomize.
+
+## Kustomize apps in Qubit
+
+[Qubit](/) is a desktop Kubernetes IDE. Its [Argo CD view](/docs/app/argo-cd) draws every Argo CD application as a block, and the block's icon says whether the application deploys from a Helm chart, a Kustomize overlay or a plain directory, next to its repository, path and sync state.
+
+To run `kubectl apply -k` against the cluster you're looking at, open the terminal dock (Ctrl+\`). It sets `KUBECONFIG` to that context without changing your kubeconfig's current context. Afterwards, Qubit's Xray view shows the Deployments, ReplicaSets, pods and ConfigMaps you applied and how they connect.
+
+<Shot name="k8s-xray" g="mint" alt="Qubit's Xray view of deployments, their pods and the ConfigMaps they use">Xray shows what each workload runs and what it depends on.</Shot>
