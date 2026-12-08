@@ -55,6 +55,8 @@ function check(file: string, data: Record<string, unknown>, landing: boolean) {
   }
   data.date = day(data.date);
   if (data.updated !== undefined) data.updated = day(data.updated);
+  // A post's <title> is "<headline> · Qubit"; keep it under the 70 characters search results show.
+  if (!landing && typeof data.headline === "string" && data.headline.length > 62) fail("headline must be 62 characters or fewer");
   if (typeof data.date !== "string" || !DATE.test(data.date)) fail("date must be YYYY-MM-DD");
   if (data.updated !== undefined && (typeof data.updated !== "string" || !DATE.test(data.updated))) fail("updated must be YYYY-MM-DD");
   if (!GRADIENTS.has(data.gradient as string)) fail(`gradient must be one of ${[...GRADIENTS].join(", ")}`);
