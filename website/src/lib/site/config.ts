@@ -34,7 +34,7 @@ const platforms = (label: string, name: string, base: string): FooterItem => ({
   })),
 });
 
-/** The footer's link groups, minus Compare, which lists the blog's posts. `#…` links are on the
+/** The footer's link groups, minus Compare, which lists the blog's comparison posts (not the how-tos). `#…` links are on the
  * home page; the footer turns them into `/#…` elsewhere. */
 export const FOOTER: FooterGroup[] = [
   {
