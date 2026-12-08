@@ -1,0 +1,130 @@
+---
+title: "ImagePullBackOff in Kubernetes: causes and how to fix it"
+headline: "ImagePullBackOff: causes and how to fix it in Kubernetes"
+description: "ImagePullBackOff means the kubelet can't pull a container image and is waiting before it tries again. How to read the error, and fix wrong tags, missing imagePullSecrets, expired tokens, rate limits and architecture mismatches."
+date: "2026-12-08"
+gradient: "mint"
+cover: "k8s-xray"
+faq:
+  - q: "What is the difference between ErrImagePull and ImagePullBackOff?"
+    a: "ErrImagePull is the status right after a pull fails. ImagePullBackOff follows it while the kubelet waits before the next attempt, with the wait growing up to 5 minutes. Both have the same cause, which kubectl describe pod shows in the events."
+  - q: "How do I fix ImagePullBackOff for a private registry?"
+    a: "Create a docker-registry Secret with kubectl create secret docker-registry in the pod's namespace, then list it under imagePullSecrets in the pod spec or on the pod's ServiceAccount. Pods pick up a ServiceAccount's pull secrets when they're created, so restart the Deployment afterwards."
+  - q: "Does ImagePullBackOff fix itself?"
+    a: "It can. The kubelet keeps retrying, so a registry outage or a rate limit clears once the registry answers again. A wrong image name or missing credentials needs a change to the pod spec."
+---
+
+`ImagePullBackOff` means the kubelet on the pod's node tried to pull a container image, failed, and is waiting before it tries again. The pod stays `Pending` and the container never starts. The cause is always in the error message of the failed pull, which you find in the pod's events.
+
+## ErrImagePull and ImagePullBackOff
+
+Both are reasons for a container in the `Waiting` state. `ErrImagePull` appears right after a pull fails. Between attempts the container shows `ImagePullBackOff`, and the delay between attempts grows each time up to a fixed limit of 5 minutes. A pod that alternates between the two is retrying the same failing pull. A third reason, `InvalidImageName`, means the image reference can't be parsed at all, and the kubelet doesn't try.
+
+```text
+NAME                       READY   STATUS             RESTARTS   AGE
+web-6c4f9d8b7-p8wzt        0/1     ImagePullBackOff   0          3m
+```
+
+## Find the error
+
+```bash
+kubectl describe pod web-6c4f9d8b7-p8wzt -n shop
+```
+
+The events at the bottom have the registry's answer:
+
+```text
+Warning  Failed   kubelet  Failed to pull image "ghcr.io/acme/web:1.4.2": ... not found
+Warning  Failed   kubelet  Error: ErrImagePull
+Normal   BackOff  kubelet  Back-off pulling image "ghcr.io/acme/web:1.4.2"
+Warning  Failed   kubelet  Error: ImagePullBackOff
+```
+
+For a Deployment, the events of a single new pod are enough. The rest of this post goes through the messages you'll see and what each means.
+
+## Wrong image name or tag
+
+Messages with `not found`, `manifest unknown` or `repository does not exist` usually mean a typo in the repository, a tag that was never pushed, or a registry host left out. Without a host, the image comes from Docker Hub, so `acme/web:1.4.2` means `docker.io/acme/web:1.4.2`. Check the tag exists from your machine:
+
+```bash
+docker manifest inspect ghcr.io/acme/web:1.4.2
+```
+
+Then fix the image in the Deployment, which rolls out new pods:
+
+```bash
+kubectl set image deployment/web web=ghcr.io/acme/web:1.4.3 -n shop
+```
+
+Registries also answer `not found` for a private repository when you aren't logged in, so if the name is right, read the next section.
+
+## Private registry without imagePullSecrets
+
+`pull access denied`, `401 Unauthorized`, `403 Forbidden` or `authorization failed` mean the registry wants credentials the node doesn't have. Store them in a Secret of type `kubernetes.io/dockerconfigjson`, in the same namespace as the pod:
+
+```bash
+kubectl create secret docker-registry regcred -n shop \
+  --docker-server=ghcr.io \
+  --docker-username=acme-bot \
+  --docker-password="$GHCR_TOKEN"
+```
+
+Then name it in the pod template:
+
+```yaml
+spec:
+  imagePullSecrets:
+    - name: regcred
+  containers:
+    - name: web
+      image: ghcr.io/acme/web:1.4.2
+```
+
+Or attach it to the ServiceAccount the pods run as, so every pod that uses it gets the secret without changing each manifest:
+
+```bash
+kubectl patch serviceaccount default -n shop \
+  -p '{"imagePullSecrets": [{"name": "regcred"}]}'
+kubectl rollout restart deployment/web -n shop
+```
+
+The ServiceAccount's pull secrets are copied into a pod when the pod is created, so existing pods need replacing, which is what the [rollout restart](/blog/kubectl-restart-pod) does. A Secret in another namespace doesn't count: each namespace needs its own copy.
+
+## Expired registry credentials
+
+Some registries issue short-lived passwords. An Amazon ECR token from `aws ecr get-login-password` lasts 12 hours, so a Secret built from it works at first and then starts failing with `401` or `no basic auth credentials`. On EKS, nodes pull from ECR with their IAM role and need no Secret, so check the node role has ECR read permissions. Outside EKS, refresh the Secret on a schedule, or configure a kubelet credential provider on the nodes. GCP's Artifact Registry and Azure's ACR work the same way with their own node identities.
+
+## Docker Hub rate limits
+
+`toomanyrequests` or `429 Too Many Requests` means Docker Hub has limited the pulls. Anonymous pulls are counted per IP address, and a cluster behind one NAT gateway shares a single address, so a busy cluster hits the limit fast. Pull with an authenticated account through an `imagePullSecret` for `docker.io`, mirror the images you use to your own registry, or set up a pull-through cache. Images whose tag is `latest`, or that have no tag, default to `imagePullPolicy: Always` and are pulled every time a container starts, which uses up the limit faster. Pin a tag.
+
+## No image for the node's architecture
+
+`no match for platform in manifest` means the image exists, but not for the node's CPU, for example an image built only for `amd64` on an `arm64` node. List the architectures the image has, and those of your nodes:
+
+```bash
+docker buildx imagetools inspect ghcr.io/acme/web:1.4.2
+kubectl get nodes -L kubernetes.io/arch
+```
+
+Build a multi-architecture image with `docker buildx build --platform linux/amd64,linux/arm64`, or keep the pods on matching nodes with a `nodeSelector` on `kubernetes.io/arch: amd64`.
+
+## Network and DNS from the node
+
+`dial tcp: lookup ... no such host`, `i/o timeout` or `connection refused` mean the node can't reach the registry. The kubelet pulls the image on the node, so the node's DNS, firewall rules, proxy settings and egress (a NAT gateway in a private subnet, for example) are what matter. Test from the node itself with `crictl pull ghcr.io/acme/web:1.4.2`, if the node has `crictl`. A private registry with a self-signed certificate also fails here, with `x509: certificate signed by unknown authority`, until the node trusts its CA.
+
+## ImagePullBackOff in Qubit
+
+[Qubit](/) is a native Kubernetes GUI that reads your kubeconfig. For a pod that can't pull its image:
+
+- The Pods table's **Status** column shows the container's waiting reason, `ErrImagePull` or `ImagePullBackOff`. **Group by** status to see every pod stuck on a pull.
+- Click the pod. The **Describe** tab and the **Events** tab show the kubelet's `Failed to pull image` message with the registry's answer.
+- **Xray** draws each pod with the Secrets it references, its `imagePullSecrets` included, and marks one that doesn't exist **MISSING**.
+- **Checks** lists a pod stuck in `ImagePullBackOff` as an **ERROR**, and warns about containers that use the `latest` tag or no tag at all.
+- **Set Image**, on the row menu or on a container in the inspector, changes one container's image on a pod, Deployment, StatefulSet, DaemonSet or CronJob.
+- To add `imagePullSecrets`, edit the Deployment or ServiceAccount in the **YAML** tab and press ⌘S (Ctrl+S on Windows and Linux) to apply it. **Config › Secrets** lists your Secrets, and **Reveal Base64** shows the decoded `.dockerconfigjson` so you can check the registry host and user.
+- **Node Shell** on a node opens a root shell in the node's own namespaces, so you can run the node's `crictl pull` there.
+
+For `kubectl create secret`, open the terminal dock with Ctrl+\`; it talks to the cluster Qubit is showing.
+
+<Shot name="k8s-xray" g="mint" alt="Qubit's Xray view of deployments, their pods and the Secrets they use">Each workload with its pods, containers and the Secrets they reference.</Shot>

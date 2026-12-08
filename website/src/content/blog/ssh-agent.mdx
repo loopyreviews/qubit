@@ -1,0 +1,168 @@
+---
+title: "How ssh-agent works"
+headline: "ssh-agent: start it, add keys and forward it safely"
+description: "ssh-agent holds your decrypted SSH keys so you type each passphrase once. How to start it with eval \"$(ssh-agent -s)\", manage keys with ssh-add, use it on macOS and Windows, and when agent forwarding is safe."
+date: "2026-12-08"
+gradient: "sky"
+cover: "ssh-hosts"
+faq:
+  - q: "What does eval \"$(ssh-agent -s)\" do?"
+    a: "ssh-agent -s starts the agent and prints shell commands that set SSH_AUTH_SOCK and SSH_AGENT_PID. eval runs those commands in your current shell, so ssh and ssh-add in that shell can find the agent."
+  - q: "Is SSH agent forwarding safe?"
+    a: "Only on servers you trust. While you're connected, anyone with root on the server can use your forwarded agent to log in elsewhere as you, though they can't copy the keys. ProxyJump reaches hosts behind a bastion without forwarding the agent at all."
+  - q: "How do I start ssh-agent on Windows?"
+    a: "Windows includes OpenSSH's agent as the OpenSSH Authentication Agent service, which is disabled by default. In an administrator PowerShell, run Get-Service ssh-agent | Set-Service -StartupType Automatic and then Start-Service ssh-agent."
+---
+
+ssh-agent is a small program that holds your private keys in memory after you unlock them. ssh asks the agent to sign the login challenge instead of reading the key file itself, so you type a key's passphrase once per session instead of on every connection. The keys never leave the agent: programs that talk to it get signatures, not key material.
+
+ssh finds the agent through the `SSH_AUTH_SOCK` environment variable, which holds the path of the agent's socket.
+
+## Start ssh-agent
+
+On most Linux desktops and on macOS, an agent is already running when you log in. Check:
+
+```bash
+echo "$SSH_AUTH_SOCK"
+ssh-add -l
+```
+
+If `SSH_AUTH_SOCK` is empty, or `ssh-add -l` says `Could not open a connection to your authentication agent`, start one in your shell:
+
+```bash
+eval "$(ssh-agent -s)"
+```
+
+```
+Agent pid 41822
+```
+
+`ssh-agent -s` starts the agent and prints Bourne shell commands that set `SSH_AUTH_SOCK` and `SSH_AGENT_PID`. `eval` runs them in the current shell. Running `ssh-agent` without `eval` starts an agent your shell can't find. Use `-c` instead of `-s` for csh and tcsh, and `ssh-agent -k` to stop the agent named by `SSH_AGENT_PID`.
+
+The variables only exist in that shell and the programs it starts. A new terminal window that doesn't inherit them won't see the agent.
+
+## Add and remove keys with ssh-add
+
+```bash
+ssh-add                          # the default keys, such as ~/.ssh/id_ed25519
+ssh-add ~/.ssh/id_ed25519_work   # one key
+ssh-add -l                       # fingerprints of the loaded keys
+ssh-add -L                       # their public keys
+ssh-add -d ~/.ssh/id_ed25519_work
+ssh-add -D                       # remove every key
+```
+
+Two options make a loaded key safer:
+
+- **`-t`** sets a lifetime, in seconds or a time format such as `4h`. The agent drops the key when it runs out: `ssh-add -t 4h ~/.ssh/id_ed25519_work`.
+- **`-c`** asks for confirmation through `ssh-askpass` every time the key is used.
+
+To load keys as you use them instead of all at the start, set `AddKeysToAgent` in `~/.ssh/config`. The first connection asks for the passphrase and puts the key in the agent:
+
+```
+Host *
+    AddKeysToAgent yes
+```
+
+`AddKeysToAgent` also takes `confirm`, `ask`, or a time such as `1h` that works like `-t`.
+
+## ssh-agent on macOS
+
+macOS starts an agent through launchd and sets `SSH_AUTH_SOCK` for you. Apple's build of `ssh-add` can also store a key's passphrase in your login keychain:
+
+```bash
+ssh-add --apple-use-keychain ~/.ssh/id_ed25519
+```
+
+On releases before macOS 12, the flag was `-K`. To load the key from the keychain automatically when ssh needs it, add Apple's `UseKeychain` option:
+
+```
+Host *
+    AddKeysToAgent yes
+    UseKeychain yes
+    IdentityFile ~/.ssh/id_ed25519
+```
+
+`UseKeychain` exists only in Apple's OpenSSH. If the same config file is used on Linux, put `IgnoreUnknown UseKeychain` above it so other ssh builds don't stop on it.
+
+## ssh-agent on Windows
+
+Windows 10 and 11 include OpenSSH, with its agent as the **OpenSSH Authentication Agent** service. It is disabled by default. In an administrator PowerShell:
+
+```powershell
+Get-Service ssh-agent | Set-Service -StartupType Automatic
+Start-Service ssh-agent
+```
+
+Then `ssh-add` works as on other systems. The agent listens on the named pipe `\\.\pipe\openssh-ssh-agent`, so you don't set `SSH_AUTH_SOCK` for it. Git for Windows ships its own ssh unless you point Git at the system one with `git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe`.
+
+PuTTY has its own agent, Pageant, which PuTTY's tools use instead.
+
+## Agent forwarding
+
+Agent forwarding lets a server you're logged in to use your local agent. With it, you can `git pull` from a private repository on a server, or ssh from one server to the next, without copying your private key to either.
+
+```bash
+ssh -A deploy@app.example.com
+```
+
+Or per host in `~/.ssh/config`:
+
+```
+Host app.example.com
+    ForwardAgent yes
+```
+
+On the server, `SSH_AUTH_SOCK` points at a socket that sshd relays back to your machine, and `ssh-add -l` there lists your local keys.
+
+### The risk
+
+OpenSSH's own documentation says agent forwarding should be enabled with caution. Anyone who can open the forwarded socket on the server, which includes root, can use your agent to log in to other machines as you for as long as you stay connected. They can't read the keys, but they don't need to.
+
+So forward your agent only to servers you trust, and limit it:
+
+- Turn `ForwardAgent` on per host, never under `Host *`.
+- Load keys with `ssh-add -c` so each use asks you first.
+- On OpenSSH 8.9 and later, `ssh-add -h` restricts which hosts a key may be used for, including through a forwarded agent.
+
+### ProxyJump instead
+
+The most common reason to forward an agent is to hop through a bastion to a private host. `ProxyJump` does that without forwarding anything. ssh connects to the bastion, opens a TCP channel through it, and runs the second SSH session end to end from your machine:
+
+```bash
+ssh -J ops@bastion.example.com deploy@10.0.3.5
+```
+
+```
+Host db.internal
+    HostName 10.0.3.5
+    User deploy
+    ProxyJump ops@bastion.example.com
+```
+
+Your keys stay on your machine and the bastion only relays encrypted bytes. See [the SSH config file](/blog/ssh-config-file) for more on `ProxyJump`.
+
+## Password manager agents
+
+1Password, Bitwarden and other password managers can act as an SSH agent: the keys stay in the vault, and the app asks you to approve each use. They expose a socket of their own. Point ssh at it with `IdentityAgent`, which overrides `SSH_AUTH_SOCK`, for every host or for some:
+
+```
+Host *
+    IdentityAgent "~/path/to/agent.sock"
+```
+
+Use the exact socket path from the password manager's settings. Setting `SSH_AUTH_SOCK` to that path does the same for every program that reads the variable. `IdentityAgent none` turns the agent off for a host.
+
+## ssh-agent in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. It keeps your keys in its own end-to-end encrypted vault, and also uses the agent you already run:
+
+- On macOS and Linux, Qubit uses the agent in `SSH_AUTH_SOCK`. On Windows, it uses `SSH_AUTH_SOCK` when it's set, then the Windows OpenSSH agent's pipe, then Pageant.
+- Qubit tries the host's own key and password first, and the agent's keys after them. A host set to **No key** signs in with the agent alone.
+- **Agent forwarding** is a switch on each host, off by default. **Copy ssh command** adds `-A` for hosts that have it on.
+- A **Jump host** on a host works like `ProxyJump`: Qubit connects through it without forwarding your agent.
+- **Import ~/.ssh/config** in the command palette (⌘K / Ctrl+Shift+K) keeps each host's `ForwardAgent` setting, and turns `ProxyJump` into its **Jump host** when the jump host is imported in the same batch.
+
+See [Hosts](/docs/app/hosts) in the docs.
+
+<Shot name="ssh-hosts" g="sky" alt="Qubit's Hosts view with production, database and staging groups">Hosts in groups, with tags, last connection and live sessions.</Shot>

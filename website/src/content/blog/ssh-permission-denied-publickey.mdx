@@ -1,0 +1,200 @@
+---
+title: "How to fix Permission denied (publickey)"
+headline: "SSH Permission denied (publickey): how to fix it"
+description: "Permission denied (publickey) means the server didn't accept any key ssh offered. How to find out why with ssh -v, and fix the usual causes: the wrong key or user, authorized_keys permissions, disabled ssh-rsa, sshd_config, SELinux and GitHub."
+date: "2026-12-08"
+gradient: "peach"
+cover: "ssh-terminal"
+faq:
+  - q: "What does Permission denied (publickey) mean?"
+    a: "The server only allows public key authentication, and none of the keys your client offered was accepted. Either ssh offered the wrong key, or the server can't read or won't trust the right one."
+  - q: "How do I fix git@github.com: Permission denied (publickey)?"
+    a: "Run ssh -vT git@github.com and check which key ssh offers. Add that key's public half to your GitHub account under SSH and GPG keys, or point ssh at the right key with IdentityFile in ~/.ssh/config."
+  - q: "Why do I get Too many authentication failures?"
+    a: "Your ssh-agent holds more keys than the server's MaxAuthTries allows, which is 6 by default, and ssh offers each one in turn. Set IdentitiesOnly yes and an IdentityFile for that host so ssh offers only the key it needs."
+---
+
+`Permission denied (publickey)` means the server accepts only public key authentication, and no key your client offered was good enough. The cause is on one of two sides. Either ssh offered the wrong key, or the server has the right key but can't read it or won't trust it. Work through the checks below in order, client first, since that's where most cases end.
+
+## 1. Read ssh -v
+
+Run the same command with `-v` and look at the authentication part:
+
+```bash
+ssh -v deploy@app.example.com
+```
+
+```
+debug1: Authentications that can continue: publickey
+debug1: Next authentication method: publickey
+debug1: Offering public key: /home/you/.ssh/id_ed25519 ED25519 SHA256:3q2+7w... explicit
+debug1: Authentications that can continue: publickey
+debug1: No more authentication methods to try.
+deploy@app.example.com: Permission denied (publickey).
+```
+
+Three things to note:
+
+- **Which keys were offered.** Each `Offering public key` line is one attempt. If the key you expected isn't there, the problem is on your side (step 2).
+- **Whether the server liked one.** `Server accepts key` followed by a failure points at a passphrase or a broken key file. No `Server accepts key` line at all means the server didn't find that public key for that user.
+- **The user.** The last line shows the user and host ssh actually tried.
+
+`-vv` and `-vvv` print more. When the client side looks right, the server's log says why it refused (step 5).
+
+## 2. Check which key ssh offers
+
+ssh offers keys from three places: the `IdentityFile` lines that match the host, the keys loaded in your ssh-agent, and the default files (`~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, `~/.ssh/id_ed25519` and a few others) when no `IdentityFile` is set.
+
+To use one key on purpose:
+
+```bash
+ssh -i ~/.ssh/id_ed25519_work -o IdentitiesOnly=yes deploy@app.example.com
+```
+
+If that works, save it in `~/.ssh/config`:
+
+```
+Host app.example.com
+    User deploy
+    IdentityFile ~/.ssh/id_ed25519_work
+    IdentitiesOnly yes
+```
+
+`IdentitiesOnly yes` tells ssh to offer only the configured files, even when the agent holds more keys. That matters because of a related error:
+
+```
+Received disconnect from 203.0.113.10 port 22:2: Too many authentication failures
+```
+
+The server's `MaxAuthTries` is 6 by default, and every key ssh offers counts as a try. With seven keys in your agent, ssh can be cut off before it reaches the right one. `ssh-add -l` lists what the agent holds. See [ssh-agent](/blog/ssh-agent) for managing it.
+
+Also check that the private key file is readable only by you. ssh ignores a private key that other users can read and prints `UNPROTECTED PRIVATE KEY FILE!`:
+
+```bash
+chmod 600 ~/.ssh/id_ed25519_work
+```
+
+## 3. Check the user
+
+A key is trusted for one account on the server: the one whose `authorized_keys` holds it. Connecting as `root` with a key that's in `ubuntu`'s file fails the same way as a wrong key. Cloud images often use `ubuntu`, `ec2-user`, `admin` or `debian` as the login. Put the user in the command (`deploy@host`) or in a `User` line rather than relying on your local username.
+
+## 4. Check authorized_keys on the server
+
+You need another way in for this: a password login, a console from your cloud provider, or a colleague.
+
+The public key must be on one line in `~/.ssh/authorized_keys` of the target user, exactly as it appears in your `.pub` file. `ssh-copy-id` puts it there for you if you can still log in another way:
+
+```bash
+ssh-copy-id -i ~/.ssh/id_ed25519_work.pub deploy@app.example.com
+```
+
+Then check ownership and permissions. sshd's `StrictModes` option, on by default, checks the modes and ownership of the user's files and home directory before it accepts a login, and refuses keys when other users could change them:
+
+```bash
+chown -R deploy:deploy ~deploy/.ssh
+chmod go-w ~deploy
+chmod 700 ~deploy/.ssh
+chmod 600 ~deploy/.ssh/authorized_keys
+```
+
+The home directory and `.ssh` must not be writable by group or others, and must belong to the user (or root). A home directory set to `777` is enough to break key logins.
+
+## 5. Read the server's log
+
+sshd usually says exactly what it disliked. Watch the log while you connect:
+
+```bash
+sudo journalctl -u ssh -u sshd -f      # systemd
+sudo tail -f /var/log/auth.log         # Debian and Ubuntu
+sudo tail -f /var/log/secure           # RHEL, Fedora, Rocky
+```
+
+Lines like `Authentication refused: bad ownership or modes for directory /home/deploy` point at step 4. `userauth_pubkey: signature algorithm ssh-rsa not in PubkeyAcceptedAlgorithms` points at step 6.
+
+## 6. Check the key type
+
+OpenSSH 8.8 and later turn off RSA signatures that use SHA-1, the `ssh-rsa` algorithm, by default. RSA keys still work through `rsa-sha2-256` and `rsa-sha2-512`, but only when both ends support them. A new client talking to an old server, or an old client talking to a new server, can end up with no RSA algorithm in common, and the key is never accepted.
+
+The fix that lasts is a new key:
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_work
+```
+
+As a stopgap for one old host, you can allow `ssh-rsa` again on the client:
+
+```
+Host old-nas
+    HostName 192.168.1.20
+    PubkeyAcceptedAlgorithms +ssh-rsa
+    HostKeyAlgorithms +ssh-rsa
+```
+
+DSA keys (`ssh-dss`) are off by default in current OpenSSH as well.
+
+## 7. Check sshd_config
+
+Print the settings sshd is actually using, after `Include` files and defaults:
+
+```bash
+sudo sshd -T | grep -Ei 'pubkeyauthentication|authorizedkeysfile|pubkeyaccepted|strictmodes'
+```
+
+- `pubkeyauthentication yes` is the default. If it says `no`, keys are off.
+- `authorizedkeysfile` defaults to `.ssh/authorized_keys .ssh/authorized_keys2`. If someone moved it, for example to `/etc/ssh/authorized_keys/%u`, the key has to go there.
+- A `Match` block can change these for some users or addresses. Use `sshd -T -C user=deploy,host=client.example.com,addr=198.51.100.7` to see the result for one connection.
+
+After you change `sshd_config`, check it with `sudo sshd -t` and reload the service. Keep your current session open until a new login works.
+
+## 8. Check SELinux
+
+On RHEL, Fedora, Rocky and other SELinux systems, the files can have the right permissions and still be unreadable to sshd because of their security context. That happens when `.ssh` was created by hand, copied from elsewhere, or lives outside `/home`. Reset the contexts:
+
+```bash
+restorecon -Rv ~deploy/.ssh
+```
+
+`ls -Z ~deploy/.ssh` shows the context, which should be `ssh_home_t`.
+
+## Permission denied (publickey) on GitHub
+
+GitHub and other Git hosts give the same error for `git clone`, `git pull` and `git push` over SSH. The steps are the same, with a few specifics.
+
+Test the connection without Git:
+
+```bash
+ssh -T git@github.com
+```
+
+Success prints `Hi username! You've successfully authenticated, but GitHub does not provide shell access.` If you get `Permission denied (publickey)` instead:
+
+- **The user is always `git`.** Use `git@github.com`, not your GitHub username.
+- **The key must be on your account.** Under **Settings**, **SSH and GPG keys**, compare the fingerprints with `ssh-add -l -E sha256` or `ssh-keygen -lf ~/.ssh/id_ed25519.pub`.
+- **Point ssh at the right key.** With more than one key, add a host entry:
+
+  ```
+  Host github.com
+      User git
+      IdentityFile ~/.ssh/id_ed25519_github
+      IdentitiesOnly yes
+  ```
+
+- **Deploy keys belong to one repository.** A key added as a deploy key works for that repository only, and GitHub won't take the same key as a deploy key on a second one. Use a separate key per repository, or a machine user.
+- **Don't use sudo.** `sudo git clone` runs as root and uses root's keys, not yours.
+- **Check the remote.** `git remote -v` shows whether the repository uses SSH (`git@github.com:owner/repo.git`) or HTTPS. HTTPS remotes don't use SSH keys at all.
+
+If port 22 is blocked on your network, GitHub also accepts SSH on port 443 at `ssh.github.com`: `ssh -T -p 443 git@ssh.github.com`.
+
+## Permission denied in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. When a login fails, it lists everything it tried in one message, along the lines of `Authentication failed for deploy@app. Tried: publickey (ED25519 SHA256:…), ssh-agent (3 keys). Server accepts: publickey`. That covers steps 1 and 2 without `-v`.
+
+- Qubit tries the key of the host's **Identity** first, then the host's own **Key**, then any password, then the keys in your ssh-agent. If none of those works and the server allows it, keyboard-interactive comes last, so one-time codes still work.
+- Set **Key** on the host so Qubit offers that key before anything in your agent. With **No key**, Qubit falls back to ssh-agent.
+- For RSA keys, Qubit asks the server which RSA signature algorithms it supports and uses `rsa-sha2-256` or `rsa-sha2-512` when it can.
+- **Generate key** in **Keychain** makes an ED25519, ECDSA P-256, ECDSA P-384 or RSA 4096 key, and you copy the public key from its row into the server's `authorized_keys`.
+- With **Use org certificate**, your organization's certificate authority signs a short-lived certificate for you when you connect, so nobody's key has to be copied into `authorized_keys`. See [SSH certificates](/docs/teams/ssh-certificates).
+
+See [Keys and identities](/docs/app/keys) in the docs.
+
+<Shot name="ssh-terminal" g="peach" alt="An SSH session in Qubit's terminal">The tab shows each step of the connection, authentication included.</Shot>

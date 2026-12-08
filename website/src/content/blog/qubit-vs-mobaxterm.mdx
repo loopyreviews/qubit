@@ -1,0 +1,86 @@
+---
+title: "Qubit vs MobaXterm"
+headline: "Qubit vs MobaXterm: a MobaXterm alternative for Mac and Linux"
+description: "Looking for a MobaXterm alternative? MobaXterm is a Windows terminal with an X server, tabbed SSH and an SFTP browser. Qubit is an SSH client for macOS, Windows and Linux with a synced, shareable vault and Kubernetes."
+date: "2026-12-08"
+gradient: "mint"
+cover: "ssh-hosts"
+faq:
+  - q: "Is there a MobaXterm for Mac?"
+    a: "MobaXterm's website describes a Windows application, and its changelog mentions macOS only through Wine and PlayOnMac. Qubit is a native SSH client for macOS, Windows and Linux with tabs, an SFTP browser and saved tunnels."
+  - q: "What are the limits of MobaXterm Home Edition?"
+    a: "MobaXterm's download page lists 12 sessions, 2 SSH tunnels and 4 macros for the free Home Edition, and 360 seconds for its Tftp, Nfs and Cron daemons. Professional Edition removes those limits for $69 or 49 euros per user."
+  - q: "Does Qubit have an X server like MobaXterm?"
+    a: "No. Qubit has no X server or X11 forwarding. If you run graphical Linux programs over SSH, MobaXterm covers that and Qubit doesn't."
+---
+
+MobaXterm and Qubit both put SSH sessions in tabs with a file browser beside them. MobaXterm is a Windows toolbox: a terminal with an X server, Unix commands, many remote protocols and network tools in one portable program. Qubit is a native SSH client for macOS, Windows and Linux, with saved tunnels, a vault that syncs between your computers and can be shared with your team, and Kubernetes. If you are looking for a MobaXterm alternative, here is how they compare.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">MobaXterm</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Platforms</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>Windows</td></tr>
+    <tr><th scope="row">Tabbed SSH terminal</th><td><Yes /> On Ghostty's VT engine</td><td><Yes /> Based on PuTTY</td></tr>
+    <tr><th scope="row">SFTP browser</th><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">X server and X11 forwarding</th><td><No /></td><td><Yes /> Based on X.org</td></tr>
+    <tr><th scope="row">RDP, VNC, Telnet, FTP, serial</th><td><No /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Port forwarding</th><td><Yes /> Local, remote and SOCKS, no limit</td><td><Yes /> Graphical tunnel manager; 2 tunnels on Home</td></tr>
+    <tr><th scope="row">Jump hosts</th><td><Yes /></td><td><Yes /> SSH gateway</td></tr>
+    <tr><th scope="row">Synced, encrypted vault</th><td><Yes /> End-to-end encrypted, hybrid post-quantum</td><td>Not stated; saved passwords are protected by a master password</td></tr>
+    <tr><th scope="row">Team sharing</th><td><Yes /> Shared vaults on Business</td><td>Not stated</td></tr>
+    <tr><th scope="row">Kubernetes</th><td><Yes /> 27 resource views, logs, exec, Helm</td><td>Not stated</td></tr>
+    <tr><th scope="row">Open source</th><td><Yes /> MIT</td><td>Not stated</td></tr>
+    <tr><th scope="row">Price</th><td>Free for one person, unlimited hosts; $60 a month per organization for shared vaults on Qubit Cloud, $0 self-hosted</td><td>Home Edition free (12 sessions, 2 tunnels, 4 macros); Professional $69 / 49€ per user</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">MobaXterm details are from mobaxterm.mobatek.net: its home, features, download and Home Edition download pages, read on 8 December 2026. The latest version there is 26.6. Professional's price excludes tax.</p>
+
+## Where MobaXterm is ahead
+
+- **An X server.** MobaXterm includes an X server based on X.org and forwards X11 over SSH automatically, so remote graphical programs open on your Windows desktop. Qubit has no X server.
+- **Every protocol.** Sessions can be SSH, Telnet, Rlogin, RDP, VNC, XDMCP, FTP, SFTP or serial. Qubit does SSH only.
+- **Unix tools on Windows.** MobaXterm's local console has Cygwin commands such as bash, grep, awk, sed and rsync, with a package manager, MobApt, for more.
+- **Multi-execution.** One command can be typed into many servers at once.
+- **Portable.** MobaXterm comes as a single portable exe that runs without admin rights, or as an installer.
+
+## Where Qubit is ahead
+
+### Mac and Linux
+
+MobaXterm's site describes a program for the Windows desktop, and its changelog mentions macOS and Linux only when running parts of it under Wine or PlayOnMac. Qubit has native builds for macOS on Apple silicon, Windows 10 and 11, and Linux on x86_64 and ARM64, with the same hosts on each.
+
+### No session or tunnel limits
+
+MobaXterm Home Edition is free but caps you at 12 sessions, 2 SSH tunnels and 4 macros. Professional removes the caps for $69 (49€) per user, with 12 months of updates.
+
+Qubit's free plan has unlimited hosts, and nothing in the SSH side is capped. Tunnels are saved items under **Port forwarding**, each **Local**, **Remote** or **SOCKS**, with **Start**, **Stop** and **Start on unlock**. Type a tunnel's name in the command palette (⌘K / Ctrl+Shift+K) to start or stop it.
+
+<Shot name="ssh-hosts" g="mint" alt="Qubit's Hosts view with production, database and staging groups">Hosts in groups, with tags, last connection and live sessions.</Shot>
+
+### A vault that syncs and shares
+
+MobaXterm protects saved passwords with a master password, and its site doesn't describe syncing them between computers. Qubit keeps hosts, keys, snippets, tunnels and known hosts in a vault that is encrypted on your computer before it syncs. Every vault key is wrapped with classical and post-quantum algorithms together: `X25519 + ML-KEM-768` for key exchange and `Ed25519 + ML-DSA-65` for signatures, with `XChaCha20-Poly1305` for the data and `Argon2id` for your master password.
+
+The free plan syncs your vault across your computers. On Business, a team shares vaults with roles, access policies and an audit log, and every organization gets an SSH certificate authority that gives members short-lived certificates when they connect. Business is $60 a month per organization on Qubit Cloud, whatever its size, and free on a server you run yourself with [Docker](https://usequbit.app/docs/self-hosting/docker), [Docker Compose](https://usequbit.app/docs/self-hosting/docker-compose) or [a Helm chart](https://usequbit.app/docs/self-hosting/kubernetes).
+
+### Kubernetes in the same window
+
+Qubit reads your kubeconfig and gives every cluster 27 resource views, Helm releases, live logs and a shell in any container. `⌘⇧M` (Ctrl+Shift+M on Windows and Linux) switches between Kubernetes and SSH.
+
+## Moving over
+
+Qubit's **Keychain** imports OpenSSH, PEM and PuTTY `.ppk` private keys, so the keys you use in MobaXterm work as they are. On Windows, Qubit also uses the keys in a running agent: the one in `SSH_AUTH_SOCK`, the Windows OpenSSH agent, or Pageant.
+
+Qubit doesn't read MobaXterm's saved sessions, so add your hosts with **New host** (Ctrl+Shift+N on Windows and Linux, ⌘N on macOS). A host's **Jump host** takes the place of an SSH gateway.
+
+## Which one to pick
+
+- **Pick MobaXterm** if you work on Windows and need an X server, RDP or VNC, serial ports, or Unix tools on your local machine.
+- **Pick Qubit** as your MobaXterm alternative if you use a Mac or Linux, want more than 12 sessions or 2 tunnels without paying per seat, or want your hosts synced and shared with your team.
+
+[Download Qubit](/download) to try it.
