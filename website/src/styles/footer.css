@@ -24,30 +24,36 @@
 .foot-in {
   max-width: 1180px;
   margin: 0 auto;
-  padding: 64px 32px 32px;
+  padding: 48px 32px 28px;
 }
 
 .foot-top {
   display: grid;
-  gap: 40px;
+  gap: 32px;
 }
 .foot .brand { --h: 34px; color: var(--sky-brand); }
 .foot-nav {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: 1.15fr 0.8fr 1.3fr 1fr 1fr;
   gap: 24px;
 }
 .foot-h, .foot-toggle { font-size: 13.5px; font-weight: 600; }
-.foot-h { margin-bottom: 16px; }
+.foot-h { margin-bottom: 12px; }
 .foot-toggle { display: none; }
-.foot-reveal ul { display: grid; gap: 12px; }
+.foot-reveal ul { display: grid; gap: 8px; }
+.foot-reveal .foot-split { grid-template-columns: repeat(2, max-content); column-gap: 20px; }
+/* "SSH: Mac · Windows · Linux": the label is plain text, each platform a link. */
+.foot-row { display: flex; white-space: nowrap; column-gap: 6px; font-size: 13.5px; line-height: 1.4; }
+.foot-row > span:first-child { opacity: 0.68; }
+.foot-row > span:first-child::after { content: ":"; }
+.foot-row > span + span + span::before { content: "·"; margin-right: 6px; opacity: 0.4; }
 .foot-reveal a { font-size: 13.5px; line-height: 1.4; opacity: 0.68; transition: opacity 0.15s ease; }
 .foot-reveal a:hover { opacity: 1; }
 
 .foot-bottom {
   display: grid;
   gap: 4px;
-  margin-top: 64px;
+  margin-top: 40px;
   font-size: 13px;
   opacity: 0.62;
 }
@@ -71,6 +77,6 @@
   .foot-reveal { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.22s ease, visibility 0.22s; }
   .foot-reveal ul { min-height: 0; overflow: hidden; gap: 16px; }
   .foot-reveal ul::after { content: ""; height: 4px; }
-  .foot-reveal a { font-size: 15px; }
+  .foot-reveal a, .foot-row { font-size: 15px; }
   .js .foot-toggle[aria-expanded="false"] + .foot-reveal { grid-template-rows: 0fr; visibility: hidden; }
 }

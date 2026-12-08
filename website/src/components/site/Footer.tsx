@@ -1,6 +1,6 @@
 // The page ends on a pale sky tile: the brand over the link groups (folding into rows on a phone,
 // FooterScript), then the company's details.
-import { FOOTER, type FooterGroup } from "@/lib/site/config";
+import { FOOTER, type FooterGroup, type FooterLink } from "@/lib/site/config";
 import { getPosts } from "@/lib/site/content";
 import Brand from "./Brand";
 import FooterScript from "./FooterScript";
@@ -8,13 +8,23 @@ import Icon from "./Icon";
 
 export default async function Footer({ home = false }: { home?: boolean }) {
   const posts = await getPosts();
+  // Only the comparisons, A to Z, as "vs Lens" in two columns; the how-tos are on the blog.
   const compare: FooterGroup = {
     id: "compare",
     title: "Compare",
-    links: posts.map((p) => ({ label: p.data.title, href: `/blog/${p.id}` })),
+    split: true,
+    links: posts
+      .filter((p) => p.id.startsWith("qubit-vs-"))
+      .map((p) => ({ label: p.data.title.replace(/^Qubit vs /, "vs "), href: `/blog/${p.id}`, title: p.data.title }))
+      .sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" })),
   };
   const groups = [FOOTER[0], FOOTER[1], compare, ...FOOTER.slice(2)];
   const href = (h: string) => (!home && h.startsWith("#") ? `/${h}` : h);
+  const link = (l: FooterLink) => (
+    <a href={href(l.href)} title={l.title}>
+      {l.label}
+    </a>
+  );
   return (
     <>
       <footer className="foot">
@@ -31,12 +41,19 @@ export default async function Footer({ home = false }: { home?: boolean }) {
                     <Icon name="chev" />
                   </button>
                   <div className="foot-reveal" id={`fg-${g.id}`}>
-                    <ul>
-                      {g.links.map((l) => (
-                        <li key={l.href}>
-                          <a href={href(l.href)}>{l.label}</a>
-                        </li>
-                      ))}
+                    <ul className={g.split ? "foot-split" : undefined}>
+                      {g.links.map((l) =>
+                        "links" in l ? (
+                          <li className="foot-row" key={l.label}>
+                            <span>{l.label}</span>
+                            {l.links.map((s) => (
+                              <span key={s.href}>{link(s)}</span>
+                            ))}
+                          </li>
+                        ) : (
+                          <li key={l.href}>{link(l)}</li>
+                        ),
+                      )}
                     </ul>
                   </div>
                 </div>
