@@ -1,0 +1,99 @@
+---
+title: "Qubit vs Tabby"
+headline: "Qubit vs Tabby: the Tabby terminal compared, with Kubernetes"
+description: "Tabby is a free, open-source terminal for local shells, SSH, serial and Telnet. Qubit is an SSH client with a synced vault and Kubernetes. How they compare."
+date: "2026-12-08"
+gradient: "dusk"
+cover: "ssh-terminal"
+faq:
+  - q: "Is the Tabby terminal free?"
+    a: "Yes. Tabby's website calls it forever FOSS, and its GitHub repository is under the MIT license. Qubit is free and MIT-licensed too; you pay only for shared team vaults on Qubit Cloud."
+  - q: "Does Tabby sync settings between computers?"
+    a: "Tabby's website and README don't list built-in sync. The README's plugin list includes a community sync-config plugin that saves the config to Gist or Gitee. Qubit syncs an end-to-end encrypted vault of hosts, keys, snippets and tunnels on its free plan."
+  - q: "Can Qubit replace Tabby as my local terminal?"
+    a: "Only partly. Qubit's terminal tabs are SSH sessions to your hosts, and its Kubernetes mode has a dock with local shells set up for kubectl. Tabby is a full local terminal with PowerShell, WSL, Git-Bash and serial support, so many people keep it for local work."
+---
+
+Tabby, formerly called Terminus, is one of the most popular open-source terminals, with over 75,000 stars on GitHub. It is a terminal first: local shells, SSH, serial and Telnet in tabs and split panes, with plugins and themes on top. Qubit is a native SSH client and Kubernetes IDE for macOS, Windows and Linux, with an encrypted vault that syncs between your computers and can be shared with a team. They overlap on SSH and differ on almost everything around it. If you are looking at the Tabby terminal or an alternative to it, here is how they compare.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Tabby</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Platforms</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>Windows, macOS and Linux; also a web app</td></tr>
+    <tr><th scope="row">Local shells</th><td>In the Kubernetes dock, with <code>KUBECONFIG</code> set</td><td><Yes /> PowerShell, PS Core, WSL, Git-Bash, Cygwin, MSYS2, Cmder, CMD</td></tr>
+    <tr><th scope="row">SSH with a connection manager</th><td><Yes /> Hosts in groups, with tags</td><td><Yes /></td></tr>
+    <tr><th scope="row">Serial and Telnet</th><td><No /></td><td><Yes /></td></tr>
+    <tr><th scope="row">X11 forwarding</th><td><No /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Port forwarding</th><td><Yes /> Local, remote and SOCKS, saved and started by name</td><td><Yes /></td></tr>
+    <tr><th scope="row">Jump hosts, agent forwarding</th><td><Yes /></td><td><Yes /> Including Pageant and the Windows OpenSSH agent</td></tr>
+    <tr><th scope="row">File transfer</th><td><Yes /> SFTP browser with upload, download, editing and archive extraction</td><td><Yes /> SFTP and Zmodem</td></tr>
+    <tr><th scope="row">Tabs and split panes</th><td>Tabs</td><td>Tabs on any side, nested split panes</td></tr>
+    <tr><th scope="row">Saved secrets</th><td>End-to-end encrypted vault, hybrid post-quantum</td><td>Encrypted container for SSH secrets and configuration, with a master passphrase</td></tr>
+    <tr><th scope="row">Sync between computers</th><td><Yes /> Built in, on the free plan</td><td>Community sync-config plugin (Gist or Gitee)</td></tr>
+    <tr><th scope="row">Team sharing</th><td><Yes /> Shared vaults on Business</td><td>Not listed</td></tr>
+    <tr><th scope="row">Kubernetes</th><td><Yes /> 27 resource views, logs, exec, Helm</td><td>Not listed</td></tr>
+    <tr><th scope="row">Plugins and themes</th><td>k9s plugins and hotkeys; 8 accent themes</td><td>JavaScript plugins and CSS themes, installed from Settings</td></tr>
+    <tr><th scope="row">Open source</th><td><Yes /> MIT</td><td><Yes /> MIT</td></tr>
+    <tr><th scope="row">Price</th><td>Free for one person; $60 a month per organization for shared vaults on Qubit Cloud, $0 self-hosted</td><td>Free, with a donate link</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">Tabby details are from tabby.sh and its GitHub README and repository, read on 8 December 2026. The latest release then was v1.0.238, from 7 October 2026.</p>
+
+## Where Tabby is ahead
+
+- **It's a full local terminal.** Tabby runs your local shells as well as remote ones. On Windows it supports PowerShell, PS Core, WSL, Git-Bash, Cygwin, MSYS2, Cmder and CMD, with tab completion in cmd.exe through Clink and Explorer menu integration. Qubit's terminal tabs are SSH sessions; its only local shells live in the Kubernetes dock.
+- **Serial, Telnet and X11.** Tabby has an integrated serial terminal with hexdump output, Zmodem and non-standard baud rates, plus a Telnet client and X11 forwarding. If you work on network gear or boards over a serial cable, Tabby covers that and Qubit doesn't.
+- **Panes and window tricks.** Tabby splits a tab into nested panes, can type into several panes at once, puts tabs on any side of the window, and has an optional quake mode docked to the edge of the screen with a global hotkey. It remembers your tabs and panes where you left off.
+- **Plugins and CSS themes.** Tabby is extensible with JavaScript plugins, and themes can be customized with CSS. Plugins and themes install from Tabby's Settings view. The README lists community plugins for Docker, quick commands, saving output and more.
+- **A web app.** Tabby offers an SSH, SFTP and Telnet client as a web app, which you can also self-host with tabby-web.
+- **Portable on Windows.** Tabby has an optional portable mode.
+
+One thing Tabby's own README is open about: it describes the app as not lightweight, and points people who care about RAM usage to other terminals.
+
+## Where Qubit is ahead
+
+### A vault that syncs and can be shared
+
+Tabby keeps SSH secrets in an encrypted container on your computer, with an optional password manager behind a master passphrase. Neither tabby.sh nor the README lists sync between computers as a built-in feature; the README links a community sync-config plugin that saves the config to a Gist or Gitee.
+
+In Qubit, hosts, keys, identities, snippets, tunnels and known hosts are vault items, encrypted on your computer before they sync. Every vault key is wrapped with classical and post-quantum algorithms together: `X25519 + ML-KEM-768` for key exchange, with `XChaCha20-Poly1305` for the data and `Argon2id` for your master password. The free plan syncs your vault across your computers through Qubit Cloud, or through [your own server](https://usequbit.app/docs/self-hosting/docker). You can also keep it on one computer and never talk to a server.
+
+On Business, a team shares vaults, with roles, access policies, an audit log and an SSH certificate authority that hands out short-lived certificates. Tabby lists nothing like that.
+
+<Shot name="ssh-hosts" g="dusk" alt="Qubit's Hosts view with production, database and staging groups">Hosts in groups, with tags, last connection and live sessions.</Shot>
+
+### A file browser next to the terminal
+
+Tabby's website lists SFTP and Zmodem transfers from SSH sessions. Qubit's **SFTP** button in a session's toolbar opens a browser on that host's files. Drop files in from Finder or File Explorer, right-click to download, rename or delete, and open text files up to 2 MB in an editor that saves back to the server with ⌘S (Ctrl+S). Double-click a `.zip` or `.tar.gz` to extract it on the server. See the [SFTP client](/sftp-client) page for the details.
+
+### Saved tunnels
+
+Both apps forward ports. In Qubit, a tunnel is saved in your vault like a host, local, remote or SOCKS, with **Start** and **Stop** on each row, so the database tunnel you use every day is one click away and your teammates get the shared ones too. [What is an SSH tunnel](/blog/ssh-tunnel) covers the three kinds.
+
+### Kubernetes in the same window
+
+Qubit reads your kubeconfig and gives every cluster 27 resource views, Helm releases and custom resources, live logs and a shell in any container. `⌘⇧M` (Ctrl+Shift+M on Windows and Linux) switches between Kubernetes and SSH. If you already use k9s, Qubit reads your `plugins.yaml` and `hotkeys.yaml` as they are. Tabby's site and README don't mention Kubernetes.
+
+<Shot name="ssh-terminal" g="dusk" alt="An SSH session in Qubit's terminal">The terminal is built on Ghostty's VT engine, so vim, top and tmux behave like they do locally.</Shot>
+
+### Native, in Rust
+
+Qubit is written in Rust and drawn on the GPU with GPUI, the framework behind the Zed editor, with a terminal built on Ghostty's VT engine.
+
+## Moving over
+
+Qubit imports hosts from your `~/.ssh/config` with **Import** in the Hosts view, and its Keychain imports private keys by pasting them or choosing the file. Tabby's connection profiles don't come across, so if you set up your hosts in Tabby only, add them with **New host** (⌘N, or Ctrl+Shift+N on Windows and Linux). The [quickstart](https://usequbit.app/docs/quickstart) walks through it, and [the SSH config file](/blog/ssh-config-file) explains the format if you want one file both apps can read from.
+
+You don't have to choose one. Plenty of people keep Tabby as their local terminal and open Qubit for their servers and clusters.
+
+## Which one to pick
+
+- **Pick Tabby** if you want one terminal for local shells, SSH, serial and Telnet, with split panes, plugins and CSS themes, or if you need an SSH client in the browser.
+- **Pick Qubit** as your Tabby alternative for remote work if you want your hosts, keys and tunnels synced across computers and shared with a team, a graphical SFTP browser, or Kubernetes in the same app.
+
+[Download Qubit](/download) to try it next to Tabby.
