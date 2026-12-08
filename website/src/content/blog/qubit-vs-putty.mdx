@@ -1,0 +1,88 @@
+---
+title: "Qubit vs PuTTY"
+headline: "Qubit vs PuTTY: a PuTTY alternative for Mac, Windows, Linux"
+description: "Looking for a PuTTY alternative? PuTTY is a free SSH client for Windows and Unix with no official Mac build. Qubit runs on macOS, Windows and Linux, reads your .ppk keys and uses Pageant, and adds tabs, SFTP, sync and Kubernetes."
+date: "2026-12-08"
+gradient: "lilac"
+cover: "ssh-terminal"
+faq:
+  - q: "Is there a PuTTY for Mac?"
+    a: "No. PuTTY's FAQ says release versions only run on Windows and Unix, and its author doubts a Mac version will be finished. Qubit is a native SSH client for macOS, Windows and Linux that reads PuTTY's .ppk keys."
+  - q: "Can I use my PuTTY .ppk key in Qubit?"
+    a: "Yes. Import the .ppk file in Qubit's Keychain and enter its passphrase if it has one. Qubit stores it in OpenSSH format, so you don't need PuTTYgen to convert it first."
+  - q: "Does Qubit work with Pageant?"
+    a: "Yes, on Windows. Qubit uses the agent in SSH_AUTH_SOCK when it's set, then the Windows OpenSSH agent, then Pageant."
+---
+
+PuTTY has been the default SSH client on Windows for a long time. It is free, MIT-licensed, small, and does what it says. It also opens one window per session, keeps your saved sessions in the registry of one PC, and has no official Mac build. Qubit is a native SSH client for macOS, Windows and Linux with tabs, an SFTP browser, saved tunnels and a vault that syncs between your computers, plus Kubernetes. If you are looking for a PuTTY alternative, here is how they compare.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">PuTTY</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Platforms</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>Windows (x86 and Arm builds); Unix as source code. No macOS release</td></tr>
+    <tr><th scope="row">SSH terminal</th><td><Yes /> Tabs, on Ghostty's VT engine</td><td><Yes /> One window per session</td></tr>
+    <tr><th scope="row">Telnet, Rlogin, SUPDUP</th><td><No /></td><td><Yes /></td></tr>
+    <tr><th scope="row">X11 forwarding</th><td><No /></td><td><Yes /></td></tr>
+    <tr><th scope="row">File transfer</th><td><Yes /> SFTP browser with upload, download and editing</td><td><Yes /> PSCP and PSFTP on the command line</td></tr>
+    <tr><th scope="row">Port forwarding</th><td><Yes /> Local, remote and SOCKS, saved and started by name</td><td><Yes /> Local, remote and dynamic SOCKS</td></tr>
+    <tr><th scope="row">Keys</th><td>OpenSSH, PEM and PuTTY .ppk keys, imported into the vault</td><td>Its own .ppk format; PuTTYgen converts OpenSSH and ssh.com keys</td></tr>
+    <tr><th scope="row">SSH agent</th><td>Uses ssh-agent, the Windows OpenSSH agent or Pageant</td><td>Pageant</td></tr>
+    <tr><th scope="row">Saved sessions</th><td>End-to-end encrypted vault, synced across your computers</td><td>Windows registry of that PC</td></tr>
+    <tr><th scope="row">Team sharing</th><td><Yes /> Shared vaults on Business</td><td><No /></td></tr>
+    <tr><th scope="row">Kubernetes</th><td><Yes /> 27 resource views, logs, exec, Helm</td><td><No /></td></tr>
+    <tr><th scope="row">Open source</th><td><Yes /> MIT</td><td><Yes /> MIT</td></tr>
+    <tr><th scope="row">Price</th><td>Free for one person; $60 a month per organization for shared vaults on Qubit Cloud, $0 self-hosted</td><td>Free</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">PuTTY details are from its website, download page, FAQ, licence page, wishlist and chapters 1, 3 and 8 of its 0.85 manual, read on 8 December 2026. The latest release is 0.85, from 16 August 2026.</p>
+
+## Where PuTTY is ahead
+
+- **More than SSH.** PuTTY is also a Telnet, Rlogin and SUPDUP client, and forwards X11 so remote graphical programs show on your desktop. Qubit does SSH only and has no X11 forwarding.
+- **Small, scriptable tools.** PuTTY comes as separate programs: PuTTY itself, PSCP and PSFTP for file transfer, Plink for scripts, Pageant as an agent and PuTTYgen for keys. Each is a single executable you can copy to a machine.
+- **No account, nothing to sync.** PuTTY keeps its settings on the PC. If you never want your host list to leave that machine, there's nothing to set up.
+- **Older Windows.** PuTTY aims to run on every Windows version still in security support, and its FAQ notes that 0.83 still runs on Windows XP. Qubit needs Windows 10 or 11.
+
+## Where Qubit is ahead
+
+### A PuTTY alternative for Mac and Linux
+
+PuTTY's FAQ says release versions only run on Windows and Unix, and that on Unix it is provided as source code. On the Mac question, its author doubts the core team will ever finish a port. Qubit has native builds for macOS on Apple silicon, Windows 10 and 11, and Linux on x86_64 and ARM64, with the same vault on each.
+
+### Tabs and an SFTP browser
+
+In PuTTY, each session is its own window, and file transfer happens in PSCP or PSFTP at a command prompt. Both tabs and a graphical SFTP client are on PuTTY's wishlist, in the group of features its developers aren't sure about.
+
+In Qubit, each session is a tab, with ⌘T / Ctrl+Shift+T for a new one and ⌘1 to ⌘9 / Ctrl+1 to Ctrl+9 to switch. **SFTP** in a session's toolbar opens a browser on that host's files: drop files in from File Explorer or Finder, open text files in an editor and save them back, and extract archives on the server. The command palette (⌘K / Ctrl+Shift+K) connects to any host by name.
+
+<Shot name="ssh-terminal" g="lilac" alt="An SSH session in Qubit's terminal">The terminal is built on Ghostty's VT engine, so vim, top and tmux behave like they do locally.</Shot>
+
+### Your hosts on every computer
+
+PuTTY stores saved sessions and trusted host keys in the Windows registry, under `HKEY_CURRENT_USER\Software\SimonTatham\PuTTY`, on that PC.
+
+Qubit keeps hosts, keys, snippets, tunnels and known hosts in a vault that is encrypted on your computer before it syncs. Every vault key is wrapped with classical and post-quantum algorithms together: `X25519 + ML-KEM-768` for key exchange and `Ed25519 + ML-DSA-65` for signatures. The free plan syncs your vault across your computers. On Business, a team shares vaults with roles, access policies, an audit log and an SSH certificate authority, and you can run the sync server yourself with [Docker](https://usequbit.app/docs/self-hosting/docker).
+
+### Kubernetes in the same window
+
+Qubit reads your kubeconfig and gives every cluster 27 resource views, Helm releases, live logs and a shell in any container. `⌘⇧M` (Ctrl+Shift+M on Windows and Linux) switches between Kubernetes and SSH.
+
+## Moving over
+
+Your keys come with you. Qubit's **Keychain** imports PuTTY `.ppk` files as they are, as well as OpenSSH and PEM keys, so you don't need PuTTYgen to convert them first. It stores them in OpenSSH format, with the same passphrase. Ed25519, ECDSA P-256 and P-384, and RSA keys are supported; DSA and ECDSA P-521 keys are not.
+
+If your keys live in Pageant, Qubit on Windows can use them there: it looks for an agent in `SSH_AUTH_SOCK`, then the Windows OpenSSH agent, then Pageant.
+
+Qubit doesn't read PuTTY's saved sessions, so add your hosts with **New host** (Ctrl+Shift+N). Each host takes an address, port, username, key, jump host, keepalive and agent forwarding setting. The first time you connect to each one, Qubit asks you to trust its host key.
+
+## Which one to pick
+
+- **Pick PuTTY** if you need Telnet or X11 forwarding, want single executables with no install, or are on a version of Windows older than 10.
+- **Pick Qubit** as your PuTTY alternative if you work on a Mac or Linux as well as Windows, want tabs and a graphical SFTP browser, or want your hosts and keys synced and shared with a team.
+
+[Download Qubit](/download) and import your `.ppk` keys to try it.

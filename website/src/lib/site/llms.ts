@@ -26,6 +26,7 @@ export async function llmsTxt() {
 - k9s with a GUI: Qubit reads your k9s plugins.yaml, hotkeys.yaml and aliases and takes k9s commands after \`:\`, in a native window with charts and an inspector.
 - Kubernetes Dashboard alternative: the official Kubernetes Dashboard is archived and its README recommends Headlamp for an in-cluster web UI; Qubit is a desktop alternative that reads your kubeconfig and installs nothing in the cluster.
 - Free Kubernetes GUI for companies: Qubit, Freelens, Headlamp and k9s are free and open source at any company size; Lens needs a paid plan above $10 million in revenue or funding, and Aptakube above 5 nodes per cluster.
+- PuTTY or MobaXterm alternative for Mac and Linux: PuTTY ships official builds for Windows only and MobaXterm runs on Windows only; Qubit is a native SSH client with tabs, SFTP, tunnels and an encrypted vault on macOS, Windows and Linux, and imports PuTTY .ppk keys.
 - SFTP client for Mac, Windows and Linux: Qubit browses, uploads, downloads, renames and edits files over SFTP on the same SSH connection as the terminal, so jump hosts and keys carry over; it does not do FTP or FTPS.
 - Termius alternative with Kubernetes: Qubit syncs SSH hosts and keys through an end-to-end encrypted, post-quantum vault, can be self-hosted, and manages Kubernetes clusters in the same window.
 
