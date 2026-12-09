@@ -1,37 +1,35 @@
 @media (max-width: 1080px) {
-  .hero { grid-template-columns: minmax(300px, 38%) 1fr; }
-  .hero-side { display: none; }
-  .plans-row { grid-template-columns: 1fr; padding: 20px 20px 56px; }
-  .features { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: none; max-width: none; padding: 0 12px; }
-  .vault { grid-template-columns: 1fr; }
-  .caps { height: 420px; order: -1; }
+  .vault, .faq { grid-template-columns: 1fr; }
+  .team-row { grid-template-columns: 1fr 1fr; }
+  .team-card:last-child { display: none; }
+  .numbers dl { grid-template-columns: 1fr 1fr; }
+  .numbers dl > div:nth-child(3) { border-left: 0; }
+  .numbers dl > div:nth-child(n + 3) { border-top: 1px solid var(--rule); }
 }
 
 @media (max-width: 760px) {
   :root { --radius: 14px; }
   .top { padding: 0 6px 0 18px; height: 54px; }
   .nav a:not(.btn):not(.nav-avatar) { display: none; }
-  .hero { grid-template-columns: 1fr; height: auto; }
-  .hero-copy { padding: 120px 20px 36px; }
-  .hero-stage { height: 380px; }
-  .hero-stage .shot { left: 8%; width: 190%; }
-  .row, .selfhost, .pair { grid-template-columns: 1fr; }
-  .intro { min-height: 640px; }
-  .intro-copy { padding: 32px 20px 0; }
-  .split { min-height: 0; }
-  .tile.zoom { height: 320px; }
-  .pitch { padding: 32px 20px; }
+  .hero { padding-top: 88px; }
+  .hero-copy { padding: 0 10px; }
+  .hero-stage { height: auto; aspect-ratio: 16 / 10; }
+  .hero-stage picture:first-child .shot { top: 16px; width: calc(100% - 32px); }
+  .hero-stage .hero-float { display: none; }
+  .row, .selfhost, .pair, .team-row, .band-head { grid-template-columns: 1fr; }
+  .band-head { padding: 48px 10px 16px; }
+  .band-head .lede { justify-self: start; }
+  .ws { min-height: 560px; }
+  .ws-copy { padding: 28px 20px 24px; }
+  .ws-shot .shot { left: 20px; width: 170%; }
+  .team-card:last-child { display: flex; }
+  .team-card { min-height: 440px; }
+  .numbers dl > div { padding: 24px 20px; }
   .selfhost { padding: 36px 20px; gap: 32px; }
-  .gallery .tile { min-height: 440px; }
-  .gallery figcaption { padding: 0 20px 28px; }
-  .vault-copy { padding: 32px 20px; }
-  .caps { height: 320px; }
-  .caps ul { grid-template-columns: repeat(5, 84px); gap: 22px; }
-  .cap { width: 84px; height: 68px; border-radius: 18px; }
-  .cap svg { width: 28px; height: 28px; }
-  .plans-row { padding: 12px 12px 48px; }
+  .vault { padding: 36px 20px; }
+  .faq { padding: 32px 20px; }
+  .plans-row { padding: 0 12px 12px; }
   .plans { grid-template-columns: 1fr; }
-  .features { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 16px; padding: 0 8px; }
   .foot-in { padding: 24px 16px 28px; }
   .foot-top { gap: 28px; }
   .foot-bottom { margin-top: 40px; }

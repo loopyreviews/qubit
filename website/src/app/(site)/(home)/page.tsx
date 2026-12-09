@@ -2,13 +2,14 @@ import { preload } from "react-dom";
 import Base from "@/components/site/Base";
 import JsonLd from "@/components/site/JsonLd";
 import Compare from "@/components/site/home/Compare";
-import Gallery from "@/components/site/home/Gallery";
+import Faq from "@/components/site/home/Faq";
 import Hero from "@/components/site/home/Hero";
-import Intro from "@/components/site/home/Intro";
-import Pitch from "@/components/site/home/Pitch";
+import Numbers from "@/components/site/home/Numbers";
 import Pricing from "@/components/site/home/Pricing";
 import SelfHost from "@/components/site/home/SelfHost";
+import Teams from "@/components/site/home/Teams";
 import Vault from "@/components/site/home/Vault";
+import Workspaces from "@/components/site/home/Workspaces";
 import { GITHUB, ORIGIN } from "@/lib/site/config";
 import { themed } from "@/lib/site/images";
 import { pageMetadata } from "@/lib/site/meta";
@@ -56,12 +57,13 @@ export default function Home() {
       <Base home>
         <main>
           <Hero />
-          <Intro />
-          <Pitch />
-          <SelfHost />
-          <Gallery />
+          <Workspaces />
+          <Numbers />
           <Vault />
+          <Teams />
+          <SelfHost />
           <Pricing />
+          <Faq />
           <Compare />
         </main>
       </Base>

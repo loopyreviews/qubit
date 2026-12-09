@@ -1,26 +1,25 @@
+// The vault: the copy on the left, and on the right the path a secret takes from one computer to a
+// teammate's, with the algorithm used at each step.
 import Feature from "../Feature";
+import Icon from "../Icon";
 
-// The keycaps' icons and colours, left to right, top to bottom; the first cap is blank.
-const caps: [string, string][] = [
-  ["key", "sky"], ["terminal", "mint"], ["cube", "glass"], ["route", "peach"], ["lock", "navy"],
-  ["server", "blue"], ["helm", "sky"], ["shield", "mint"], ["folder", "blue"], ["snippet", "peach"],
-  ["org", "glass"], ["command", "navy"], ["activity", "sky"], ["history", "mint"], ["bolt", "blue"],
-  ["stack", "navy"], ["file-code", "peach"], ["key", "glass"], ["lock", "sky"],
+const path = [
+  { icon: "lock", where: "On your computer", what: "Sealed before it leaves", algo: "XChaCha20-Poly1305 · Argon2id" },
+  { icon: "server", where: "On the sync server", what: "Stored as ciphertext only", algo: "No keys, no plaintext" },
+  { icon: "key", where: "On a teammate's computer", what: "Opened with their own key", algo: "X25519 + ML-KEM-768" },
+  { icon: "shield", where: "Every change", what: "Signed by its author", algo: "Ed25519 + ML-DSA-65" },
 ];
 
 export default function Vault() {
   return (
     <section className="tile dark vault" id="security" aria-labelledby="vault-title">
       <div className="vault-copy">
-        <p className="lede" id="vault-title">
-          <b>Post-quantum, end to end.</b> Your vault is encrypted on your computer before it syncs, with classical and post-quantum algorithms
-          together. The server only ever stores ciphertext.
-        </p>
-        <p className="spec">
-          <code>X25519 + ML-KEM-768</code>
-          <code>Ed25519 + ML-DSA-65</code>
-          <code>XChaCha20-Poly1305</code>
-          <code>Argon2id</code>
+        <h2 className="display" id="vault-title">
+          Post-quantum, end to end.
+        </h2>
+        <p className="lede">
+          Your vault is encrypted on your computer before it syncs, with classical and post-quantum algorithms together. The server only
+          ever stores ciphertext.
         </p>
         <div className="pair">
           <Feature icon="shield" title="Certificate authority">
@@ -31,18 +30,20 @@ export default function Vault() {
           </Feature>
         </div>
       </div>
-      <div className="caps" aria-hidden="true">
-        <ul>
-          <li className="cap off"></li>
-          {caps.map(([icon, colour], i) => (
-            <li className={`cap c-${colour}`} key={i}>
-              <svg className="ico-line">
-                <use href={`#i-${icon}`} />
-              </svg>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <ol className="path" aria-label="How a secret travels">
+        {path.map((p) => (
+          <li key={p.where}>
+            <span className="path-dot">
+              <Icon name={p.icon} />
+            </span>
+            <div>
+              <p className="path-where">{p.where}</p>
+              <p className="path-what">{p.what}</p>
+              <code>{p.algo}</code>
+            </div>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }

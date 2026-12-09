@@ -1,6 +1,5 @@
 "use client";
-// The header: it slides in once the home page's hero is mostly scrolled past (other pages show it
-// throughout), and when someone is signed in, Sign in becomes Dashboard beside their picture.
+// The header: when someone is signed in, Sign in becomes Dashboard beside their picture.
 import { useEffect } from "react";
 import { accountMenu, paintAvatar } from "./account-menu";
 
@@ -8,15 +7,8 @@ const SIGNED_IN = /(?:^|;\s*)qubit_signed_in=1(?:;|$)/;
 
 export default function HeaderScript() {
   useEffect(() => {
-    const top = document.getElementById("top");
-    const hero = document.querySelector<HTMLElement>(".hero");
     const controller = new AbortController();
     const { signal } = controller;
-    if (top && hero) {
-      const sync = () => top.classList.toggle("shown", scrollY > hero.offsetHeight * 0.55);
-      addEventListener("scroll", sync, { passive: true, signal });
-      sync();
-    }
 
     // Signed in: Sign in becomes Dashboard, and the account's picture opens the account menu. The
     // session cookie is HttpOnly, so the API proxy also sets a readable `qubit_signed_in` marker;

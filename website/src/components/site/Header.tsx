@@ -1,5 +1,4 @@
-// The floating bar. On the home page it drops in once the hero is scrolled past; on every other
-// page it shows from the start. Signed in, Sign in becomes Dashboard and the account's picture
+// The floating bar, shown on every page from the start. Signed in, Sign in becomes Dashboard and the account's picture
 // opens the account menu (HeaderScript).
 import { DOCS, DOWNLOAD } from "@/lib/site/config";
 import Brand from "./Brand";
@@ -8,7 +7,7 @@ import HeaderScript from "./HeaderScript";
 export default function Header({ home = false }: { home?: boolean }) {
   return (
     <>
-      <header className={home ? "top" : "top shown"} id="top">
+      <header className="top shown" id="top">
         <Brand />
         <nav className="nav" aria-label="Links">
           <a className="ext" href={DOCS}>

@@ -3,16 +3,6 @@ import Icon from "../Icon";
 
 const free = ["Kubernetes and SSH", "Unlimited clusters and hosts", "End-to-end encrypted vault", "Sync across your devices", "Qubit Cloud or self-hosted"];
 const business = ["Shared vaults", "Members, invites and roles", "Access policies", "Audit log", "SSH certificate authority"];
-const features = [
-  { icon: "bolt", title: "Native", copy: "Rust and GPUI, drawn on the GPU at 120Hz." },
-  { icon: "command", title: "Keyboard first", copy: "Every view and host, one shortcut away." },
-  { icon: "stack", title: "Every resource", copy: "Workloads, network, config, storage and RBAC." },
-  { icon: "helm", title: "Helm and CRDs", copy: "Releases decoded natively, custom resources live." },
-  { icon: "route", title: "Port forwarding", copy: "Local, remote and dynamic, saved per host." },
-  { icon: "snippet", title: "Snippets", copy: "Saved commands, ready in any session." },
-  { icon: "key", title: "Keychain", copy: "Keys and passwords stored once, used everywhere." },
-  { icon: "server", title: "Self-hostable", copy: "Run the sync server yourself, or use Qubit Cloud." },
-];
 
 const Checks = ({ items }: { items: string[] }) => (
   <ul className="checks">
@@ -27,7 +17,13 @@ const Checks = ({ items }: { items: string[] }) => (
 
 export default function Pricing() {
   return (
-    <section className="tile plans-row" id="pricing" aria-label="Pricing and features">
+    <section className="tile plans-row" id="pricing" aria-labelledby="pricing-title">
+      <header className="band-head">
+        <h2 className="display" id="pricing-title">
+          Free for you. Simple for teams.
+        </h2>
+        <p className="lede">Self-host the sync server and Business is free on your own hardware.</p>
+      </header>
       <div className="plans">
         <article className="plan plan-free" aria-labelledby="plan-free">
           <h3 id="plan-free">Free</h3>
@@ -57,15 +53,6 @@ export default function Pricing() {
           <p className="plus">Everything in Free, plus</p>
           <Checks items={business} />
         </article>
-      </div>
-      <div className="features" aria-label="Features">
-        {features.map((f) => (
-          <div key={f.title}>
-            <Icon name={f.icon} />
-            <h3>{f.title}</h3>
-            <p>{f.copy}</p>
-          </div>
-        ))}
       </div>
     </section>
   );
