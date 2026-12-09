@@ -3,7 +3,7 @@ import { image } from "@/lib/site/images";
 export default function Intro() {
   const pods = image("shot-pods-dark.webp");
   return (
-    <section className="tile dark intro" aria-label="About Qubit">
+    <section className="tile dark intro" id="features" aria-label="About Qubit">
       <div className="intro-copy">
         <p className="lede">
           <b>Qubit is a native app for the clusters and servers you run.</b> Browse every Kubernetes resource, stream logs and open a shell in
