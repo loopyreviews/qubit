@@ -54,15 +54,17 @@ export default function Home() {
         }}
       />
       <Base home>
-        <main>
+        <main className="home-main">
           <Hero />
-          <Intro />
-          <Pitch />
-          <SelfHost />
-          <Gallery />
-          <Vault />
-          <Pricing />
-          <Compare />
+          <div className="home-rest">
+            <Intro />
+            <Pitch />
+            <SelfHost />
+            <Gallery />
+            <Vault />
+            <Pricing />
+            <Compare />
+          </div>
         </main>
       </Base>
     </>
