@@ -1,0 +1,182 @@
+---
+title: "Kubernetes Jobs and CronJobs: run, schedule and clean up"
+headline: "Kubernetes Jobs and CronJobs, with kubectl examples"
+description: "How Kubernetes Jobs and CronJobs work: completions, retries and deadlines, cron schedules and time zones, running a CronJob by hand, reading logs and cleanup."
+date: "2026-12-08"
+gradient: "peach"
+cover: "k8s-workload-logs"
+faq:
+  - q: "How do I run a Kubernetes CronJob manually?"
+    a: "Create a Job from it: kubectl create job backup-manual-1 --from=cronjob/backup -n shop. The new Job uses the CronJob's job template and runs at once, without changing the schedule."
+  - q: "How long does Kubernetes keep finished Jobs?"
+    a: "A Job you create yourself stays until you delete it, unless it sets ttlSecondsAfterFinished. A CronJob keeps the last 3 successful Jobs and the last failed one by default, set by successfulJobsHistoryLimit and failedJobsHistoryLimit."
+  - q: "What time zone does a CronJob schedule use?"
+    a: "Without .spec.timeZone, the schedule is read in the kube-controller-manager's local time zone. Set timeZone to an IANA name such as Etc/UTC or Europe/Berlin to pin it. CRON_TZ= or TZ= inside the schedule string is rejected."
+---
+
+A Deployment keeps pods running forever. A **Job** runs pods until a task finishes, such as a database migration or a nightly import. A **CronJob** creates Jobs on a schedule. Both live in the `batch/v1` API group, and once you know a handful of fields they behave predictably.
+
+## A minimal Job
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-migrate
+  namespace: shop
+spec:
+  backoffLimit: 4
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: ghcr.io/acme/web:1.8.2
+          command: ["./bin/migrate", "up"]
+```
+
+```bash
+kubectl apply -f db-migrate.yaml
+kubectl get jobs -n shop
+kubectl wait --for=condition=complete job/db-migrate -n shop --timeout=10m
+```
+
+That wait only watches for success. If the Job fails, for example with `BackoffLimitExceeded`, the `complete` condition never appears and the command sits out the full 10 minutes before reporting a timeout. Run `kubectl describe job db-migrate -n shop` when it times out, or check for `--for=condition=failed` as well in scripts.
+
+For a one-off with no YAML file, `kubectl create job` takes an image and a command:
+
+```bash
+kubectl create job hello -n shop --image=busybox -- date
+```
+
+`restartPolicy` must be `Never` or `OnFailure`. With `Never`, each failure leaves a failed pod behind and the Job starts a new one. With `OnFailure`, the kubelet restarts the container inside the same pod.
+
+## Completions and parallelism
+
+Two fields decide how much work a Job does:
+
+- `completions`: how many pods must succeed before the Job is complete. Unset, it defaults to 1.
+- `parallelism`: how many pods may run at the same time. Unset, it defaults to 1. Setting it to 0 pauses the Job.
+
+```yaml
+spec:
+  completions: 10
+  parallelism: 3
+  completionMode: Indexed
+```
+
+This runs 10 successful pods, at most 3 at once. With `completionMode: Indexed`, each pod gets an index from 0 to 9 in the `JOB_COMPLETION_INDEX` environment variable, so it can pick its own slice of the work. For a work queue, where pods pull items until the queue is empty, leave `completions` unset and set only `parallelism`.
+
+## Retries, deadlines and cleanup
+
+`backoffLimit` is how many retries the Job gets before it's marked failed. It defaults to 6. Failed pods are recreated with an exponential delay of 10s, 20s, 40s and so on, capped at ten minutes (older versions of the docs said six), so a Job at its fifth retry can sit idle for a while.
+
+`activeDeadlineSeconds` is a wall-clock limit for the whole Job, and it wins over `backoffLimit`. When the deadline passes, Kubernetes terminates the running pods and marks the Job `Failed` with reason `DeadlineExceeded`, even if retries remain.
+
+`ttlSecondsAfterFinished` lets the TTL controller delete the Job, and its pods with it, that many seconds after it succeeds or fails. `0` deletes it as soon as it finishes. Without it, finished Jobs stay until you delete them:
+
+```bash
+kubectl delete job db-migrate -n shop
+```
+
+Deleting a Job deletes the pods it created.
+
+## CronJob schedules
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+  namespace: shop
+spec:
+  schedule: "30 2 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: backup
+              image: ghcr.io/acme/backup:2.1.0
+              args: ["--target", "s3://acme-backups/shop"]
+```
+
+`schedule` uses the five cron fields: minute, hour, day of month, month and day of week (0 to 6, Sunday is 0). Steps such as `*/15` work, and so do macros:
+
+| Schedule | Runs |
+| --- | --- |
+| `*/15 * * * *` | every 15 minutes |
+| `0 3 * * 1` | Mondays at 03:00 |
+| `0 0 1 * *` or `@monthly` | midnight on the first of each month |
+| `0 * * * *` or `@hourly` | on the hour |
+
+Without `timeZone`, the schedule follows the local time zone of the kube-controller-manager, which on a managed cluster you may not know. Set `timeZone` to an IANA name. Writing `CRON_TZ=` or `TZ=` in the schedule string fails validation.
+
+The CronJob name can be at most 52 characters, because the controller appends 11 characters to name each Job.
+
+## Overlaps, missed runs and suspend
+
+`concurrencyPolicy` decides what happens when a run is due while the last one is still going:
+
+- `Allow`, the default, starts another Job alongside it.
+- `Forbid` skips the new run.
+- `Replace` stops the running Job and starts the new one.
+
+`startingDeadlineSeconds` is how late a missed run may still start, for example after a controller restart. Runs later than that are skipped. Kubernetes also says a CronJob creates a Job only approximately once per schedule, and in rare cases two or none, so write the task so running it twice does no harm.
+
+To pause a CronJob without deleting it:
+
+```bash
+kubectl patch cronjob backup -n shop -p '{"spec":{"suspend":true}}'
+kubectl patch cronjob backup -n shop -p '{"spec":{"suspend":false}}'
+```
+
+Suspending stops future runs. Jobs that already started keep going.
+
+`successfulJobsHistoryLimit` (default 3) and `failedJobsHistoryLimit` (default 1) decide how many finished Jobs the CronJob keeps. Set them to 0 to keep none, though then you lose the logs of the last failure too.
+
+## kubectl create job from a CronJob
+
+To run a CronJob now, outside its schedule, create a Job from it:
+
+```bash
+kubectl create job backup-manual-1 --from=cronjob/backup -n shop
+```
+
+The new Job copies the CronJob's `jobTemplate`. It's useful to test a CronJob right after you deploy it, or to rerun a night's backup that failed. The schedule is untouched.
+
+## Logs of a Job
+
+```bash
+kubectl logs job/db-migrate -n shop
+kubectl logs job/db-migrate -n shop -f
+```
+
+`kubectl logs job/...` picks one of the Job's pods. For a parallel Job, select all of them by the label the Job controller adds:
+
+```bash
+kubectl get pods -n shop -l batch.kubernetes.io/job-name=db-migrate
+kubectl logs -n shop -l batch.kubernetes.io/job-name=db-migrate --prefix --all-containers
+```
+
+With `restartPolicy: Never`, failed attempts stay as separate pods, so you can read each one's logs. With `OnFailure`, add `--previous` to see the container run before the last restart. When a Job fails, `kubectl describe job` shows why in its conditions and events, such as `BackoffLimitExceeded` or `DeadlineExceeded`. More on pulling logs from many pods in [kubectl logs for multiple pods](/blog/kubectl-logs-multiple-pods).
+
+## Jobs and CronJobs in Qubit
+
+[Qubit](/) lists both under **Workloads › Jobs** and **Workloads › CronJobs**.
+
+- Right-click a CronJob for **Run Now**, which starts a Job from it the way `kubectl create job --from` does. The Job is named after the CronJob with `-manual-` and a short random suffix.
+- **Suspend** and **Resume** in the same menu pause and restart its schedule.
+- Open **Logs** on a Job to see all of its pods at once, merged by time and tagged by pod.
+- **Xray** shows each CronJob with the Jobs and pods under it, coloured by health.
+
+<Shot name="k8s-workload-logs" g="peach" alt="Logs from several pods in Qubit, merged by time and tagged by pod">A workload's pods in one log stream, tagged by pod.</Shot>

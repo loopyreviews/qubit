@@ -9,6 +9,10 @@ icon: arrow-up-circle
     The database and the secret key. See [Backups](/docs/self-hosting/backups).
   </Step>
   <Step title="Pull the new image and restart">
+    With Docker, run the new tag with the same volume and environment. With Compose, set
+    `QUBIT_VERSION` in `deploy/.env`, then run `docker compose -f deploy/docker-compose.yml pull` and
+    `up -d`. With the Helm chart, run `helm upgrade` with a new `image.tag`.
+
     Migrations run at startup. On PostgreSQL they take an advisory lock, so replicas starting at once
     are safe: one migrates, the others wait.
 
@@ -17,16 +21,34 @@ icon: arrow-up-circle
   </Step>
   <Step title="Check readiness">
     `/readyz` answers 200 when the database is reachable and the secret key matches it.
+    `qubit-server --version` prints the version you're running.
   </Step>
 </Steps>
 
-Tags are the full git commit SHA of each build of `main`, plus `latest`. Pin a SHA, and move it on
-purpose.
+## Image tags
+
+Every build of `main` is tagged with its full git commit SHA, and moves `latest`. A release also
+pushes its version, such as `0.5.0`, and its minor line, such as `0.5`; a prerelease pushes only its
+full version. Pin a SHA or a full version, and move it on purpose. `latest` changes under you with
+every build.
+
+## The server doesn't come back
+
+The server migrates before it listens, so `/healthz` doesn't answer until migrations finish. The
+Helm chart's startup probe waits up to two minutes. For a large database, run `qubit-server migrate`
+as a Job before the rollout, so the new pods start against a migrated schema.
+
+If a migration fails, the server exits with `database migration failed` and the reason. Read the
+log, fix the cause, and start it again.
+
+If `/readyz` answers 503 after an upgrade, its body says why: the database is unreachable, or the
+secret key doesn't match. See [Rotating the secret key](/docs/self-hosting/rotating-the-secret-key#if-something-goes-wrong).
 
 ## Rolling back
 
-Migrations only go forward. To go back to an older image after a schema change, restore the backup
-you took first.
+Migrations only go forward. An older image won't start against a database that a newer one has
+migrated past what it knows. To go back after a schema change, restore the backup you took first, then run the older
+image. Anything written since the backup is lost, so roll back soon or not at all.
 
 ## SQLite
 

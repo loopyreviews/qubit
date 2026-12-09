@@ -108,7 +108,13 @@ try {
     check("/ serves the marketing page, Sign in in its header", r.status === 200 && /class="btn btn-sm btn-mac nav-cta" href="\/signin"/.test(html));
     check("/ keeps the marketing CSP (nonce scripts, no wasm, connect-src only to itself)", /script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/.test(csp) && !csp.includes("wasm") && !csp.includes("unsafe") && csp.includes("connect-src 'self'") && !/connect-src [^;]*(https?:|\*)/.test(csp));
     check("/ Get Business goes to /signin?next=billing", html.includes('href="/signin?next=billing"'));
-    check("/ links the docs and the blog's posts", html.includes('href="/docs"') && html.includes('class="post-card" href="/blog/qubit-vs-termius"'));
+    check("/ links the docs and the blog's posts", html.includes('href="/docs"') && html.includes('class="post-card" href="/blog/qubit-vs-'));
+    // "Compare Qubit" lists comparisons only; the how-tos are on the blog.
+    const compareTile = html.slice(html.indexOf('id="compare"'), html.indexOf("</section>", html.indexOf('id="compare"')));
+    const compareLinks = [...compareTile.matchAll(/href="\/blog\/([^"]+)"/g)].map((m) => m[1]);
+    check("/ Compare Qubit lists only comparisons", compareLinks.length > 0 && compareLinks.every((id) => id.startsWith("qubit-vs-")), compareLinks.join(" "));
+    const landing = await (await get("/kubernetes-ide")).text();
+    check("a landing page's Compare Qubit cards are comparisons only", landing.includes('class="post-card" href="/blog/qubit-vs-') && !/class="post-card" href="\/blog\/(?!qubit-vs-)/.test(landing));
   }
 
   // fetch() won't send a Host header of our choosing; node:http will.
@@ -201,6 +207,26 @@ try {
   {
     const sitemap = await (await get("/sitemap.xml")).text();
     check("the sitemap lists every post", sitemap.includes("https://usequbit.app/blog/qubit-vs-teleport") && sitemap.includes("<loc>https://usequbit.app/blog</loc>"));
+    // Every comparison and landing page is in the sitemap and both llms files.
+    const pages = [
+      ...(await readdir(join(WEBSITE, "src/content/blog"))).filter((f) => f.endsWith(".mdx")).map((f) => `/blog/${f.slice(0, -4)}`),
+      ...(await readdir(join(WEBSITE, "src/content/landing"))).filter((f) => f.endsWith(".mdx")).map((f) => `/${f.slice(0, -4)}`),
+    ];
+    const llms = await (await get("/llms.txt")).text();
+    const llmsFull = await (await get("/llms-full.txt")).text();
+    for (const page of pages) {
+      const url = `https://usequbit.app${page}`;
+      check(`${page} is in the sitemap and both llms files`, sitemap.includes(`<loc>${url}</loc>`) && llms.includes(`](${url})`) && llmsFull.includes(`URL: ${url}\n`));
+    }
+    const post = await (await get("/blog/qubit-vs-freelens")).text();
+    check("a post with questions has FAQPage JSON-LD and a Questions heading", post.includes('"@type":"FAQPage"') && post.includes('id="questions"'));
+    // Cloudflare's email obfuscation would turn `deploy@bastion.example.com` into "[email protected]".
+    const tunnel = await (await get("/blog/ssh-tunnel")).text();
+    const article = tunnel.slice(tunnel.indexOf("<article"), tunnel.lastIndexOf("</article>"));
+    check(
+      "how-to commands keep user@host out of Cloudflare's email matcher",
+      article.includes("bastion.example.com") && !/[\w.%+-]@[\w-]+\.[A-Za-z]/.test(article),
+    );
     const feed = await get("/blog/feed.xml");
     check("the blog has an RSS feed", feed.status === 200 && (await feed.text()).includes("<rss"));
   }

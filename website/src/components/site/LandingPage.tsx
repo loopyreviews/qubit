@@ -7,7 +7,7 @@
 import type { Metadata } from "next";
 import { Fragment } from "react";
 import { ORIGIN } from "@/lib/site/config";
-import { getLandingPage, getPosts } from "@/lib/site/content";
+import { getComparisons, getLandingPage } from "@/lib/site/content";
 import { pageMetadata } from "@/lib/site/meta";
 import Article from "./Article";
 import JsonLd from "./JsonLd";
@@ -25,7 +25,7 @@ export async function landingMetadata(slug: string): Promise<Metadata> {
 }
 
 export default async function LandingPage({ slug }: { slug: string }) {
-  const [page, posts] = await Promise.all([load(slug), getPosts()]);
+  const [page, posts] = await Promise.all([load(slug), getComparisons()]);
   const { headline, description, gradient, cover, coverAlt, faq } = page.data;
   const path = `/${page.id}`;
   return (

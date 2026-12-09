@@ -1,0 +1,49 @@
+---
+title: "Lens alternative"
+headline: "A free, open-source Lens alternative for Mac, Windows and Linux"
+description: "Looking for a Lens alternative? Qubit is a native Kubernetes app that reads your kubeconfig, is free at any company size and open source, and adds SSH. How it compares with Lens, OpenLens, Freelens, Aptakube, Headlamp and k9s."
+date: "2026-12-07"
+gradient: "peach"
+cover: "k8s-overview"
+coverAlt: "Qubit's Kubernetes cluster overview"
+faq:
+  - q: "What is the best free Lens alternative?"
+    a: "Qubit is a free, open-source, native Lens alternative for macOS, Windows and Linux that adds SSH. Freelens is the community fork of OpenLens if you want the Lens app itself; Headlamp and k9s are free too."
+  - q: "Is OpenLens still updated?"
+    a: "No. Its README says Lens closed its source code and asks users not to expect more updates. Freelens and Qubit are maintained, free and open source."
+  - q: "Do I need a Lens license at work?"
+    a: "Lens is free for individuals and companies under $10 million in revenue or funding; above that, each engineer needs a paid seat. Qubit's Kubernetes side is free at any company size."
+  - q: "Is there a GUI version of k9s?"
+    a: "Qubit reads your k9s plugins and hotkeys, takes aliases in k9s's format, and takes k9s commands after :, so it works as a k9s with a GUI: the same keyboard flow with charts, an inspector and a mouse."
+  - q: "Will my clusters move over from Lens?"
+    a: "Yes, with no work. Lens and Qubit both read your kubeconfig, so every context shows up in Qubit when you open it."
+---
+
+Lens made Kubernetes approachable, but it is no longer the obvious pick: the open-source version was retired, OpenLens stopped getting updates, and larger companies need a paid seat for every engineer. Qubit is a Lens alternative built from scratch as a native app. It is free at any company size, open source under the MIT license, and runs on macOS, Windows and Linux.
+
+## Why people leave Lens
+
+- **License.** Lens is free for individuals and small companies; past $10 million in revenue or funding, each engineer needs a paid seat. Qubit's Kubernetes side is free for everyone, with no account.
+- **Speed.** Lens is an Electron app. Qubit is written in Rust and drawn on the GPU with GPUI, so large tables filter as you type.
+- **Open source.** The open-source Lens Desktop repository has been retired. Qubit's code is on [GitHub](https://github.com/loopyreviews/qubit).
+
+## What you keep
+
+Qubit reads the same kubeconfig, exec plugins included, so your contexts are there when you open it. You get what you used in Lens: 27 resource views, Helm releases with rollback, custom resources, live metrics, logs, a shell in any container, port forwarding and YAML editing. Nothing about your clusters goes to a Qubit server.
+
+## What you gain
+
+- **SSH in the same window**: hosts, keys, SFTP and port forwards, synced through an end-to-end encrypted vault.
+- **k9s compatibility**: your plugins and hotkeys, aliases in k9s's format, and `:` commands, so Qubit doubles as a k9s with a GUI.
+- **Coding agents**: Claude Code, Codex and Muse use your clusters through the `qubit` command, with Off, Ask or Allow for each context.
+
+## Every Lens alternative, compared
+
+- [Qubit vs Lens](/blog/qubit-vs-lens): the commercial Lens Desktop.
+- [Qubit vs OpenLens](/blog/qubit-vs-openlens): the free build that stopped.
+- [Qubit vs Freelens](/blog/qubit-vs-freelens): the community fork of OpenLens.
+- [Qubit vs Aptakube](/blog/qubit-vs-aptakube): a paid Rust and Tauri GUI.
+- [Qubit vs Headlamp](/blog/qubit-vs-headlamp): the Kubernetes SIG's web and desktop UI.
+- [Qubit vs k9s](/blog/qubit-vs-k9s): the terminal UI.
+
+Get Qubit for [Mac](/kubernetes-gui-mac), [Windows](/kubernetes-gui-windows) or [Linux](/kubernetes-gui-linux).

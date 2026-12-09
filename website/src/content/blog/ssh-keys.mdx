@@ -1,0 +1,170 @@
+---
+title: "What is an SSH key?"
+headline: "SSH keys: what they are and how to generate one"
+description: "An SSH key is a public and private key pair that logs you in without a password. How to generate one with ssh-keygen, where the files live, passphrases and ssh-agent, copying it to a server, adding it to GitHub, and which key type to pick."
+date: "2026-12-08"
+gradient: "peach"
+cover: "ssh-terminal"
+faq:
+  - q: "What is the difference between the public and private SSH key?"
+    a: "The private key stays on your computer and proves who you are. The public key, the .pub file, goes on every server or service you want to log in to, and is safe to share."
+  - q: "Which SSH key type should I use?"
+    a: "Ed25519. It is fast, its keys are short, and every current SSH server and Git host accepts it. Use RSA with 3072 or 4096 bits only for old systems that don't support Ed25519."
+  - q: "Can I use the same SSH key on several computers?"
+    a: "You can copy the private key, but a separate key per computer is safer. If one laptop is lost, you remove its public key from your servers and the others keep working."
+---
+
+An SSH key is a pair of files: a private key that stays on your computer and a public key that you put on the servers you log in to. When you connect, the server sends a challenge that only the matching private key can sign, so it knows it's you without a password ever crossing the network.
+
+The public key can be shared freely. Anyone who holds the private key can log in as you, so it stays on your machine and is usually protected with a passphrase.
+
+## Generate an SSH key with ssh-keygen
+
+OpenSSH's `ssh-keygen` creates the pair. It ships with macOS, Linux and Windows 10 and later, where OpenSSH Client is an optional feature that is installed by default on current builds.
+
+```bash
+ssh-keygen -t ed25519 -C "ana@laptop"
+```
+
+- `-t ed25519` picks the key type. Recent OpenSSH releases already default to Ed25519, but naming it makes the command behave the same everywhere.
+- `-C` sets the comment at the end of the public key. Without it, ssh-keygen uses `user@host`. Many people put their email there; it only helps you recognise the key later.
+
+ssh-keygen asks where to save the key and for a passphrase. Press Enter to accept the default file name, then type a passphrase (more on that below). It prints the key's fingerprint, which you can show again at any time:
+
+```bash
+ssh-keygen -lf ~/.ssh/id_ed25519.pub
+```
+
+## Where the key files are
+
+| System | Private key | Public key |
+| --- | --- | --- |
+| macOS, Linux | `~/.ssh/id_ed25519` | `~/.ssh/id_ed25519.pub` |
+| Windows (OpenSSH) | `C:\Users\ana\.ssh\id_ed25519` | `C:\Users\ana\.ssh\id_ed25519.pub` |
+
+Other types use their own names: `id_rsa`, `id_ecdsa`. ssh tries these default files on its own. For a key with any other name, point to it with `-i` or `IdentityFile` in [your SSH config file](/blog/ssh-config-file).
+
+The private key must be readable by you alone, or ssh refuses to use it with `UNPROTECTED PRIVATE KEY FILE`. ssh-keygen creates it that way. If you copied it from somewhere, fix it with:
+
+```bash
+chmod 700 ~/.ssh
+chmod 600 ~/.ssh/id_ed25519
+```
+
+## Passphrases and ssh-agent
+
+A passphrase encrypts the private key on disk, so a copied file is useless without it. To add or change one on an existing key, without changing the key itself:
+
+```bash
+ssh-keygen -p -f ~/.ssh/id_ed25519
+```
+
+Typing the passphrase on every connection gets old. ssh-agent holds the decrypted key in memory for your session, and ssh asks it first:
+
+```bash
+eval "$(ssh-agent -s)"     # start an agent if none is running
+ssh-add ~/.ssh/id_ed25519  # unlock the key once
+ssh-add -l                 # list the keys the agent holds
+```
+
+Most Linux desktops start an agent for you at login.
+
+**macOS** runs an agent already and can keep the passphrase in your login keychain. Add this to `~/.ssh/config`:
+
+```
+Host *
+    AddKeysToAgent yes
+    UseKeychain yes
+    IdentityFile ~/.ssh/id_ed25519
+```
+
+Then store the passphrase once with `ssh-add --apple-use-keychain ~/.ssh/id_ed25519`. `UseKeychain` only exists in Apple's build of OpenSSH. If you share the config file with Linux machines, put `IgnoreUnknown UseKeychain` above it so their ssh doesn't reject the file.
+
+**Windows** includes an ssh-agent service that is disabled by default. In PowerShell as administrator:
+
+```powershell
+Get-Service ssh-agent | Set-Service -StartupType Automatic
+Start-Service ssh-agent
+ssh-add $env:USERPROFILE\.ssh\id_ed25519
+```
+
+## Copy the public key to a server
+
+[`ssh-copy-id`](/blog/ssh-copy-id) logs in with your password once and appends your public key to the server's `~/.ssh/authorized_keys`, creating the folder and file if needed:
+
+```bash
+ssh-copy-id -i ~/.ssh/id_ed25519.pub ana@server.example.com
+```
+
+Without `-i`, it installs the keys `ssh-add -L` lists, or your newest `~/.ssh/id*.pub` if the agent has none. `-p` sets the port. It skips keys that already work, so running it twice doesn't add duplicates.
+
+### Without ssh-copy-id
+
+Windows doesn't ship `ssh-copy-id`, and some servers don't allow password logins for it to use. Append the key yourself:
+
+```bash
+cat ~/.ssh/id_ed25519.pub | ssh ana@server.example.com \
+  'mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys'
+```
+
+From PowerShell, start with `type $env:USERPROFILE\.ssh\id_ed25519.pub |` instead of `cat`. Or paste the line from the `.pub` file into `~/.ssh/authorized_keys` on the server in any editor. Each key is one line.
+
+The permissions matter. With sshd's default `StrictModes yes`, the server ignores `authorized_keys` if it, `~/.ssh` or your home folder can be written by other users. `700` on `~/.ssh` and `600` on the file is safe. Then test:
+
+```bash
+ssh ana@server.example.com
+```
+
+If it still asks for a password, `ssh -v` shows which keys it offered and what the server answered.
+
+## Add an SSH key to GitHub
+
+The short version is below; [GitHub SSH keys](/blog/github-ssh-key) covers testing, multiple accounts and commit signing.
+
+1. Copy the public key: `pbcopy < ~/.ssh/id_ed25519.pub` on macOS, `clip < ~/.ssh/id_ed25519.pub` in Windows Command Prompt, or `cat ~/.ssh/id_ed25519.pub` on Linux and copy the output.
+2. On GitHub, click your profile picture, then **Settings**.
+3. Under **Access** in the sidebar, choose **SSH and GPG keys**, then **New SSH key**.
+4. Give it a **Title** such as "Work laptop", leave the type as **Authentication Key**, paste the key and choose **Add SSH key**.
+
+Test it:
+
+```bash
+ssh -T git@github.com
+```
+
+The first time, ssh asks you to trust GitHub's host key; compare the fingerprint with the ones GitHub publishes in its docs. Then you should see `Hi ana! You've successfully authenticated, but GitHub does not provide shell access.` Clone with the `git@github.com:owner/repo.git` URL from now on. If you have the GitHub CLI, `gh ssh-key add ~/.ssh/id_ed25519.pub` does steps 2 to 4 for you.
+
+## Ed25519, RSA or ECDSA
+
+| Type | Command | Use it when |
+| --- | --- | --- |
+| Ed25519 | `ssh-keygen -t ed25519` | Almost always. Short keys, fast, supported since OpenSSH 6.5 (2014). |
+| RSA | `ssh-keygen -t rsa -b 4096` | A server or device is too old for Ed25519. ssh-keygen's default size is 3072 bits. |
+| ECDSA | `ssh-keygen -t ecdsa -b 256` | A policy asks for NIST curves. Sizes are 256, 384 or 521. |
+
+RSA keys are fine; the old `ssh-rsa` signature, which uses SHA-1, is what current OpenSSH turns off by default. Clients and servers from the last several years sign with `rsa-sha2-256` or `rsa-sha2-512` instead, using the same key. DSA keys are no longer supported by current OpenSSH.
+
+## Rotate an SSH key
+
+Replace keys when someone leaves, when a laptop is lost, or on a schedule your team sets. Doing it without locking yourself out:
+
+1. Generate the new key under a new name, for example `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519_2026`.
+2. Add its public key to each server's `authorized_keys` and to GitHub, next to the old one.
+3. Point your config at the new key and check that every login works.
+4. Delete the old key's line from each `authorized_keys`, remove it from GitHub, and delete the old files.
+
+Knowing which servers have your key is the hard part. For a fleet, SSH certificates avoid the problem: servers trust a certificate authority once, and access expires with the certificate.
+
+## SSH keys in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. Its **Keychain** holds your keys:
+
+- **Generate key** makes an **ED25519**, **ECDSA P-256**, **ECDSA P-384** or **RSA 4096** key, Ed25519 by default, with a **Label** and an optional **Passphrase**. The label becomes the key's comment. **Generate key** is also in the command palette (⌘K / Ctrl+Shift+K).
+- **Import** takes a private key pasted in or chosen from a file: OpenSSH, PEM and PuTTY formats, Ed25519, ECDSA P-256 and P-384, or RSA.
+- The copy button on a key's row copies its public key, ready for `authorized_keys` or GitHub.
+- Keys are items in your vault, encrypted on your computer before they sync, and shared with your team when they're in a shared vault. A key with a passphrase is stored encrypted with it, and the passphrase is kept in the vault with the key, so connecting doesn't prompt for it.
+- Pick a key on a host or on an identity that many hosts share. Qubit also tries your ssh-agent: `SSH_AUTH_SOCK`, and on Windows the OpenSSH agent or Pageant.
+
+On Business, members can also sign in with short-lived certificates from your organization's SSH certificate authority. See [Keys and identities](/docs/app/keys) in the docs, and Qubit as an SSH client for [Mac](/ssh-client-mac), [Windows](/ssh-client-windows) and [Linux](/ssh-client-linux).
+
+<Shot name="ssh-terminal" g="peach" alt="An SSH session in Qubit's terminal">An SSH session signed in with a key from the keychain.</Shot>

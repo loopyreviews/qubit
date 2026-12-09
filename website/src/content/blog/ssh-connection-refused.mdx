@@ -1,0 +1,167 @@
+---
+title: "How to fix SSH Connection refused"
+headline: "SSH Connection refused: causes and how to fix it"
+description: "SSH Connection refused means nothing accepted the connection on that port. How to find out why: sshd not running, the wrong port, listen addresses and firewalls."
+date: "2026-12-08"
+gradient: "peach"
+cover: "ssh-terminal"
+faq:
+  - q: "What does SSH Connection refused mean?"
+    a: "Your computer reached the server's address, and the server answered that nothing accepts connections on that port. Usually sshd isn't running, is listening on another port or address, or a firewall rule rejects the connection."
+  - q: "What is the difference between Connection refused and Connection timed out?"
+    a: "Refused means a machine answered with a rejection, so the network path works. Timed out means nothing answered at all: the packets were dropped by a firewall or security group, or the address is wrong or offline."
+  - q: "How do I check if sshd is running?"
+    a: "On the server, run systemctl status ssh on Debian and Ubuntu, or systemctl status sshd on RHEL, Fedora and most other distributions. sudo ss -tlnp shows which address and port it listens on."
+---
+
+```
+ssh: connect to host app.example.com port 22: Connection refused
+```
+
+This error comes from the network, before SSH itself starts. Your computer sent a connection request to the server's address and port, and got an immediate "no" back. Something answered, so the address is reachable. Nothing on that port was willing to take the connection.
+
+Four causes cover almost every case:
+
+1. sshd isn't running, or isn't installed.
+2. sshd listens on a different port from the one you're using (see [SSH port](/blog/ssh-port)).
+3. sshd listens only on some addresses, such as `127.0.0.1`.
+4. A firewall rule rejects the connection.
+
+## Refused, timed out, or permission denied?
+
+Read the error carefully first. Each points somewhere else.
+
+| Error | What happened | Look at |
+| --- | --- | --- |
+| `Connection refused` | The host answered and rejected the connection. | sshd, the port, a rejecting firewall. |
+| `Connection timed out` / `Operation timed out` | Nothing answered. | The address, cloud security groups, firewalls that drop packets, whether the machine is up. |
+| `No route to host` | The network says the host can't be reached. | The address, the host being down, routing. |
+| `Could not resolve hostname` | DNS failed. | The name, `/etc/hosts`, DNS. |
+| `Permission denied (publickey)` | TCP and SSH worked; the login failed. | Keys and users. See [Permission denied (publickey)](/blog/ssh-permission-denied-publickey). |
+| `kex_exchange_identification: Connection closed by remote host` | sshd accepted, then hung up. | sshd's log, `MaxStartups`, fail2ban, a proxy on the port. |
+
+## 1. Confirm what ssh is connecting to
+
+Run `ssh -v` and read the first lines:
+
+```bash
+ssh -v deploy@app.example.com
+```
+
+```
+debug1: Connecting to app.example.com [203.0.113.10] port 22.
+debug1: connect to address 203.0.113.10 port 22: Connection refused
+ssh: connect to host app.example.com port 22: Connection refused
+```
+
+Check the address and the port. A `Host` block in your [SSH config file](/blog/ssh-config-file) may set a `HostName` or `Port` you forgot about, and DNS may still point at an old server. `ssh -G app.example.com | grep -E '^(hostname|port) '` prints what ssh will use.
+
+## 2. Test the port without SSH
+
+From your computer:
+
+```bash
+nc -vz app.example.com 22
+```
+
+On Windows, in PowerShell:
+
+```powershell
+Test-NetConnection app.example.com -Port 22
+```
+
+`TcpTestSucceeded : True` (or `succeeded` from `nc`) means the port is open and the problem is elsewhere. A refusal here confirms it's the server or a firewall. Try another port you know is open, such as 443 on a web server, to check you're reaching the right machine.
+
+## 3. Check that sshd is running
+
+On the server, through your cloud provider's console or another login:
+
+```bash
+systemctl status ssh      # Debian, Ubuntu
+systemctl status sshd     # RHEL, Fedora, Rocky, Arch, most others
+```
+
+If it's inactive, start it and make it start at boot:
+
+```bash
+sudo systemctl enable --now ssh     # or sshd
+```
+
+If the unit doesn't exist, the SSH server isn't installed. Desktop installs and minimal images often ship only the client (on Ubuntu, see [enable SSH on Ubuntu](/blog/enable-ssh-ubuntu)):
+
+```bash
+sudo apt install openssh-server     # Debian, Ubuntu
+sudo dnf install openssh-server     # RHEL, Fedora
+```
+
+If sshd fails to start, the reason is usually a typo in its config. Check it:
+
+```bash
+sudo sshd -t
+sudo journalctl -u ssh -u sshd -n 50
+```
+
+On Windows Server and Windows 11, the server is the `sshd` service. `Get-Service sshd` shows its state, and `Start-Service sshd` starts it. It's an optional feature, so install **OpenSSH Server** first if the service doesn't exist.
+
+## 4. Check the port and listen address
+
+See where sshd is actually listening:
+
+```bash
+sudo ss -tlnp | grep -E 'sshd|systemd'
+```
+
+```
+LISTEN 0  128  0.0.0.0:2222  0.0.0.0:*  users:(("sshd",pid=812,fd=3))
+LISTEN 0  128     [::]:2222     [::]:*  users:(("sshd",pid=812,fd=4))
+```
+
+Here sshd listens on port 2222 on every address, so connect with `ssh -p 2222`. Compare with sshd's settings:
+
+```bash
+sudo sshd -T | grep -E '^(port|listenaddress) '
+```
+
+- **A different `Port`.** Connect with `-p`, or add a `Port` line for the host in `~/.ssh/config`.
+- **`ListenAddress 127.0.0.1`**, or an address on another interface. sshd only accepts connections there. Remove the line or add the address you connect to, then restart sshd.
+- **Only IPv4 or only IPv6.** If your client reaches the server over IPv6 and sshd listens on `0.0.0.0` alone, that's refused too. `ssh -4` forces IPv4 to test.
+
+On Ubuntu 22.10 and later, sshd is started by `ssh.socket`, and the socket decides the port. After changing `Port` or `ListenAddress`, run `sudo systemctl daemon-reload` and `sudo systemctl restart ssh.socket`, or the old port stays open.
+
+## 5. Check the firewall
+
+A firewall that **rejects** connections produces `Connection refused`. One that **drops** them produces a timeout. Check the host's own firewall:
+
+```bash
+sudo ufw status                       # Ubuntu
+sudo ufw allow OpenSSH                # or: sudo ufw allow 2222/tcp
+
+sudo firewall-cmd --list-all          # RHEL, Fedora
+sudo firewall-cmd --permanent --add-service=ssh && sudo firewall-cmd --reload
+
+sudo nft list ruleset | grep -n 22    # nftables directly
+```
+
+If you moved sshd to another port, the firewall rule has to move with it. On SELinux systems, the new port also needs `sudo semanage port -a -t ssh_port_t -p tcp 2222`, or sshd won't be allowed to bind to it.
+
+**fail2ban** and similar tools ban addresses after failed logins, often with a reject rule, so a working setup can start refusing you after a few bad attempts. `sudo fail2ban-client status sshd` lists banned addresses, and `sudo fail2ban-client set sshd unbanip 198.51.100.7` lifts one.
+
+Cloud firewalls, such as AWS security groups and Google Cloud firewall rules, usually drop traffic they don't allow. A missing rule for port 22 there gives a timeout, so look at them when the error is `timed out`.
+
+## 6. Other places a refusal comes from
+
+- **A container or VM.** A Docker container's port 22 isn't reachable from outside unless it's published (`-p 2222:22`). The same goes for port forwarding into a local VM.
+- **A router or NAT.** Forwarding a public port to an internal machine has to name the right internal address and port.
+- **The wrong machine.** A reused IP address or an old DNS record can point you at a host that has never run sshd.
+
+## Connection errors in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. When it can't open a connection, the terminal tab shows the reason with the address it tried, along the lines of `Could not connect to app.example.com:22 (203.0.113.10:22: Connection refused (os error 61))`.
+
+- Qubit tries every address the name resolves to, in order, and reports the last error. A refusal comes back immediately. A connection attempt that gets no answer gives up after 10 seconds and says `timed out after 10s`, which tells you to look at firewalls and security groups instead.
+- With a **Jump host**, a failure past the bastion reads `Jump host could not reach ...`, so you know the bastion itself is fine.
+- The **Port** field on the host is the first thing to check after a refusal. **Copy ssh command** gives you the equivalent `ssh` command line, with `-p` and `-J` as needed, to run with `-v` in a terminal.
+
+See [Hosts](/docs/app/hosts) in the docs, and [SSH jump hosts](/blog/ssh-jump-host) for servers you can only reach through a bastion.
+
+<Shot name="ssh-terminal" g="peach" alt="An SSH session in Qubit's terminal">The tab shows each step of the connection, and the error when one fails.</Shot>

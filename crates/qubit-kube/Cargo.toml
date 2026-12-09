@@ -7,6 +7,7 @@ publish.workspace = true
 description = "Fast async native Rust Kubernetes client, watcher, log streamer, exec runner, and Helm decoder."
 
 [dependencies]
+log = "0.4"
 anyhow.workspace = true
 base64.workspace = true
 flate2.workspace = true

@@ -1,6 +1,7 @@
 //! Kubernetes port forwards: right-click a service, workload or pod → Port forward, and it is
 //! reachable at `<name>.<namespace>.qubit` on its own loopback address (127.77.0.x) once the
-//! one-time macOS helper is set up, or on 127.0.0.1 until then. Forwards follow their pods
+//! one-time macOS helper is set up, or on 127.0.0.1 until then. On macOS the address is added to
+//! lo0 when the forward starts and removed when it stops. Forwards follow their pods
 //! (see `qubit_kube::forward`), so a rollout never breaks one.
 
 use crate::workspace::{Workspace, tokio_rt};
@@ -108,6 +109,10 @@ impl Workspace {
         if let Some(ix) = self.forwards.list.iter().position(|f| f.id == id) {
             let f = self.forwards.list.remove(ix);
             self.forwards.dns.remove(&f.plan.host());
+            let ip = f.ip;
+            // Stop listening first, then take the address off lo0.
+            drop(f);
+            loopback::release(ip);
         }
         cx.notify();
     }
@@ -202,13 +207,35 @@ impl Workspace {
         self.ensure_forward_ticker(cx);
         let is_demo = self.is_demo_active();
         let (tx, rx) = futures::channel::oneshot::channel();
+        // Queued now, so a stop that comes before the task runs is handled after it.
+        let claim = loopback::claim(ip);
         tokio_rt().spawn(async move {
-            let _ = tx.send(start_forward(&context, is_demo, plan, ip).await);
+            // Without its alias the forward listens on 127.0.0.1 and has no .qubit name.
+            #[cfg(target_os = "macos")]
+            let ip = match tokio::task::spawn_blocking(move || claim.wait()).await {
+                Ok(Ok(())) => ip,
+                Ok(Err(e)) => {
+                    log::warn!("loopback alias {ip}: {e:#}");
+                    Ipv4Addr::LOCALHOST
+                }
+                Err(e) => {
+                    log::warn!("loopback alias {ip}: {e}");
+                    Ipv4Addr::LOCALHOST
+                }
+            };
+            #[cfg(not(target_os = "macos"))]
+            let _ = claim;
+            let _ = tx.send((ip, start_forward(&context, is_demo, plan, ip).await));
         });
         cx.spawn(async move |this, cx| {
-            let Ok(res) = rx.await else { return };
+            let Ok((ip, res)) = rx.await else { return };
             let _ = this.update(cx, |ws, cx| {
                 let Some(f) = ws.forwards.list.iter_mut().find(|f| f.id == id) else { return };
+                if f.ip != ip {
+                    // Its alias couldn't be added: drop the name, so setup moves it later.
+                    ws.forwards.dns.remove(&f.plan.host());
+                    f.ip = ip;
+                }
                 match res {
                     Ok(h) => {
                         f.handle = Some(h);

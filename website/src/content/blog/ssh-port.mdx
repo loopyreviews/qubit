@@ -1,0 +1,186 @@
+---
+title: "What port does SSH use?"
+headline: "SSH port: the default, using another one and changing it"
+description: "SSH uses TCP port 22 by default. How to connect on another port, change the port sshd listens on, update firewalls and SELinux, and check which port is open."
+date: "2026-12-08"
+gradient: "mint"
+cover: "ssh-terminal"
+faq:
+  - q: "What is the default SSH port?"
+    a: "TCP port 22. Both the ssh client and the sshd server use 22 unless the Port option says otherwise, in ~/.ssh/config on the client or sshd_config on the server."
+  - q: "How do I SSH to a different port?"
+    a: "Pass -p with the port number, for example ssh -p 2222 server.example.com. To save it, add a Port line under the host's entry in ~/.ssh/config. For scp and sftp the flag is a capital -P."
+  - q: "Does changing the SSH port make a server more secure?"
+    a: "Only a little. It cuts the number of automated login attempts in your logs, but a port scan finds sshd on any port in seconds. Key-only logins and an up-to-date sshd are what keep a server safe."
+---
+
+SSH uses **TCP port 22** by default. The ssh client connects to 22 unless you tell it otherwise, and `sshd` listens on 22 unless its config says otherwise. Both sides can be changed, and both have to agree.
+
+## Connect to SSH on another port
+
+When a server's sshd listens on a different port, give the client `-p`:
+
+```bash
+ssh -p 2222 deploy@server.example.com
+```
+
+You can also put the port in the destination as a URI:
+
+```bash
+ssh ssh://deploy@server.example.com:2222
+```
+
+Typing the port every time gets old. Save it in your [SSH config file](/blog/ssh-config-file):
+
+```
+Host nas
+    HostName 192.168.1.20
+    Port 2222
+    User admin
+```
+
+Now `ssh nas` connects to port 2222. scp and sftp read the same file, so `scp backup.tar nas:` works too. On their command lines the flag is a capital `-P`, because `-p` already means "preserve times" in scp:
+
+```bash
+scp -P 2222 backup.tar deploy@server.example.com:
+sftp -P 2222 deploy@server.example.com
+```
+
+To check which port ssh will use for a host after your config is applied:
+
+```bash
+ssh -G nas | grep '^port '
+```
+
+## Change the port sshd listens on
+
+Make sure you can still get in if something goes wrong: keep your current session open, or have console access from your cloud provider.
+
+**1. Set the port.** Edit `/etc/ssh/sshd_config`, or add a file in `/etc/ssh/sshd_config.d/` if your distribution includes that folder (Ubuntu and Debian do):
+
+```
+Port 2222
+```
+
+`Port` can appear more than once. During a move, listen on both and drop 22 once the new port works:
+
+```
+Port 22
+Port 2222
+```
+
+**2. Check the config.** A typo stops sshd from starting, so test before restarting:
+
+```bash
+sudo sshd -t
+```
+
+No output means no errors.
+
+**3. Open the firewall.** Allow the new port before you restart, or you lock yourself out.
+
+```bash
+# Ubuntu, Debian with ufw
+sudo ufw allow 2222/tcp
+
+# RHEL, Fedora, Rocky with firewalld
+sudo firewall-cmd --permanent --add-port=2222/tcp
+sudo firewall-cmd --reload
+```
+
+Cloud firewalls, such as AWS security groups, need the new port too.
+
+**4. Tell SELinux.** On RHEL, Fedora and other systems with SELinux enforcing, sshd may only bind to ports labelled `ssh_port_t`. Add the new one:
+
+```bash
+sudo semanage port -a -t ssh_port_t -p tcp 2222
+```
+
+Without it, sshd fails to start on the new port with a permission error in the journal.
+
+**5. Restart sshd.** On most systems:
+
+```bash
+sudo systemctl restart sshd     # RHEL, Fedora, Arch
+sudo systemctl restart ssh      # Debian, Ubuntu 22.04 and earlier
+```
+
+### Ubuntu 22.10 and later: ssh.socket
+
+Newer Ubuntu releases start sshd through systemd socket activation. systemd holds the listening socket in `ssh.socket`, and starts sshd when a connection arrives. Restarting `ssh.service` alone doesn't change the port. On Ubuntu 24.04 and later the socket's port comes from `sshd_config` through a systemd generator, so reload systemd and restart the socket:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart ssh.socket
+```
+
+On 22.10, 23.04 and 23.10, the socket takes its port from systemd instead, and an upgrade moved any `Port` and `ListenAddress` lines into `/etc/systemd/system/ssh.socket.d/addresses.conf`. Set the port in that file, creating it if needed. The empty `ListenStream=` line clears the default port 22:
+
+```
+[Socket]
+ListenStream=
+ListenStream=2222
+```
+
+Then run the same two commands. See [Enable SSH on Ubuntu](/blog/enable-ssh-ubuntu) for the rest of the setup.
+
+**6. Test from another terminal** before closing your old session:
+
+```bash
+ssh -p 2222 deploy@server.example.com
+```
+
+Once it works, remove `Port 22` if you kept it, and close port 22 in the firewall.
+
+## Check which port sshd is listening on
+
+On the server:
+
+```bash
+sudo ss -tlnp | grep -E 'sshd|systemd'
+```
+
+```
+LISTEN 0  128  0.0.0.0:2222  0.0.0.0:*  users:(("sshd",pid=812,fd=3))
+LISTEN 0  128     [::]:2222     [::]:*  users:(("sshd",pid=812,fd=4))
+```
+
+With socket activation, the process shown is `systemd` instead of `sshd`. To see the port sshd's own config resolves to:
+
+```bash
+sudo sshd -T | grep -E '^(port|listenaddress) '
+```
+
+From your computer, test whether the port is reachable at all:
+
+```bash
+nc -vz server.example.com 2222
+```
+
+If ssh reports `Connection refused`, nothing accepted the connection on that port. [SSH Connection refused](/blog/ssh-connection-refused) goes through the causes.
+
+## Is changing the SSH port worth it?
+
+Moving off port 22 does one thing well: it cuts the flood of automated password guesses that hit every server on the internet, so your logs get quieter. It doesn't hide sshd from anyone who looks. A port scan finds it in seconds, and the server announces itself as SSH as soon as you connect.
+
+The protections that matter:
+
+- **Key-only logins.** Set `PasswordAuthentication no` once your [SSH key](/blog/ssh-keys) works. Bots can't guess a key.
+- **No root password logins.** OpenSSH's default for `PermitRootLogin` is `prohibit-password`, which already refuses root passwords. Keep it that way or set it to `no`.
+- **Updates.** Keep openssh-server patched.
+- **Rate limiting.** fail2ban, or `sudo ufw limit 2222/tcp`, slows down repeated attempts.
+
+A port above 1024 also has a small catch: if sshd ever stops, any local user could start a program on that port. Ports below 1024 can only be bound by root.
+
+## The SSH port in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux.
+
+- Each host has a **Port** field next to its **Address**. It's 22 unless you change it.
+- **Import** reads `Port` lines from your `~/.ssh/config` along with the rest of each host.
+- **Copy ssh command** on a host gives you the `ssh` command line, with `-p` added when the port isn't 22, so you can test from a terminal with `-v`.
+- A **Jump host** on a port other than 22 is written as `-J host:port` in that command.
+
+See [Hosts](/docs/app/hosts) in the docs.
+
+<Shot name="ssh-terminal" g="mint" alt="An SSH session in Qubit's terminal">An SSH session to a host on a non-standard port.</Shot>

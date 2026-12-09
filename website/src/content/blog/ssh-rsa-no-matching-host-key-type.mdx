@@ -1,0 +1,145 @@
+---
+title: "How to fix no matching host key type found. Their offer: ssh-rsa"
+headline: "Fix: no matching host key type found. Their offer: ssh-rsa"
+description: "Why OpenSSH 8.8 and later refuse servers that only offer ssh-rsa, how to allow it for one host, the real fix, and the kex and cipher variants."
+date: "2026-12-08"
+gradient: "lilac"
+cover: "ssh-terminal"
+faq:
+  - q: "What does no matching host key type found. Their offer: ssh-rsa mean?"
+    a: "The server can only prove its identity with an RSA signature using SHA-1, called ssh-rsa. OpenSSH 8.8 and later turn that algorithm off by default because SHA-1 is broken, so your client and the server have no host key algorithm in common."
+  - q: "How do I fix it for one server?"
+    a: "Add a Host block for that server to ~/.ssh/config with HostKeyAlgorithms +ssh-rsa and PubkeyAcceptedAlgorithms +ssh-rsa. The plus sign adds ssh-rsa to the defaults instead of replacing them. For a single command, pass the same options with -o."
+  - q: "Is it safe to enable ssh-rsa?"
+    a: "It's weaker than the defaults: SHA-1 chosen-prefix collisions cost under 50,000 US dollars according to the OpenSSH 8.8 release notes. Enable it only for the specific old hosts that need it, never in a Host * block, and upgrade or reconfigure those hosts."
+---
+
+```
+Unable to negotiate with 192.0.2.10 port 22: no matching host key type found. Their offer: ssh-rsa
+```
+
+Before any login happens, the client and server agree on a list of algorithms. One of them is the host key algorithm: the way the server signs to prove it's the machine in your `known_hosts`. This error means the server offered exactly one, `ssh-rsa`, and your ssh client won't use it.
+
+It shows up after you upgrade your own computer, while the server stays the same. Typical servers are old Linux boxes, NAS units, routers, switches and firewalls with SSH stacks that haven't been updated in years.
+
+## Why OpenSSH stopped accepting ssh-rsa
+
+`ssh-rsa` means an RSA key signing with SHA-1. OpenSSH 8.8, released in September 2021, disabled RSA signatures using SHA-1 by default. Its release notes give the reason: SHA-1 is cryptographically broken, and a chosen-prefix collision costs under 50,000 US dollars.
+
+The RSA key itself is fine. The same key can sign with SHA-2, as `rsa-sha2-256` or `rsa-sha2-512`, and OpenSSH has supported those since 7.2. A server running OpenSSH 7.2 or later offers them automatically, and modern clients pick them. Only servers too old to know the SHA-2 variants are left offering `ssh-rsa` alone.
+
+Look at what your client offers and what it will use for a host:
+
+```bash
+ssh -Q HostKeyAlgorithms
+ssh -G 192.0.2.10 | grep -i hostkeyalgorithms
+```
+
+## The per-host fix
+
+Add a block for that one server to your [SSH config file](/blog/ssh-config-file), `~/.ssh/config`:
+
+```
+Host oldswitch
+    HostName 192.0.2.10
+    HostKeyAlgorithms +ssh-rsa
+    PubkeyAcceptedAlgorithms +ssh-rsa
+```
+
+Then connect with `ssh oldswitch`. The leading `+` appends `ssh-rsa` to the default list instead of replacing it, so if the server ever offers something better, ssh still prefers that.
+
+The two lines do different jobs:
+
+- **HostKeyAlgorithms** lets the server prove its identity with `ssh-rsa`. This fixes the error above.
+- **PubkeyAcceptedAlgorithms** lets *your* RSA key sign with SHA-1 when you log in. An old server that only understands `ssh-rsa` usually needs both. Without it, the host key check passes and then key login fails with `Permission denied (publickey)`, and `ssh -v` shows `no mutual signature algorithm`.
+
+`PubkeyAcceptedAlgorithms` was called `PubkeyAcceptedKeyTypes` before OpenSSH 8.5. The old name still works as an alias, and it's the one to use if your client is older than 8.5 and rejects the new keyword.
+
+## A one-off with -o
+
+To connect once without editing any file, pass the same options on the command line:
+
+```bash
+ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa admin@192.0.2.10
+```
+
+The same works for `scp` and `sftp`, which take `-o` too.
+
+## The security trade-off
+
+Allowing `ssh-rsa` makes the host key check rely on SHA-1. An attacker who can forge a collision could pass as that server. For a switch on an isolated management network, the risk may be acceptable for now. For anything reachable from the internet, treat it as a reason to fix the server soon.
+
+Keep the exception narrow:
+
+- Put it in a `Host` block for the named hosts, never under `Host *`. A global `+ssh-rsa` re-enables SHA-1 for every server you connect to.
+- Don't copy it into `/etc/ssh/ssh_config`, where it applies to every user on the machine.
+- Leave a comment next to the block saying why it's there, so it gets removed later.
+
+The OpenSSH developers recommend enabling RSA/SHA-1 only as a stopgap until the old system can be upgraded or given another key type.
+
+## The real fix: change the server
+
+Any of these makes the client-side exception unnecessary:
+
+- **Upgrade the SSH server.** OpenSSH 7.2 or later offers `rsa-sha2-256` and `rsa-sha2-512` with the RSA host key it already has. Nothing changes for users, and `known_hosts` entries stay valid.
+- **Update the device firmware.** For network gear, check the vendor's release notes for a version that adds SHA-2 RSA signatures or newer host key types.
+- **Add an Ed25519 or ECDSA host key.** On a Linux server whose sshd supports it:
+
+```bash
+sudo ssh-keygen -t ed25519 -f /etc/ssh/ssh_host_ed25519_key -N ""
+```
+
+Make sure `/etc/ssh/sshd_config` loads it, then restart sshd:
+
+```
+HostKey /etc/ssh/ssh_host_ed25519_key
+```
+
+Clients will then see a new host key type. Tell users to expect it, and check the fingerprint the first time, as described in [Host key verification failed](/blog/host-key-verification-failed).
+
+For your own login key, the clean answer is an Ed25519 key, which never involves SHA-1. See [SSH keys](/blog/ssh-keys).
+
+## Related errors: key exchange and cipher
+
+The same `Unable to negotiate` message covers other algorithm lists. Each has a matching option, and each takes the same `+` syntax.
+
+**No matching key exchange method:**
+
+```
+Unable to negotiate with legacyhost: no matching key exchange method found.
+Their offer: diffie-hellman-group1-sha1
+```
+
+```
+Host legacyhost
+    KexAlgorithms +diffie-hellman-group1-sha1
+```
+
+**No matching cipher:**
+
+```
+Unable to negotiate with legacyhost port 22: no matching cipher found.
+Their offer: aes128-cbc,3des-cbc
+```
+
+```
+Host legacyhost
+    Ciphers +aes128-cbc
+```
+
+Copy the algorithm from the `Their offer:` part of your own error message, and add only one. `ssh -Q kex` and `ssh -Q cipher` list what your client supports. Some of these are disabled for the same reason as `ssh-rsa`, so the same advice applies: allow them per host, and upgrade the server.
+
+If the error says `no matching host key type found. Their offer: ssh-dss`, the server only has a DSA key. Use `HostKeyAlgorithms +ssh-dss` the same way, if your client still supports DSA at all.
+
+## Algorithm errors in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. It doesn't use your system's `ssh`, so the `~/.ssh/config` fix above doesn't change how Qubit connects.
+
+- When negotiation fails, Qubit's error reads `No common ... algorithm with` the host, and lists Qubit's algorithms next to the server's. That tells you which list has no overlap.
+- **Import** from `~/.ssh/config` brings in each host's name, port, user, key file, jump host and agent forwarding. Lines such as `HostKeyAlgorithms`, `KexAlgorithms` and `Ciphers` aren't imported.
+- For ciphers, Qubit offers AES-GCM, ChaCha20-Poly1305 and AES-CTR, so a server that only offers CBC ciphers fails the cipher step.
+- With an RSA login key, Qubit asks the server which RSA signature hashes it supports and signs with the best one.
+
+For hosts that fail in Qubit, updating the server or adding an Ed25519 host key fixes it there too. See [Hosts](/docs/app/hosts) in the docs.
+
+<Shot name="ssh-terminal" g="lilac" alt="An SSH session in Qubit's terminal">The terminal tab shows the reason when a connection fails.</Shot>

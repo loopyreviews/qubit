@@ -1,0 +1,143 @@
+---
+title: "SSH jump hosts and ProxyJump"
+headline: "SSH jump host: ssh -J and ProxyJump, with examples"
+description: "Reach private servers through a bastion with ssh -J and ProxyJump: config examples, several hops, ProxyCommand, scp and sftp, and why it beats agent forwarding."
+date: "2026-12-08"
+gradient: "lilac"
+cover: "ssh-hosts"
+faq:
+  - q: "What is an SSH jump host?"
+    a: "A server you connect through to reach machines that aren't reachable from your network, often called a bastion. With ProxyJump, ssh connects to it, opens a channel from it to the target, and runs your real SSH session through that channel."
+  - q: "What is the difference between ProxyJump and ProxyCommand?"
+    a: "ProxyJump (ssh -J), added in OpenSSH 7.3, is a short form for the common case. ProxyCommand runs any command to carry the connection; ProxyCommand ssh -W %h:%p bastion does the same as ProxyJump bastion and works on older versions."
+  - q: "Is ProxyJump safer than agent forwarding?"
+    a: "Yes. With ProxyJump, your keys stay on your computer and the bastion only relays encrypted traffic. With agent forwarding, anyone with root on the bastion can use your agent to log in elsewhere as you while you're connected."
+---
+
+A jump host, or bastion, is a server you pass through to reach machines that aren't open to your network: databases and app servers in a private subnet, a lab behind a firewall, hosts that only accept SSH from one address. OpenSSH supports this directly with `-J` on the command line and `ProxyJump` in `~/.ssh/config`.
+
+## ssh -J
+
+```bash
+ssh -J ops@bastion.example.com deploy@10.0.3.5
+```
+
+ssh first connects and logs in to the bastion as `ops`. It then asks the bastion to open a TCP connection to `10.0.3.5` port 22, and runs a second, complete SSH session to that address through it. The second session is encrypted end to end between your computer and the target. The bastion relays bytes it can't read.
+
+Three things follow from that:
+
+- **Both logins happen on your machine.** Your keys authenticate you to the bastion and to the target. No key is ever copied to the bastion.
+- **The bastion resolves the target's name.** `deploy@db.internal` works even when only the bastion's DNS knows `db.internal`.
+- **Host keys are checked for both.** ssh verifies the bastion's key and the target's key against your `known_hosts`.
+
+The jump host takes the form `[user@]host[:port]`:
+
+```bash
+ssh -J ops@bastion.example.com:2222 deploy@10.0.3.5
+```
+
+## ProxyJump in ~/.ssh/config
+
+Typing `-J` every time gets old. Put it in your [SSH config file](/blog/ssh-config-file):
+
+```
+Host bastion
+    HostName bastion.example.com
+    User ops
+    IdentityFile ~/.ssh/id_ed25519_work
+
+Host db1
+    HostName 10.0.3.5
+    User deploy
+    IdentityFile ~/.ssh/id_ed25519_work
+    ProxyJump bastion
+```
+
+Now `ssh db1` goes through the bastion. `ProxyJump bastion` uses the `bastion` block, so its `HostName`, `User`, port and key all apply to the first hop.
+
+That's also the way to set options for a jump host. Options you pass on the command line, such as `-i` or `-o`, generally apply to the target, not to hosts named with `-J`. Give the jump host its own `Host` block.
+
+To send a whole subnet through the bastion:
+
+```
+Host 10.0.*
+    ProxyJump bastion
+```
+
+`ProxyJump none` turns it off for a host that a wider pattern would otherwise catch. Remember that ssh uses the first value it finds, so put the exception above the pattern.
+
+## Several hops
+
+Separate jump hosts with commas. ssh goes through them in order:
+
+```bash
+ssh -J ops@bastion.example.com,admin@10.0.1.4 deploy@10.20.0.8
+```
+
+```
+Host deep
+    HostName 10.20.0.8
+    User deploy
+    ProxyJump bastion,inner-bastion
+```
+
+Each hop is an SSH session tunnelled through the one before it, and each one checks its own host key and logs in with your keys. Alternatively, give `inner-bastion` its own `ProxyJump bastion` line, and `ProxyJump inner-bastion` on the target reaches it through both.
+
+## ProxyCommand, the older form
+
+Before OpenSSH 7.3, the same thing was written with `ProxyCommand` and `ssh -W`:
+
+```
+Host db1
+    HostName 10.0.3.5
+    User deploy
+    ProxyCommand ssh -W %h:%p bastion
+```
+
+`-W host:port` tells the ssh to the bastion to connect its standard input and output to that address. `%h` and `%p` are the target's host and port. Older guides use `nc %h %p` on the bastion instead, which needs netcat installed there.
+
+`ProxyJump` is easier to read and should be your default. `ProxyCommand` is still useful for anything that isn't a plain SSH hop, such as an HTTP proxy or a cloud provider's tunnel command. If a host gets both, whichever comes first in the config wins.
+
+## scp, sftp and rsync through a jump host
+
+`scp` and `sftp` take `-J` too, and all three read `ProxyJump` from your config:
+
+```bash
+scp -J ops@bastion.example.com backup.sql deploy@10.0.3.5:/tmp/
+sftp -J ops@bastion.example.com deploy@10.0.3.5
+rsync -av -e 'ssh -J ops@bastion.example.com' ./site/ deploy@10.0.3.5:/var/www/
+```
+
+With a `Host db1` block, plain `scp file db1:/tmp/` already goes through the bastion. See [the scp command](/blog/scp-command) and [SFTP](/blog/sftp).
+
+Port forwards ride along as well. `ssh -L 5432:localhost:5432 db1` reaches Postgres on the private host through the bastion. [SSH tunnels](/blog/ssh-tunnel) covers forwarding in detail.
+
+## ProxyJump vs agent forwarding
+
+The other way to hop is to log in to the bastion with `ssh -A`, then run `ssh` again from there. The second login uses your forwarded agent.
+
+It works, but while you're connected, anyone with root on the bastion can use your agent to authenticate as you to other servers. A bastion is exactly the shared, exposed machine where that's most likely. [ssh-agent](/blog/ssh-agent) covers the risk in detail.
+
+ProxyJump needs no forwarding. The bastion carries encrypted traffic only, never your agent. Keep `ForwardAgent` off for jump hosts unless you have a specific reason, such as `git pull` from a private repository on the target, and then turn it on for that target only.
+
+## When the jump fails
+
+- **`channel 0: open failed: administratively prohibited: open failed`.** The bastion's sshd refuses to open connections onward. It needs `AllowTcpForwarding yes`, or at least `local`, for your user. Check with `sudo sshd -T | grep allowtcpforwarding` on the bastion.
+- **`channel 0: open failed: connect failed: Connection refused`.** The bastion tried and the target refused. Check the target's sshd and port from the bastion; see [SSH connection refused](/blog/ssh-connection-refused).
+- **`Permission denied (publickey)` with no idea which hop.** Run `ssh -v` and look at which host the authentication lines name. Each hop logs in separately, possibly as different users. See [Permission denied (publickey)](/blog/ssh-permission-denied-publickey).
+- **`ssh -G db1 | grep proxyjump`** shows the jump host ssh actually picked, after every `Host` and `Match` block.
+
+## Jump hosts in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. Each host has a **Jump host** field, set to another saved host or **Direct**:
+
+- Qubit connects to the jump host, opens a channel from it to the target, and runs the SSH session to the target through that channel, the way `ProxyJump` does. Your keys stay on your computer, and your agent isn't forwarded unless you turn on **Agent forwarding** for the host.
+- A jump host can have its own jump host, so chains of several hops work. Qubit stops with an error if a chain loops back on itself or runs deeper than 8 hops.
+- Each hop signs in with its own key or identity, and Qubit checks each hop's host key against your trusted keys.
+- SFTP opened from a terminal uses that session's connection, so it goes through the same jump host. Port forwards to the host go through it too.
+- **Import ~/.ssh/config** turns `ProxyJump` into the host's **Jump host** when the jump host is imported in the same batch. With several hops, the last one is used.
+- **Copy ssh command** gives you the `ssh` line with `-J` for the host's jump host.
+
+See [Hosts](/docs/app/hosts) in the docs.
+
+<Shot name="ssh-hosts" g="lilac" alt="Qubit's Hosts view with production, database and staging groups">Hosts in groups, with tags, last connection and live sessions.</Shot>

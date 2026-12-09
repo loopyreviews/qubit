@@ -1,5 +1,5 @@
-/* The page ends on a pale sky tile: the brand over the link groups, then the
-   fine print, with a hairline grid gathering towards the bottom. */
+/* The page ends on a pale sky tile: the link groups, then a slim bar with the
+   brand and the fine print, with a hairline grid gathering towards the bottom. */
 .foot {
   position: relative;
   overflow: hidden;
@@ -24,38 +24,48 @@
 .foot-in {
   max-width: 1180px;
   margin: 0 auto;
-  padding: 64px 32px 32px;
+  padding: 36px 32px 20px;
 }
 
-.foot-top {
-  display: grid;
-  gap: 40px;
-}
-.foot .brand { --h: 34px; color: var(--sky-brand); }
+.foot .brand { --h: 22px; color: var(--sky-brand); margin-right: 8px; }
 .foot-nav {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: 1.15fr 0.8fr 1.3fr 1fr 1fr;
   gap: 24px;
 }
-.foot-h, .foot-toggle { font-size: 13.5px; font-weight: 600; }
-.foot-h { margin-bottom: 16px; }
+.foot-h, .foot-toggle { font-size: 13px; font-weight: 600; }
+.foot-h { margin-bottom: 10px; }
 .foot-toggle { display: none; }
-.foot-reveal ul { display: grid; gap: 12px; }
-.foot-reveal a { font-size: 13.5px; line-height: 1.4; opacity: 0.68; transition: opacity 0.15s ease; }
+.foot-reveal ul { display: grid; gap: 6px; }
+.foot-reveal .foot-split { grid-template-columns: repeat(2, max-content); column-gap: 20px; }
+/* "SSH: Mac · Windows · Linux": the label is plain text, each platform a link. */
+.foot-row { display: flex; white-space: nowrap; column-gap: 6px; font-size: 13px; line-height: 1.4; }
+.foot-row > span:first-child { opacity: 0.68; }
+.foot-row > span:first-child::after { content: ":"; }
+.foot-row > span + span + span::before { content: "·"; margin-right: 6px; opacity: 0.4; }
+.foot-reveal a { font-size: 13px; line-height: 1.4; opacity: 0.68; transition: opacity 0.15s ease; }
 .foot-reveal a:hover { opacity: 1; }
 
+/* The brand, then who runs Qubit, on one line that wraps on a phone. */
 .foot-bottom {
-  display: grid;
-  gap: 4px;
-  margin-top: 64px;
-  font-size: 13px;
-  opacity: 0.62;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 16px;
+  row-gap: 6px;
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--sky-rule);
+  font-size: 12.5px;
 }
-.foot-bottom address { font-style: normal; }
+.foot-bottom p, .foot-bottom address { opacity: 0.62; }
+.foot-bottom address { font-style: normal; margin-left: auto; }
 .foot-bottom a:hover { text-decoration: underline; }
 
 @media (max-width: 899.98px) {
   .foot-nav { display: block; border-top: 1px solid var(--sky-rule); }
+  .foot-bottom { margin-top: 20px; border-top: 0; padding-top: 0; }
+  .foot-bottom address { flex-basis: 100%; margin-left: 0; }
   .foot-group { border-bottom: 1px solid var(--sky-rule); }
   .foot-h { display: none; }
   .foot-toggle {
@@ -71,6 +81,6 @@
   .foot-reveal { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.22s ease, visibility 0.22s; }
   .foot-reveal ul { min-height: 0; overflow: hidden; gap: 16px; }
   .foot-reveal ul::after { content: ""; height: 4px; }
-  .foot-reveal a { font-size: 15px; }
+  .foot-reveal a, .foot-row { font-size: 15px; }
   .js .foot-toggle[aria-expanded="false"] + .foot-reveal { grid-template-rows: 0fr; visibility: hidden; }
 }

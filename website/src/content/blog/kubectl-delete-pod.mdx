@@ -1,0 +1,167 @@
+---
+title: "kubectl delete pod: list, inspect and delete Kubernetes pods"
+headline: "kubectl delete pod: get, describe and delete pods safely"
+description: "How to list pods with kubectl get pods, read kubectl describe pod, delete one pod or many by label, force delete a pod stuck in Terminating, and why it comes back."
+date: "2026-12-08"
+gradient: "sky"
+cover: "k8s-pods"
+faq:
+  - q: "How do I delete a pod in Kubernetes?"
+    a: "Run kubectl delete pod web-7d9f8c6b5-x2kqp -n shop. Kubernetes sends the containers SIGTERM, waits up to the pod's grace period (30 seconds by default), then kills them. If a Deployment owns the pod, its ReplicaSet creates a new pod to replace it."
+  - q: "Why does my pod come back after I delete it?"
+    a: "A controller owns it. A Deployment's ReplicaSet, a StatefulSet, a DaemonSet or a Job keeps the number of pods it was asked for, so it replaces a deleted pod right away. To remove the pods for good, scale the controller to 0 or delete the controller."
+  - q: "How do I force delete a pod stuck in Terminating?"
+    a: "Run kubectl delete pod web-7d9f8c6b5-x2kqp -n shop --grace-period=0 --force. This removes the pod from the API without waiting for the kubelet to confirm the containers stopped, so they may keep running on the node. Find out why it's stuck first, usually an unreachable node or a finalizer."
+---
+
+Deleting a pod is the bluntest fix in Kubernetes. It's also the most common: a pod is wedged, holds a bad cache, or sits on a node you're about to drain. Before you delete one, it helps to find the right pod and read why it's unhappy, so the commands below go in that order: `get`, `describe`, then `delete`.
+
+## List pods with kubectl get pods
+
+```bash
+kubectl get pods -n shop
+```
+
+```text
+NAME                  READY   STATUS             RESTARTS      AGE
+web-7d9f8c6b5-x2kqp   1/1     Running            0             2d
+web-7d9f8c6b5-m8z4t   0/1     CrashLoopBackOff   14 (2m ago)   41m
+worker-5c6b8d-q9w2s   1/1     Running            0             6h
+```
+
+The variations you'll use most:
+
+```bash
+kubectl get pods -A                                   # every namespace
+kubectl get pods -n shop -o wide                      # add node and pod IP
+kubectl get pods -n shop -l app=web                   # by label
+kubectl get pods -n shop --field-selector=status.phase=Failed
+kubectl get pods -n shop -w                           # watch for changes
+kubectl get pods -n shop --sort-by=.status.startTime
+```
+
+`-o wide` matters when you suspect a node: several broken pods on the same node usually mean the node is the problem. If you keep typing `-n shop`, set a default namespace for your context, covered in [Kubernetes namespaces](/blog/kubernetes-namespaces).
+
+## Inspect a pod with kubectl describe pod
+
+```bash
+kubectl describe pod web-7d9f8c6b5-m8z4t -n shop
+```
+
+The output is long. Read these parts:
+
+- **Status** and **Conditions**: whether the pod is scheduled, initialized and ready.
+- **Containers** › **State** and **Last State**: why the current container is waiting, and how the previous one ended. `Reason: OOMKilled` or `Exit Code: 137` means the container ran out of memory; `Exit Code: 1` means the app exited with an error.
+- **Events** at the bottom: scheduling failures, image pull errors, failed probes and kills, newest last.
+
+Events are kept for about an hour by default, so describe soon after the problem. Pair it with the previous container's logs:
+
+```bash
+kubectl logs web-7d9f8c6b5-m8z4t -n shop --previous
+```
+
+To see who owns the pod, which tells you what happens when you delete it:
+
+```bash
+kubectl get pod web-7d9f8c6b5-m8z4t -n shop -o jsonpath='{.metadata.ownerReferences[0].kind}/{.metadata.ownerReferences[0].name}'
+```
+
+## Delete a pod
+
+```bash
+kubectl delete pod web-7d9f8c6b5-m8z4t -n shop
+```
+
+Kubernetes marks the pod as terminating, runs any `preStop` hook, sends the containers SIGTERM and waits up to the pod's `terminationGracePeriodSeconds`, 30 by default. Containers still running after that get SIGKILL. kubectl waits until the pod is gone; add `--wait=false` to return at once.
+
+Change the grace period for one delete with `--grace-period`:
+
+```bash
+kubectl delete pod web-7d9f8c6b5-m8z4t -n shop --grace-period=5
+kubectl delete pod web-7d9f8c6b5-m8z4t -n shop --now     # same as --grace-period=1
+```
+
+## Delete many pods
+
+Name several, or select them:
+
+```bash
+kubectl delete pod web-7d9f8c6b5-m8z4t web-7d9f8c6b5-x2kqp -n shop
+kubectl delete pods -n shop -l app=web
+kubectl delete pods -n shop --field-selector=status.phase=Failed
+kubectl delete pods -n shop --field-selector=status.phase=Succeeded
+```
+
+The field selectors clean up pods left behind by Jobs and evictions. Run the same selector with `kubectl get pods` first and check the list, because `delete` doesn't ask.
+
+`kubectl delete pods --all -n shop` deletes every pod in the namespace. Controllers recreate most of them, all at once, which is an outage for anything with a single replica.
+
+## Why the pod comes back
+
+Most pods belong to a controller. A Deployment's ReplicaSet, a StatefulSet, a DaemonSet and a Job each keep the number of pods they were asked for, and replace a deleted pod within seconds. The new pod from a ReplicaSet has a new name; a StatefulSet's replacement keeps the old name, `db-0` stays `db-0`.
+
+So deleting a pod is a restart of that one pod. To get rid of the pods for good, change the owner:
+
+```bash
+kubectl scale deployment web -n shop --replicas=0
+kubectl delete deployment web -n shop
+```
+
+Scaling is covered in [kubectl scale deployment](/blog/kubectl-scale-deployment).
+
+## Delete pod or rollout restart
+
+To restart every pod of a Deployment, `kubectl rollout restart` is safer than deleting them:
+
+```bash
+kubectl rollout restart deployment/web -n shop
+```
+
+It replaces pods one batch at a time and respects `maxUnavailable` and readiness probes, so the service stays up. Deleting pods yourself skips all of that. Delete a single pod when that one pod is the problem; use a rollout restart when the whole workload needs new pods. [How to restart a pod](/blog/kubectl-restart-pod) compares the options.
+
+## Force delete a pod stuck in Terminating
+
+A pod that stays `Terminating` for minutes is waiting on something. Check before forcing:
+
+```bash
+kubectl get pod web-7d9f8c6b5-m8z4t -n shop -o jsonpath='{.metadata.finalizers}'
+kubectl get pod web-7d9f8c6b5-m8z4t -n shop -o wide     # which node
+kubectl get nodes                                        # is it NotReady?
+```
+
+The usual causes:
+
+- **The node is unreachable.** The kubelet can't confirm the containers stopped, so the API keeps the pod.
+- **A finalizer** set by an operator or controller hasn't been removed.
+- **The process ignores SIGTERM** and the grace period is long.
+
+Force deletion removes the pod from the API immediately:
+
+```bash
+kubectl delete pod web-7d9f8c6b5-m8z4t -n shop --grace-period=0 --force
+```
+
+```text
+Warning: Immediate deletion does not wait for confirmation that the running resource has been terminated. The resource may continue to run on the cluster indefinitely.
+```
+
+Take the warning literally. If the node is alive but partitioned, the old containers may keep running alongside the replacement. For a Deployment that's usually tolerable. For a StatefulSet it can mean two pods with the same identity writing to the same storage, which is how databases get corrupted. Force delete a StatefulSet pod only once you know its node is down for good.
+
+If a finalizer is the cause, `--force` doesn't help. Find what owns the finalizer and fix that controller. Clearing it by hand is a last resort, since it skips the cleanup the finalizer exists for:
+
+```bash
+kubectl patch pod web-7d9f8c6b5-m8z4t -n shop --type=merge -p '{"metadata":{"finalizers":null}}'
+```
+
+## Pods in Qubit
+
+[Qubit](/) shows the same information without the typing:
+
+- **Workloads › Pods** lists pods with status, restarts and age, refreshed every 8 seconds. Filter with text, or `-l app=web` for a label selector, and sort by any column.
+- Click a pod to open the inspector. **Overview** shows each container's state, restarts, probes and resources; **Describe** shows `kubectl describe`-style text with the pod's events; **Logs** can show the previous container's logs.
+- Right-click a pod and choose **Kill Pod**. Qubit asks first. You pick how dependents go (**Background**, **Foreground** or **Orphan**), and **Force** sets the grace period to 0.
+- Select several pods to delete them together.
+
+In [read-only mode](/docs/app/kubernetes#read-only-mode), Kill Pod and every other action that changes the cluster is hidden.
+
+<Shot name="k8s-pods" g="sky" alt="The Pods table in Qubit">Pods with their status, restarts and age, refreshed live.</Shot>

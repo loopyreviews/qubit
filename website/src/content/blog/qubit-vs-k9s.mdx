@@ -7,7 +7,7 @@ gradient: "peach"
 cover: "k8s-pods"
 ---
 
-k9s is many engineers' favourite way to work with Kubernetes: a terminal UI that watches the cluster live and puts every action one keystroke away. Qubit is a native desktop app, for macOS, Windows and Linux, built to feel just as quick, and it now does what k9s does: port forwards, editing, Xray, Popeye-style checks, RBAC, Helm rollbacks, and your own k9s plugins, hotkeys and aliases. Then it adds charts, an inspector, SSH, and a way for coding agents to use your clusters. If you want a k9s alternative that is friendlier to a mouse and keeps every cluster in your kubeconfig one click away, here is how they compare.
+k9s is many engineers' favourite way to work with Kubernetes: a terminal UI that watches the cluster live and puts every action one keystroke away. Qubit is a native desktop app, for macOS, Windows and Linux, built to feel just as quick, and it now does what k9s does: port forwards, editing, Xray, Popeye-style checks, RBAC, Helm rollbacks, and your own k9s plugins and hotkeys, with aliases in k9s's format. Then it adds charts, an inspector, SSH, and a way for coding agents to use your clusters. If you want a k9s alternative that is friendlier to a mouse and keeps every cluster in your kubeconfig one click away, here is how they compare.
 
 ## At a glance
 
@@ -46,7 +46,7 @@ k9s is many engineers' favourite way to work with Kubernetes: a terminal UI that
 
 ## Bring your k9s setup
 
-Qubit reads the files you've already written for k9s: `plugins.yaml` (and the `plugins/` folder), `hotkeys.yaml` and aliases. Plugins show up in the row menu with their shortcuts, with the same scopes and variables, `$COL-STATUS` included. Interactive ones open a real terminal in a dock under the table; background ones show their output and exit code. Type `:` and the names you know work: `po`, `deploy`, `ns prod`, `ctx staging`, `xray deploy`.
+Qubit reads the files you've already written for k9s: `plugins.yaml` (and the `plugins/` folder) and `hotkeys.yaml`, and takes aliases in k9s's format from `~/.config/qubit/aliases.yaml`. Plugins show up in the row menu with their shortcuts, with the same scopes and variables, `$COL-STATUS` included. Interactive ones open a real terminal in a dock under the table; background ones show their output and exit code. Type `:` and the names you know work: `po`, `deploy`, `ns prod`, `ctx staging`, `xray deploy`. For the k9s side of those keys, see the [k9s commands cheat sheet](/blog/k9s-commands).
 
 <Shot name="k8s-plugins" g="peach" alt="A pod's row menu in Qubit with three k9s plugins and their shortcuts">Your k9s plugins in the row menu, on the same keys.</Shot>
 

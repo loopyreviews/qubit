@@ -1,0 +1,97 @@
+---
+title: "kubectl port-forward: reach a pod or service from your machine"
+headline: "kubectl port-forward: forward a port to a pod or service"
+description: "How kubectl port-forward works, with examples for pods, services and deployments, random and multiple ports, listening on other addresses, and the errors you'll run into."
+date: "2026-12-08"
+gradient: "peach"
+cover: "k8s-port-forwards"
+faq:
+  - q: "How do I port forward to a Kubernetes service?"
+    a: "Run kubectl port-forward svc/web 8080:80 -n shop. kubectl looks up the service port's targetPort, picks one pod behind the service and forwards localhost:8080 to it. Traffic isn't load-balanced across the service's pods."
+  - q: "Why does kubectl port-forward stop working after a deploy?"
+    a: "kubectl forwards to the single pod it picked when the command started. When that pod is deleted, by a rollout, a restart or a crash, the session ends and you have to run the command again."
+  - q: "How do I make kubectl port-forward listen on all interfaces?"
+    a: "Add --address 0.0.0.0, for example kubectl port-forward --address 0.0.0.0 pod/web 8080:80. By default it listens on localhost only, which is 127.0.0.1 and ::1. Anyone who can reach your machine on that port can then reach the pod."
+---
+
+`kubectl port-forward` opens a port on your machine and sends what arrives there to a port in a pod. It goes through the Kubernetes API server, so it works when the pod has no Service, no Ingress and no address you can route to. It's the usual way to reach a database, an admin page or a metrics endpoint inside a cluster for a few minutes.
+
+## Forward to a pod
+
+```bash
+kubectl port-forward pod/web-7d9f8c6b5-x2kqp 8080:80 -n shop
+```
+
+```text
+Forwarding from 127.0.0.1:8080 -> 80
+Forwarding from [::1]:8080 -> 80
+```
+
+The first number is the local port, the second the port in the pod. Leave the command running and open `http://localhost:8080`. Press Ctrl+C to stop.
+
+With one number, kubectl uses it on both sides. Leave out the local port to get a free one:
+
+```bash
+kubectl port-forward pod/web-7d9f8c6b5-x2kqp 80 -n shop      # 80 -> 80
+kubectl port-forward pod/web-7d9f8c6b5-x2kqp :80 -n shop     # random local port -> 80
+kubectl port-forward pod/web-7d9f8c6b5-x2kqp 8080:80 9090:9090 -n shop
+```
+
+## Forward to a service or deployment
+
+Pod names change with every rollout, so it's usually easier to name what owns the pods:
+
+```bash
+kubectl port-forward svc/web 8080:80 -n shop
+kubectl port-forward deployment/web 8080:80 -n shop
+kubectl port-forward svc/web 8443:https -n shop
+```
+
+For a Service, the second port is the **service** port, which may be a name such as `https`. kubectl looks up its `targetPort` and forwards to that port in the pod. For a Deployment, StatefulSet or ReplicaSet, it's the container port.
+
+In both cases kubectl picks one pod at the start and forwards to it alone. It doesn't load-balance across the Service's pods, and it doesn't follow the Service when that pod goes away: once the pod terminates, the session ends and you run the command again. During a rollout, that means every time.
+
+## Listen on another address
+
+kubectl listens on `localhost` by default, which is both `127.0.0.1` and `::1`. To let another machine, a VM or a container on your laptop reach the forward, pass `--address`:
+
+```bash
+kubectl port-forward --address 0.0.0.0 svc/web 8080:80 -n shop
+kubectl port-forward --address localhost,192.168.1.20 svc/web 8080:80 -n shop
+```
+
+With `0.0.0.0`, anyone who can reach your machine on that port reaches the pod, without going through your kubeconfig's credentials.
+
+## Run it in the background
+
+port-forward blocks the terminal. In a script, start it in the background, wait for the port, and stop it at the end:
+
+```bash
+kubectl port-forward svc/postgres 5432:5432 -n shop > /dev/null &
+PF=$!
+sleep 2
+psql -h 127.0.0.1 -U app shop
+kill $PF
+```
+
+## Errors you'll see
+
+- `unable to listen on port 8080` with `address already in use`: something on your machine has that port, often an earlier port-forward. Pick another local port, or find the process with `lsof -i :8080` on macOS and Linux.
+- `unable to forward port because pod is not running`: the pod is Pending, finished or being deleted. kubectl waits up to `--pod-running-timeout` (1 minute by default) for a running pod before it gives up.
+- `lost connection to pod`: the pod went away. Run the command again.
+- `connection refused` in kubectl's output when you connect: nothing listens on that port inside the pod, usually because the port number is wrong. List the ports the containers declare with `kubectl get pod <pod> -o jsonpath='{.spec.containers[*].ports}'`.
+
+port-forward carries TCP only. To test a UDP service such as DNS, run the client from inside the cluster with [kubectl exec](/blog/kubectl-exec) or a temporary pod.
+
+## Port forwards in Qubit
+
+[Qubit](/) forwards ports from its tables, and the forward keeps working through rollouts.
+
+- Right-click a pod, Service, Deployment, StatefulSet, DaemonSet or ReplicaSet and choose **Port Forward**. Pick one of the ports it declares, and leave **Local port** on **Auto** for a free port or type one. Qubit listens on `127.0.0.1`.
+- For a pod with several containers, **Forward** on a container in the inspector's container list offers only that container's ports.
+- Qubit picks a running pod, ready ones first. Every few seconds it checks the pod is still there, and if it's gone it picks another, so a rollout or a crash doesn't end the forward.
+- **Network › Port Forwards** lists every forward with its target pod, open connections and bytes each way, and has **Open**, copy URL and **Stop**. **Benchmark** sends requests at a set concurrency and reports requests per second and p50, p90 and p99 latency.
+
+Port forwards still work in [read-only mode](/docs/app/kubernetes#read-only-mode), since they don't change the cluster.
+
+<Shot name="k8s-port-forwards" g="peach" alt="The Port Forwards view in Qubit with two forwards and their traffic">Each forward with its pod, connections and traffic.</Shot>

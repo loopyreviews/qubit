@@ -7,13 +7,34 @@ export const GITHUB = "https://github.com/loopyreviews/qubit";
 /** The download page, which starts the visitor's download (src/app/(site)/download). */
 export const DOWNLOAD = "/download?auto";
 
+export interface FooterLink {
+  label: string;
+  href: string;
+  /** The full name, for a short label such as "Mac" in a row of platforms. */
+  title?: string;
+}
+
+/** A link, or a row of short links under one label ("SSH: Mac · Windows · Linux"). */
+export type FooterItem = FooterLink | { label: string; links: FooterLink[] };
+
 export interface FooterGroup {
   id: string;
   title: string;
-  links: { label: string; href: string }[];
+  links: FooterItem[];
+  /** Lay the links out in two columns. */
+  split?: boolean;
 }
 
-/** The footer's link groups, minus Compare, which lists the blog's posts. `#…` links are on the
+const platforms = (label: string, name: string, base: string): FooterItem => ({
+  label,
+  links: (["Mac", "Windows", "Linux"] as const).map((os) => ({
+    label: os,
+    href: `${base}-${os.toLowerCase()}`,
+    title: `${name} for ${os}`,
+  })),
+});
+
+/** The footer's link groups, minus Compare, which lists the blog's comparison posts (not the how-tos). `#…` links are on the
  * home page; the footer turns them into `/#…` elsewhere. */
 export const FOOTER: FooterGroup[] = [
   {
@@ -23,8 +44,12 @@ export const FOOTER: FooterGroup[] = [
       { label: "Download", href: "/download" },
       { label: "Pricing", href: "#pricing" },
       { label: "Qubit Cloud", href: `${DOCS}/cloud/plans` },
-      { label: "SSH client for Mac", href: "/ssh-client-mac" },
-      { label: "Kubernetes for Mac", href: "/kubernetes-gui-mac" },
+      { label: "Kubernetes IDE", href: "/kubernetes-ide" },
+      { label: "Lens alternative", href: "/lens-alternative" },
+      { label: "Dashboard alternative", href: "/kubernetes-dashboard-alternative" },
+      platforms("Kubernetes", "Kubernetes GUI", "/kubernetes-gui"),
+      platforms("SSH", "SSH client", "/ssh-client"),
+      { label: "SFTP client", href: "/sftp-client" },
       { label: "Sign in", href: "/signin" },
     ],
   },

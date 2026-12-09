@@ -1,0 +1,104 @@
+---
+title: "kubectl exec: run commands and open a shell in a pod"
+headline: "kubectl exec: how to exec into a pod and run commands"
+description: "How to open a shell in a Kubernetes pod with kubectl exec -it, pick a container with -c, choose between sh and bash, and debug distroless images with kubectl debug."
+date: "2026-12-08"
+gradient: "lilac"
+cover: "k8s-exec"
+faq:
+  - q: "How do I exec into a pod?"
+    a: "Run kubectl exec -it web-7d9f8c6b5-x2kqp -n shop -- sh. The -i and -t flags give you an interactive terminal, and everything after -- is the command to run in the container. Use bash instead of sh if the image has it."
+  - q: "How do I exec into a specific container in a pod?"
+    a: "Pass the container's name with -c, for example kubectl exec -it web-7d9f8c6b5-x2kqp -c web -- sh. Without -c, kubectl uses the container named in the kubectl.kubernetes.io/default-container annotation, or else the first container in the pod."
+  - q: "How do I get a shell in a container that has no shell?"
+    a: "Use kubectl debug to add an ephemeral container with the tools you need: kubectl debug -it web-7d9f8c6b5-x2kqp --image=busybox:1.37 --target=web. With --target, the debug container shares the process namespace of the web container, so you can see its processes."
+---
+
+`kubectl exec` runs a command in a container that's already running. With `-it` and a shell as the command, it gives you a terminal inside the container, which is how you check a config file, test DNS from the pod's point of view, or see what the process is doing.
+
+## Open a shell in a pod
+
+```bash
+kubectl exec -it web-7d9f8c6b5-x2kqp -n shop -- sh
+```
+
+- `-i` passes your keyboard input to the container, and `-t` gives it a terminal. A shell needs both.
+- `--` ends kubectl's own flags. Everything after it is the command, passed as is.
+- Type `exit`, or press Ctrl+D, to leave. The container keeps running.
+
+You don't need the pod's name. Name its Deployment, or a Service that has a selector, and kubectl picks one of its pods:
+
+```bash
+kubectl exec -it deploy/web -n shop -- sh
+```
+
+## sh or bash
+
+Many images, Alpine and BusyBox among them, have no `bash`. Asking for it fails with an error ending in `executable file not found in $PATH`. `sh` is in almost every image that has a shell at all, so start with it, or try one and fall back to the other:
+
+```bash
+kubectl exec -it deploy/web -n shop -- sh -c 'command -v bash >/dev/null && exec bash || exec sh'
+```
+
+## Run a single command
+
+Leave out `-it` to run a command and print its output, which is what you want in a script:
+
+```bash
+kubectl exec deploy/web -n shop -- env
+kubectl exec deploy/web -n shop -- cat /etc/resolv.conf
+kubectl exec deploy/web -n shop -- ls -la /app
+```
+
+The command runs directly, without a shell, so pipes, `*` and `$VARS` are expanded by your local shell, if at all. To have them run inside the container, wrap the command in `sh -c`:
+
+```bash
+kubectl exec deploy/web -n shop -- sh -c 'ls /var/log/*.log | wc -l'
+```
+
+## Pods with more than one container
+
+With sidecars such as a service mesh proxy, a pod has several containers, and `exec` runs in one of them. Choose it with `-c`:
+
+```bash
+kubectl get pod web-7d9f8c6b5-x2kqp -n shop -o jsonpath='{.spec.containers[*].name}'
+kubectl exec -it web-7d9f8c6b5-x2kqp -n shop -c web -- sh
+```
+
+Without `-c`, kubectl uses the container named in the pod's `kubectl.kubernetes.io/default-container` annotation, or the first container if there's no annotation. When it picks among several, it prints which one it used.
+
+## Containers with no shell: kubectl debug
+
+Distroless and `scratch` images have no shell and often no tools at all, so `exec ... -- sh` has nothing to run. [`kubectl debug`](/blog/kubectl-debug) adds an **ephemeral container** with an image you choose to the running pod:
+
+```bash
+kubectl debug -it web-7d9f8c6b5-x2kqp -n shop --image=busybox:1.37 --target=web
+```
+
+`--target` puts the debug container in the process namespace of the `web` container, so `ps` shows its processes. If the debug container runs as the same user, the target's files are usually reachable under `/proc/1/root`. An ephemeral container can't be removed: it stays in the pod's spec until the pod is replaced.
+
+To leave the running pod alone, debug a copy of it instead:
+
+```bash
+kubectl debug web-7d9f8c6b5-x2kqp -n shop -it --image=busybox:1.37 --copy-to=web-debug
+kubectl delete pod web-debug -n shop
+```
+
+## Why exec fails
+
+- `container not found`: the name after `-c` is wrong. List the names as shown above.
+- `cannot exec into a container in a completed pod` or a container that's restarting: exec needs a running container. For a crash loop, read the previous container's logs with `kubectl logs --previous`, see [logs from multiple pods](/blog/kubectl-logs-multiple-pods).
+- `Forbidden`: your user lacks `create` on `pods/exec`. Check with `kubectl auth can-i create pods/exec -n shop`.
+
+## Exec in Qubit
+
+[Qubit](/) opens a shell in a pod from its inspector.
+
+- Right-click a pod and choose **Exec Shell**, or open its **Exec** tab. **Shell** starts a real terminal in the container, with Tab completion, `vim` and `top`. **Attach** connects to the container's main process instead.
+- Qubit runs `/bin/sh` and starts `bash` if the image has it, then `ash`, then `sh`, so you don't choose.
+- In a pod with several containers, the Exec tab has a tab for each container, starting with the first. The container list on the **Overview** tab also has **Shell** and **Attach** for each running container.
+- The shell disconnects when you leave the tab.
+
+Qubit's shell needs `/bin/sh` in the container. For a distroless image, open the terminal dock (Ctrl+\`) and run `kubectl debug` there; it talks to the cluster Qubit is showing. In [read-only mode](/docs/app/kubernetes#read-only-mode), exec is hidden.
+
+<Shot name="k8s-exec" g="lilac" alt="A shell in a pod in Qubit's Exec tab">A shell in the pod, in the inspector.</Shot>

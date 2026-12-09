@@ -1,0 +1,163 @@
+---
+title: "The SSH config file, with examples"
+headline: "SSH config file: location, syntax and a full example"
+description: "Where ~/.ssh/config lives on macOS, Linux and Windows, how Host and Match blocks are matched, the directives you'll use most, and a complete example file."
+date: "2026-12-08"
+gradient: "lilac"
+cover: "ssh-hosts"
+faq:
+  - q: "Where is the SSH config file?"
+    a: "On macOS and Linux it is ~/.ssh/config. On Windows, OpenSSH reads %USERPROFILE%\\.ssh\\config, for example C:\\Users\\ana\\.ssh\\config. The file doesn't exist until you create it."
+  - q: "Which SSH config setting wins when several Host blocks match?"
+    a: "The first one. ssh reads the file from top to bottom and keeps the first value it finds for each setting, so put specific hosts first and Host * last. IdentityFile and the forwarding directives are exceptions: every matching value is added."
+  - q: "How do I check which settings ssh will use for a host?"
+    a: "Run ssh -G followed by the host name. It prints the configuration after evaluating every Host and Match block, then exits without connecting."
+---
+
+The SSH config file stores connection settings per host, so `ssh prod` can stand for `ssh -p 2222 -i ~/.ssh/id_work -J ops@bastion.example.com deploy@10.0.1.12`. ssh reads it on every connection, as do `scp`, `sftp`, `rsync` over SSH and git.
+
+## Where the file is
+
+| System | User config | System-wide config |
+| --- | --- | --- |
+| macOS, Linux | `~/.ssh/config` | `/etc/ssh/ssh_config` |
+| Windows (OpenSSH) | `%USERPROFILE%\.ssh\config` | `%ProgramData%\ssh\ssh_config` |
+
+Neither user file exists until you create it:
+
+```bash
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+touch ~/.ssh/config && chmod 600 ~/.ssh/config
+```
+
+On Windows, create the `.ssh` folder in your user profile and save the file as `config` with no extension.
+
+ssh takes settings from the command line first (see [the ssh command](/blog/ssh-command) for its options), then your user file, then the system file. Use `-F path` to read a different file instead of yours.
+
+## Permissions
+
+The file must be readable and writable by you and not writable by anyone else. If it is, ssh refuses to use it and prints `Bad owner or permissions on ~/.ssh/config`. `chmod 600 ~/.ssh/config` fixes it. On Windows the check uses the file's access list, so remove other users from it in the file's Security properties.
+
+## Host blocks and patterns
+
+A `Host` line starts a block. Every setting after it, up to the next `Host` or `Match`, applies when the name you type matches one of its patterns.
+
+```
+Host web1 web2
+    HostName %h.example.com
+    User deploy
+```
+
+- `*` matches any run of characters and `?` matches one: `Host *.example.com`, `Host web?`.
+- `!` negates a pattern: `Host * !bastion` matches everything except `bastion`.
+- `Host *` matches every host and is where defaults go.
+- Patterns are compared with the name you typed on the command line, before `HostName` is applied.
+
+## First match wins
+
+ssh reads the file from top to bottom. For each setting it keeps the **first** value it finds in a matching block and ignores later ones. So specific hosts go at the top and `Host *` goes at the bottom:
+
+```
+Host legacy
+    User root
+
+Host *
+    User deploy
+```
+
+`ssh legacy` logs in as `root`, everything else as `deploy`. Reverse the two blocks and every host, `legacy` included, uses `deploy`.
+
+`IdentityFile`, `LocalForward`, `RemoteForward` and `DynamicForward` are the exceptions: each matching line adds to a list. When you're unsure what a host ends up with, ask ssh:
+
+```bash
+ssh -G legacy | grep -E '^(user|hostname|port|identityfile) '
+```
+
+## The directives you'll use most
+
+| Directive | What it does |
+| --- | --- |
+| `HostName` | The real address to connect to. `%h` stands for the name you typed. |
+| `User` | The login name. |
+| `Port` | The SSH port, 22 by default. |
+| `IdentityFile` | A private key to try. Can be given more than once. |
+| `IdentitiesOnly yes` | Only offer the keys named in `IdentityFile`, even if ssh-agent holds more. Use it when a server cuts you off with "Too many authentication failures". |
+| `ProxyJump` | Connect through one or more jump hosts, `[user@]host[:port]`, separated by commas. Same as `-J`. |
+| `LocalForward` | A local port forward, like `-L`. The listen port and the destination are separated by a space. |
+| `ForwardAgent yes` | Forward your ssh-agent to the host. Only do this for hosts you trust. |
+| `ServerAliveInterval` | Seconds of silence before ssh checks the server is still there. |
+
+## Include
+
+`Include` reads other files in place. Relative paths are taken from `~/.ssh`, and wildcards are allowed, so you can keep one file per project:
+
+```
+Include config.d/*
+```
+
+Put `Include` at the top of the file. An `Include` after a `Host` line belongs to that block, so its settings only apply to that host.
+
+## Match
+
+`Match` is a `Host` block with conditions. Common criteria are `host` (the name after `HostName` is applied), `originalhost` (the name you typed), `user`, `exec` (a command that must succeed) and `all`.
+
+```
+Match host 10.20.*
+    ProxyJump bastion
+```
+
+This sends every connection to a `10.20.x.x` address through `bastion`, whatever alias you used to get there.
+
+## A full example
+
+```
+# ~/.ssh/config
+Include config.d/*
+
+Host bastion
+    HostName bastion.example.com
+    User ops
+    IdentityFile ~/.ssh/id_ed25519_work
+
+Host app-* db-*
+    User deploy
+    IdentityFile ~/.ssh/id_ed25519_work
+    ProxyJump bastion
+
+Host app-1
+    HostName 10.20.1.11
+
+Host db-1
+    HostName 10.20.3.5
+    LocalForward 5432 localhost:5432
+
+Host github.com
+    User git
+    IdentityFile ~/.ssh/id_ed25519_github
+    IdentitiesOnly yes
+
+Host old-nas
+    HostName 192.168.1.20
+    Port 2222
+    User admin
+
+Host *
+    AddKeysToAgent yes
+    ServerAliveInterval 30
+```
+
+`ssh app-1` connects to `deploy@10.20.1.11` through `ops@bastion.example.com`. `ssh -N db-1` does the same for the database host and forwards local port 5432 to its Postgres. For more on forwards, see [what is an SSH tunnel](/blog/ssh-tunnel).
+
+## Your SSH config in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. It can import the hosts in your `~/.ssh/config`:
+
+- On **Hosts**, choose **Import**, or **Import ~/.ssh/config** in the command palette (⌘K / Ctrl+Shift+K). Qubit lists each host it found with its user, address and port. Hosts whose name is already in your vault start unticked.
+- It follows `Include` lines, wildcards included, and applies `Host` blocks with wildcards and `!` patterns the way ssh does: the first value wins. Patterns with wildcards aren't imported as hosts of their own.
+- It reads `HostName` (with `%h`), `User`, `Port`, `IdentityFile`, `ProxyJump` and `ForwardAgent`. Other directives, such as `IdentitiesOnly` and `LocalForward`, are skipped, and so are `Match` blocks.
+- Key files named by `IdentityFile` are imported into your keychain. Keys with a passphrase are skipped, and Qubit tells you to import those in **Keychain**.
+- A `ProxyJump` becomes the host's **Jump host** when the jump host is imported in the same batch. With several hops, the last one is used.
+
+Import copies the hosts into your vault; Qubit doesn't keep reading the file after that. Going the other way, **Copy ssh command** on a host gives you the `ssh` command line for it, with `-p`, `-A` and `-J` as needed. See [Hosts](/docs/app/hosts) in the docs.
+
+<Shot name="ssh-hosts" g="lilac" alt="Qubit's Hosts view with production, database and staging groups">Hosts in groups, with tags, last connection and live sessions.</Shot>

@@ -1,0 +1,83 @@
+---
+title: "View logs from multiple pods with kubectl"
+headline: "How to view logs from multiple pods with kubectl"
+description: "kubectl logs deployment/web shows one pod. To see every pod's logs at once, use a label selector with --prefix, or --all-pods, and know the limits: 10 lines and 5 streams by default."
+date: "2026-12-07"
+gradient: "dusk"
+cover: "k8s-workload-logs"
+faq:
+  - q: "How do I get logs from all pods in a deployment?"
+    a: "Use the Deployment's label selector: kubectl logs -l app=web --prefix --all-containers --tail=100. Recent kubectl versions also take kubectl logs deployment/web --all-pods. Without either, kubectl logs deployment/web shows one pod."
+  - q: "Why does kubectl logs -l only show 10 lines?"
+    a: "With a label selector, --tail defaults to 10 lines per container instead of the whole log. Pass --tail=-1 for everything, or a number such as --tail=500."
+  - q: "How do I follow logs from more than 5 pods?"
+    a: "kubectl follows at most 5 log streams at once when you use a selector. Raise the limit with --max-log-requests, for example kubectl logs -f -l app=web --max-log-requests=20."
+---
+
+`kubectl logs` takes one pod. Give it a Deployment and it still picks a single pod:
+
+```bash
+kubectl logs deployment/web -n shop   # one of web's pods, not all of them
+```
+
+When a request fails on one replica out of five, that isn't enough. There are three ways to see them all.
+
+## With a label selector
+
+Every pod a Deployment creates carries the labels in its selector. Find them, then pass them to `-l`:
+
+```bash
+kubectl get deployment web -n shop -o jsonpath='{.spec.selector.matchLabels}'
+kubectl logs -n shop -l app=web --prefix --all-containers --tail=100
+```
+
+- `--prefix` starts each line with `[pod/<pod>/<container>]`, so you know which pod wrote it.
+- `--all-containers` includes sidecars. Without it, kubectl reads each pod's default container.
+- `--tail` defaults to **10 lines** per container when you use a selector, not the whole log. Pass `--tail=-1` for everything.
+
+To stream instead, add `-f`. kubectl follows at most 5 streams with a selector and refuses to start if it would need more, so raise the limit:
+
+```bash
+kubectl logs -n shop -l app=web --prefix -f --max-log-requests=20
+```
+
+## With --all-pods
+
+Recent kubectl versions read every pod behind a Deployment, StatefulSet, Job or other workload directly, and turn on `--prefix` for you:
+
+```bash
+kubectl logs deployment/web -n shop --all-pods --tail=100
+```
+
+## Put them in time order
+
+Without `-f`, kubectl prints one pod's lines, then the next pod's, so a request that crossed two pods appears in two places. Add timestamps and sort:
+
+```bash
+kubectl logs -n shop -l app=web --prefix --timestamps --tail=-1 | sort -k2
+```
+
+With `--prefix`, the timestamp is the second field. When following, lines print as they arrive, which is close to time order.
+
+## What kubectl can't do
+
+A `kubectl logs -f -l app=web` started before a rollout keeps reading the pods it found when it started. Pods created later, by a rollout, a restart or the autoscaler, don't show up until you run it again.
+
+[stern](https://github.com/stern/stern) fills that gap: it matches pods by a regular expression or a label selector, colours each pod, and adds new pods as they start.
+
+```bash
+stern web -n shop --since 15m
+stern -n shop -l app=web --container web
+```
+
+## Logs from many pods in Qubit
+
+[Qubit](/) does this in its inspector. Open **Logs** on a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job or Service, and it shows the logs of all its pods at once, merged by time and tagged by pod. Pods that start or stop while you watch are added and dropped, so a rollout doesn't cut you off.
+
+- Choose one container or **All containers**.
+- **Since** (1 minute to 6 hours, or all) and **lines** per container (100 to 5,000, or all).
+- **Timestamps**, **wrap**, **follow**, and the **previous** container's logs after a crash.
+- **Filter** by text or a regular expression, to keep only matching lines or highlight them.
+- **Copy all**, **Copy visible** or **Save to file** from the **⋯** menu.
+
+<Shot name="k8s-workload-logs" g="dusk" alt="A deployment's logs from three pods in Qubit, merged and tagged by pod">Three pods' logs in one stream, tagged by pod.</Shot>

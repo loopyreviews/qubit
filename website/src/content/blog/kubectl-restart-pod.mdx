@@ -1,0 +1,81 @@
+---
+title: "How to restart a Kubernetes pod"
+headline: "kubectl restart pod: how to restart a Kubernetes pod"
+description: "kubectl has no restart pod command. Use kubectl rollout restart for a Deployment, StatefulSet or DaemonSet, or delete the pod and let its controller replace it."
+date: "2026-12-07"
+gradient: "sky"
+cover: "k8s-xray"
+faq:
+  - q: "Is there a kubectl restart pod command?"
+    a: "No. To restart the pods of a Deployment, StatefulSet or DaemonSet, run kubectl rollout restart, for example kubectl rollout restart deployment/web. To restart a single pod that a controller owns, delete it with kubectl delete pod and the controller creates a new one."
+  - q: "Does kubectl rollout restart cause downtime?"
+    a: "Not by itself. It changes an annotation on the pod template, so the controller replaces pods the way it does for any rollout, following the Deployment's maxUnavailable and maxSurge. If you run a single replica, or new pods fail their readiness probe, there can still be a gap."
+  - q: "How do I restart every deployment in a namespace?"
+    a: "Leave out the name: kubectl rollout restart deployment -n shop restarts every Deployment in the shop namespace. Add -l app=web to restart only the ones with that label."
+---
+
+There is no `kubectl restart pod`. A pod isn't restarted in place: Kubernetes replaces it with a new one, and the right way to ask for that depends on what owns the pod. Most pods belong to a Deployment, StatefulSet or DaemonSet, and for those the answer is `kubectl rollout restart`.
+
+## Restart a Deployment, StatefulSet or DaemonSet
+
+```bash
+kubectl rollout restart deployment/web -n shop
+kubectl rollout status deployment/web -n shop
+```
+
+`rollout restart` sets the `kubectl.kubernetes.io/restartedAt` annotation on the pod template to the current time. The template changed, so the controller rolls out new pods and removes the old ones, following the Deployment's `maxUnavailable` and `maxSurge`. With more than one ready replica that means no downtime. `rollout status` waits until the rollout finishes.
+
+The same command works for the other two kinds:
+
+```bash
+kubectl rollout restart statefulset/postgres -n shop
+kubectl rollout restart daemonset/node-exporter -n monitoring
+```
+
+Leave out the name to restart every resource of that kind in the namespace, or add a label selector:
+
+```bash
+kubectl rollout restart deployment -n shop
+kubectl rollout restart deployment -n shop -l tier=frontend
+```
+
+A restart is a rollout like any other. For a Deployment it creates a new ReplicaSet and a new revision in `kubectl rollout history`.
+
+## Restart a single pod
+
+To replace one pod, [delete it](/blog/kubectl-delete-pod). If a ReplicaSet, StatefulSet, DaemonSet or Job owns it, the controller notices the missing pod and starts a new one.
+
+```bash
+kubectl delete pod web-7d9f8c6b5-x2kqp -n shop
+```
+
+The new pod gets a new name, except under a StatefulSet, which brings back `postgres-0` as `postgres-0`. Check the owner first: a pod nobody owns is gone for good once you delete it.
+
+```bash
+kubectl get pod web-7d9f8c6b5-x2kqp -n shop -o jsonpath='{.metadata.ownerReferences[0].kind}'
+```
+
+An empty result means a bare pod. To restart one of those, write out its manifest and replace it, which deletes it and creates it again from the same spec:
+
+```bash
+kubectl get pod debug -n shop -o yaml > debug.yaml
+kubectl replace --force -f debug.yaml
+```
+
+## Methods to avoid
+
+- **`kubectl delete pod -l app=web`** deletes every matching pod at once. The controller starts new ones, but nothing serves traffic until they're ready.
+- **`kubectl scale deployment/web --replicas=0`, then back up** has the same gap, and it's easy to forget the original replica count.
+- **`kubectl set env deployment/web RESTARTED=$(date +%s)`** triggers a rollout, but leaves a variable in the spec that means nothing. This was the usual trick before kubectl 1.15 added `rollout restart`.
+
+## Restart pods in Qubit
+
+[Qubit](/) is a native Kubernetes GUI that reads your kubeconfig. It does the same things without typing names:
+
+- Right-click a Deployment, StatefulSet or DaemonSet and choose **Rollout Restart**. Qubit sets the same `restartedAt` annotation kubectl does.
+- Select several of them in the table and choose **Restart** to restart them together.
+- Right-click a pod and choose **Kill Pod** to replace one pod. Qubit asks first, and **Force** skips the grace period.
+
+The table refreshes every 8 seconds, so you watch new pods start and old ones end. To keep a cluster from being restarted by accident, turn on [read-only mode](/docs/app/kubernetes#read-only-mode) for its context, which hides restart, delete and every other action that changes the cluster.
+
+<Shot name="k8s-pods" g="sky" alt="The Pods table in Qubit">Pods with their status, restarts and age, refreshed live.</Shot>

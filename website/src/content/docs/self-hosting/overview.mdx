@@ -8,10 +8,10 @@ Qubit syncs through `qubit-server`. You can use [Qubit Cloud](/docs/cloud/plans)
 `cloud.usequbit.app`, or run the same server yourself. A self-hosted server has every team feature
 and no billing: organizations can have as many members as they like.
 
-The server is zero-knowledge for vault contents. Everything is encrypted on your Mac before it is
-uploaded, and the server never sees your master password or your keys. It does see some metadata,
-and it holds one secret of its own, each organization's SSH certificate authority. See
-[What the server can see](/docs/security/what-the-server-sees).
+The server is zero-knowledge for vault contents. Everything is encrypted on your computer before it
+is uploaded, and the server never sees your master password or your keys. It does see some metadata,
+and it holds one secret of its own, each organization's SSH certificate authority. See [What the
+server can see](/docs/security/what-the-server-sees).
 
 ## What you run
 
@@ -42,8 +42,8 @@ only to `/data`. It includes the web dashboard, so the same address serves the
   </Card>
 </Columns>
 
-To use Qubit's Kubernetes views from a browser, run the [web app](/docs/self-hosting/web-app) next to
-the server: `ghcr.io/loopyreviews/qubit-app-web`, read-only by default.
+To use Qubit's Kubernetes views from a browser, run the [web app](/docs/self-hosting/web-app) next
+to the server: `ghcr.io/loopyreviews/qubit-app-web`, read-only by default.
 
 ## The steps
 
@@ -59,8 +59,8 @@ the server: `ghcr.io/loopyreviews/qubit-app-web`, read-only by default.
   </Step>
   <Step title="Start the server">
     With [Docker](/docs/self-hosting/docker), [Docker Compose](/docs/self-hosting/docker-compose) or
-    [Helm](/docs/self-hosting/kubernetes). Set `QUBIT_PUBLIC_URL` to the address people will use, for
-    example `https://qubit.example.com`.
+    [Helm](/docs/self-hosting/kubernetes). Set `QUBIT_PUBLIC_URL` to the address people will use,
+    for example `https://qubit.example.com`.
   </Step>
   <Step title="Put TLS in front">
     The server speaks plain HTTP. Terminate TLS at a reverse proxy, ingress or load balancer, and
@@ -69,8 +69,8 @@ the server: `ghcr.io/loopyreviews/qubit-app-web`, read-only by default.
     metadata are not.
   </Step>
   <Step title="Create the admin account">
-    The server prints a one-time setup link in its log. Open it and follow the
-    [first-run setup](/docs/self-hosting/first-run-setup): your account, your recovery key, and email.
+    The server prints a one-time setup link in its log. Open it and follow the [first-run
+    setup](/docs/self-hosting/first-run-setup): your account, your recovery key, and email.
   </Step>
   <Step title="Connect the app">
     In Qubit, sign in with **Self-hosted** and your server's address. See

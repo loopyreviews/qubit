@@ -1,0 +1,127 @@
+---
+title: "OOMKilled in Kubernetes: exit code 137 and how to fix it"
+headline: "OOMKilled in Kubernetes: exit code 137 and how to fix it"
+description: "OOMKilled means a container used more memory than its limit and the kernel killed it, with exit code 137. How to confirm it, how it differs from eviction under node memory pressure, and how to fix it with limits, heap flags and QoS classes."
+date: "2026-12-08"
+gradient: "dusk"
+cover: "k8s-pods"
+faq:
+  - q: "What does OOMKilled mean in Kubernetes?"
+    a: "The Linux kernel's out-of-memory killer stopped the container, almost always because it went over its memory limit. The container's Last State shows Reason OOMKilled and Exit Code 137, and the kubelet restarts it according to the pod's restart policy."
+  - q: "Is exit code 137 always OOMKilled?"
+    a: "No. 137 means the process got SIGKILL, which is 128 plus signal 9. It's an OOM kill only when the reason is OOMKilled; otherwise something else killed it, such as the kubelet after a failed liveness probe ran past the grace period."
+  - q: "How do I fix OOMKilled?"
+    a: "Check how much memory the container really uses, then either raise the memory limit above that peak or bring the usage down. For the JVM and Node.js, size the heap from the limit, since the heap is only part of the process's memory."
+---
+
+`OOMKilled` means the Linux kernel's out-of-memory killer stopped a container. In Kubernetes that almost always happens because the container went over its memory limit. The container exits with code 137, the kubelet restarts it, and if it keeps happening the pod ends up in [CrashLoopBackOff](/blog/crashloopbackoff).
+
+## Requests and limits
+
+Each container can set two memory values:
+
+```yaml
+resources:
+  requests:
+    memory: "256Mi"
+  limits:
+    memory: "512Mi"
+```
+
+- **The request** is what the scheduler reserves for the container on a node. It doesn't cap anything: the container can use more if the node has it free.
+- **The limit** is a hard cap, enforced by the kernel through the container's cgroup. When the container goes over it, the kernel kills a process in the container. On cgroup v2 nodes, Kubernetes 1.28 and later have the kernel kill every process in the container together.
+
+If you set a limit and no request, Kubernetes uses the limit as the request. A CPU limit works differently: a container at its CPU limit is throttled and slowed down, and is never killed for it.
+
+## Confirm it was OOMKilled
+
+```bash
+kubectl describe pod web-7d9f8c6b5-x2kqp -n shop
+```
+
+```text
+    State:          Running
+      Started:      Tue, 08 Dec 2026 10:21:40 +0000
+    Last State:     Terminated
+      Reason:       OOMKilled
+      Exit Code:    137
+      Started:      Tue, 08 Dec 2026 10:02:11 +0000
+      Finished:     Tue, 08 Dec 2026 10:21:38 +0000
+    Restart Count:  3
+    Limits:
+      memory:  512Mi
+    Requests:
+      memory:  256Mi
+```
+
+`Reason: OOMKilled` is the proof. Exit code 137 alone only says the process got SIGKILL, which also happens when the kubelet kills a container that failed its liveness probe and didn't stop within the grace period. To check every pod in a namespace at once:
+
+```bash
+kubectl get pods -n shop -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.containerStatuses[*].lastState.terminated.reason}{"\n"}{end}'
+```
+
+`kubectl logs --previous` is often no help here. A SIGKILL gives the process no time to log anything, so the last lines look normal.
+
+## Container OOM or node memory pressure
+
+Two different things remove pods for memory, and they look different.
+
+**OOMKilled** is the kernel acting on one container's cgroup. The pod stays on its node, the container restarts in place, and the restart count goes up. It happens even when the node has plenty of free memory, because the limit is per container.
+
+**Eviction** is the kubelet acting on the node. When the node's `memory.available` falls below the eviction threshold (100Mi by default on Linux), the kubelet stops whole pods to free memory. An evicted pod's phase is `Failed` with reason `Evicted` and a message such as `The node was low on resource: memory`, and it isn't restarted. Its Deployment creates a replacement, possibly on another node. The kubelet evicts first the pods using more than their request, ordered by priority and then by how far over the request they are.
+
+If memory runs out faster than the kubelet can evict, the kernel's OOM killer acts on the node as a whole, and a container can be `OOMKilled` while under its own limit. It picks by memory use adjusted by `oom_score_adj`, which the kubelet sets from the pod's QoS class, so BestEffort pods go first and Guaranteed pods last.
+
+## QoS classes
+
+Kubernetes gives every pod a quality of service class from its requests and limits:
+
+| QoS class | When | Under node memory pressure |
+| --- | --- | --- |
+| Guaranteed | Every container has CPU and memory requests and limits, and each request equals its limit. | Killed last. |
+| Burstable | At least one container has a request or limit, and the pod isn't Guaranteed. | In between, depending on use against the request. |
+| BestEffort | No container has any request or limit. | Killed first. |
+
+See a pod's class with `kubectl get pod web-7d9f8c6b5-x2kqp -n shop -o jsonpath='{.status.qosClass}'`. Setting the memory request equal to the limit makes memory use predictable: the scheduler reserves the full amount, so the node can't be overcommitted by this pod.
+
+## Measure the real usage
+
+```bash
+kubectl top pod web-7d9f8c6b5-x2kqp -n shop --containers
+```
+
+`kubectl top` needs metrics-server and shows the current working set, which is what the kernel counts against the limit. A single reading misses short spikes, so watch it under load or look at a graph from Prometheus (`container_memory_working_set_bytes`). Usage that climbs steadily and never comes down points to a leak. Usage that is flat and then jumps points to a single large request, batch or cache fill.
+
+## Fix it
+
+**Raise the limit** when the usage is legitimate. Set it above the observed peak with some headroom:
+
+```bash
+kubectl set resources deployment/web -n shop -c web --requests=memory=512Mi --limits=memory=768Mi
+```
+
+This changes the pod template, so the Deployment rolls out new pods. Check the nodes have room for the larger request, or the new pods stay `Pending`.
+
+**Fix the leak** when usage only grows. Restarts hide a leak without fixing it: take a heap dump or profile before the container reaches the limit.
+
+**Size the runtime's heap from the limit.** Runtimes that manage their own heap often don't plan for the cgroup limit, or plan for all of it and leave nothing for the rest of the process.
+
+- **JVM**: recent JVMs read the container limit. Use `-XX:MaxRAMPercentage=75` instead of a fixed `-Xmx`, so the heap scales with the limit and leaves room for metaspace, threads and direct buffers.
+- **Node.js**: set `--max-old-space-size` in megabytes, for example `NODE_OPTIONS=--max-old-space-size=384` for a 512Mi limit. It caps the V8 heap only, so leave room for buffers and native memory.
+- **Go**: set `GOMEMLIMIT` a little below the limit, such as `GOMEMLIMIT=450MiB` for 512Mi, so the garbage collector works harder before the kernel steps in.
+
+Lower concurrency helps too: fewer worker processes or threads, smaller batches, smaller caches. After a fix, if you need to scale out to spread the load, see [kubectl scale deployment](/blog/kubectl-scale-deployment).
+
+## OOMKilled in Qubit
+
+[Qubit](/) is a native Kubernetes GUI that reads your kubeconfig. It shows memory against limits without running `kubectl top` in a loop:
+
+- The Pods table's **Usage** column has bars for CPU, disk and memory, each as a share of the pod's limit, or its request when there's no limit. When a container keeps being killed, the **Status** column shows `CrashLoopBackOff`; for a pod that isn't restarted, such as a Job's pod with `restartPolicy: Never`, it shows `OOMKilled`.
+- Click a pod. On the **Overview** tab, each container has CPU, memory and disk meters against its request and limit, with sparklines over 1, 6 or 24 hours. A badge says **OOM risk** when memory reaches 90% of the limit, and **OOMKilled 2h ago** when the container's last run ended in an OOM kill. A **Throttled** badge shows how often the container hit its CPU limit.
+- Usage comes from Prometheus or VictoriaMetrics when the cluster runs one, and from metrics-server otherwise.
+- The **Describe** tab shows **Last State** with `OOMKilled` and exit code 137, the container's **Limits** and **Requests**, the pod's **QoS Class**, and for an evicted pod its **Reason**.
+- **Checks** warns about containers with no resource requests, notes those with no limits, and flags nodes with `MemoryPressure`.
+
+To change a limit, edit the Deployment in the **YAML** tab and press ⌘S (Ctrl+S on Windows and Linux); the change rolls out like `kubectl set resources`.
+
+<Shot name="k8s-pods" g="dusk" alt="The Pods table in Qubit with usage bars and status">Pods with their status, restarts and memory against their limits.</Shot>

@@ -43,7 +43,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function DocPage({ params }: Props) {
   const { id, doc } = await load(params);
-  const { title, description } = doc.frontmatter;
+  const { title, heading, description } = doc.frontmatter;
   const pages = await getPages();
   const at = pages.findIndex((p) => p.id === id);
   const prev = at > 0 ? pages[at - 1] : undefined;
@@ -55,7 +55,7 @@ export default async function DocPage({ params }: Props) {
         <article className="doc">
           <header className="doc-head">
             <div className="doc-title-row">
-              <h1>{title}</h1>
+              <h1>{heading ?? title}</h1>
               <CopyPage href={hrefFor(id)} />
             </div>
             {description && <p className="doc-lede">{description}</p>}

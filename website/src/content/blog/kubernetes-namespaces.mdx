@@ -1,0 +1,125 @@
+---
+title: "Kubernetes namespaces with kubectl"
+headline: "Kubernetes namespaces: list, create and switch with kubectl"
+description: "What a Kubernetes namespace is, the four every cluster starts with, and the kubectl commands to list, create, switch, and delete them, including one stuck in Terminating."
+date: "2026-12-07"
+gradient: "lilac"
+cover: "k8s-pods"
+faq:
+  - q: "How do I list namespaces in Kubernetes?"
+    a: "Run kubectl get namespaces, or kubectl get ns for short. To list pods across every namespace, add -A (--all-namespaces) to kubectl get pods."
+  - q: "How do I change the default namespace in kubectl?"
+    a: "Run kubectl config set-context --current --namespace=shop. The namespace is stored in the current context, so commands without -n use it until you change it."
+  - q: "What happens when you delete a namespace?"
+    a: "Kubernetes deletes everything in it: pods, Deployments, Services, Secrets, ConfigMaps and volume claims. The namespace stays in Terminating until all of it is gone, and finalizers that can't finish can leave it stuck there."
+---
+
+A namespace is a named section of a cluster. Names only have to be unique within one namespace, so `shop` and `billing` can both have a Deployment called `web`. RBAC roles, resource quotas, limit ranges and network policies apply per namespace, which makes namespaces the usual way to split a cluster between teams, apps or environments.
+
+A namespace isn't a security boundary on its own. Pods in different namespaces can reach each other over the network unless a NetworkPolicy stops them.
+
+## The namespaces every cluster starts with
+
+| Namespace | What's in it |
+| --- | --- |
+| `default` | Anything created without a namespace. |
+| `kube-system` | The cluster's own components: CoreDNS, kube-proxy, and on many clusters the CNI. |
+| `kube-public` | Readable by everyone, including unauthenticated users. On kubeadm clusters it holds the `cluster-info` ConfigMap. |
+| `kube-node-lease` | A Lease per node, which the kubelet renews as a heartbeat. |
+
+## List namespaces
+
+```bash
+kubectl get namespaces
+kubectl get ns --show-labels
+```
+
+To see resources in one namespace, pass `-n`; to see them in all of them, pass `-A`:
+
+```bash
+kubectl get pods -n shop
+kubectl get pods -A
+```
+
+Not every kind lives in a namespace. Nodes, PersistentVolumes, StorageClasses, ClusterRoles and namespaces themselves are cluster-wide. To see which kinds are which:
+
+```bash
+kubectl api-resources --namespaced=true
+kubectl api-resources --namespaced=false
+```
+
+## Create a namespace
+
+```bash
+kubectl create namespace shop
+```
+
+Or from a manifest, which you can keep in Git with labels:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+  labels:
+    team: storefront
+```
+
+```bash
+kubectl apply -f namespace.yaml
+```
+
+A name must be a valid DNS label: lowercase letters, digits and `-`, at most 63 characters, starting and ending with a letter or digit. Avoid the `kube-` prefix, which Kubernetes keeps for its own namespaces.
+
+## Switch namespace
+
+kubectl has no `use-namespace`. The default namespace belongs to the context, so you set it there:
+
+```bash
+kubectl config set-context --current --namespace=shop
+kubectl config view --minify -o jsonpath='{..namespace}'
+```
+
+The second command prints the namespace you're now in. See [kubectl contexts](/blog/kubectl-config-contexts) for more on contexts.
+
+## Reach a Service in another namespace
+
+Within its own namespace a Service answers to its name, `web`. From another namespace, add the namespace: `web.shop`, or in full `web.shop.svc.cluster.local` (`cluster.local` is the default cluster domain).
+
+## Quotas and limits
+
+`kubectl describe namespace shop` shows the namespace's ResourceQuotas and LimitRanges. To cap what a namespace can use:
+
+```bash
+kubectl create quota shop-quota -n shop --hard=requests.cpu=4,requests.memory=8Gi,pods=20
+```
+
+## Delete a namespace
+
+```bash
+kubectl delete namespace shop
+```
+
+This deletes everything in the namespace, with no undo. The namespace shows **Terminating** until it's empty. If it stays there, look at its conditions, which name what's left:
+
+```bash
+kubectl get namespace shop -o jsonpath='{.status.conditions}'
+```
+
+The usual causes are a resource whose finalizer can't run, often because the controller that handles it was uninstalled first, or an API service that's unavailable. To list what's still in the namespace:
+
+```bash
+kubectl api-resources --verbs=list --namespaced -o name \
+  | xargs -n 1 kubectl get --show-kind --ignore-not-found -n shop
+```
+
+## Namespaces in Qubit
+
+[Qubit](/) shows every view for **All Namespaces** by default, with each row's namespace before its name.
+
+- Click the namespace picker in the top bar to scope every view to one namespace, or press ⌘K (Ctrl+K on Windows and Linux) and type its name. `:ns shop` works too, as in k9s. This doesn't change your kubeconfig.
+- **Cluster › Namespaces** lists them, and the overview's **Pods by Namespace** shows where your pods are.
+- **Group by** namespace in any table, and **Checks** lints one namespace or the whole cluster.
+- To create or delete a namespace, open the terminal dock (Ctrl+\`): `kubectl` there talks to the cluster Qubit is showing.
+
+<Shot name="k8s-overview" g="lilac" alt="Qubit's cluster overview, with Pods by Namespace">The overview counts pods in each namespace.</Shot>

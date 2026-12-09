@@ -1,0 +1,69 @@
+---
+title: "The best Kubernetes GUI in 2026"
+headline: "Best Kubernetes GUI: 6 tools compared for 2026"
+description: "Six Kubernetes GUIs compared on price, platforms, license and how they run: Qubit, Lens, Freelens, Aptakube, Headlamp and k9s. The official Kubernetes Dashboard is archived."
+date: "2026-12-08"
+gradient: "lilac"
+cover: "k8s-overview"
+faq:
+  - q: "What is the best Kubernetes GUI?"
+    a: "It depends on how you work. For a free desktop app on macOS, Windows and Linux, Qubit and Freelens are open source and free at any company size; Lens suits teams that want its paid add-ons; Headlamp suits teams that want a shared web UI in the cluster; k9s suits people who live in the terminal."
+  - q: "Is the Kubernetes Dashboard still maintained?"
+    a: "No. The kubernetes/dashboard repository is archived, and its README says it is no longer maintained and points users to Headlamp."
+  - q: "Which Kubernetes GUIs are free for companies?"
+    a: "Qubit, Freelens, Headlamp and k9s are free and open source at any company size. Lens is free only for individuals and organizations under $10 million in revenue or funding, and Aptakube is free only for clusters of up to 5 nodes."
+---
+
+A Kubernetes GUI shows what `kubectl get` shows, live, and lets you act on it with a click: logs, a shell, port forwards, restarts, YAML. Most of them are desktop apps that read your kubeconfig, so there is nothing to install in the cluster. The official Kubernetes Dashboard, which ran inside the cluster, is [archived](https://github.com/kubernetes/dashboard) and no longer maintained.
+
+These are the six worth looking at in 2026. We make Qubit, so weigh that, but every other tool's details below come from its own website or repository, read on 8 December 2026.
+
+<table>
+  <thead>
+    <tr><th scope="col">Tool</th><th scope="col">Runs as</th><th scope="col">Platforms</th><th scope="col">License and price</th></tr>
+  </thead>
+  <tbody>
+    <tr><th scope="row">Qubit</th><td>Native desktop app (Rust, GPUI)</td><td>macOS, Windows, Linux</td><td>MIT, Kubernetes side free at any size</td></tr>
+    <tr><th scope="row">Lens</th><td>Desktop app (Electron)</td><td>macOS, Windows, Linux</td><td>Proprietary; free for individuals and organizations under $10M, Plus $25 a month billed yearly</td></tr>
+    <tr><th scope="row">Freelens</th><td>Desktop app, community fork of OpenLens</td><td>macOS 13+, Windows, Linux</td><td>MIT, free</td></tr>
+    <tr><th scope="row">Aptakube</th><td>Desktop app (Rust, Tauri)</td><td>macOS, Windows, Linux</td><td>Proprietary; free up to 5 nodes, then $79 a year or $59 a seat a year</td></tr>
+    <tr><th scope="row">Headlamp</th><td>Web UI in the cluster, or desktop app</td><td>macOS, Windows, Linux, any browser</td><td>Apache 2.0, free</td></tr>
+    <tr><th scope="row">k9s</th><td>Terminal UI</td><td>Any terminal</td><td>Apache 2.0, free</td></tr>
+  </tbody>
+</table>
+
+## Qubit
+
+[Qubit](/) is a native app written in Rust and drawn on the GPU with GPUI. It reads your kubeconfig, exec plugins included, and gives you 27 resource views, Helm releases with rollback, custom resources, live metrics, logs, a shell in any container, port forwarding and YAML editing. It also reads your k9s plugins and hotkeys, takes aliases in k9s's format, and takes k9s commands after `:`.
+
+What sets it apart is that SSH lives in the same window: hosts, keys, SFTP and tunnels, synced through an end-to-end encrypted vault. Coding agents such as Claude Code and Codex can use your clusters through the `qubit` command, with Off, Ask or Allow for each context. It is the newest tool here, so it has the smallest community.
+
+## Lens
+
+Lens is the best known Kubernetes IDE. The free Personal plan covers multi-cluster management, metrics, logs, a terminal, Helm and port forwarding. Plus, at $25 a month billed yearly, adds AI integration, Flux and Argo CD views, EKS, AKS and GKE integration, a CVE report and extensions. Organizations with more than $10 million in revenue or funding need a paid plan for every user. Its site has moved from k8slens.dev to lenshq.io. See [Qubit vs Lens](/blog/qubit-vs-lens).
+
+## Freelens
+
+Freelens is a free, MIT-licensed, community-maintained fork of OpenLens, the open-source build of Lens that stopped getting updates. If you want the Lens interface without a license, this is it. It needs macOS 13 or later on a Mac. See [Qubit vs Freelens](/blog/qubit-vs-freelens) and [Qubit vs OpenLens](/blog/qubit-vs-openlens).
+
+## Aptakube
+
+Aptakube is a Rust and Tauri app that merges several clusters into one table, with logs, metrics, port forwarding, Helm, Argo CD and Flux views and a diff across clusters. Every feature is in every plan; you pay once a cluster has more than 5 nodes: $79 a year for one person on 2 devices, or $59 a seat a year on Team. See [Qubit vs Aptakube](/blog/qubit-vs-aptakube).
+
+## Headlamp
+
+Headlamp is an official Kubernetes sub-project under SIG UI and the replacement the archived Dashboard's README recommends. You can install it in the cluster with Helm and share it in a browser, where it follows each user's RBAC permissions, or run it as a desktop app. It is the natural pick when a team wants one web UI behind its own login. See [Qubit vs Headlamp](/blog/qubit-vs-headlamp).
+
+## k9s
+
+k9s is a terminal UI that watches the cluster and lets you act on resources with keystrokes: logs, scaling, port forwards, restarts, plugins, hotkeys and aliases. It runs anywhere you have a terminal, including over SSH on a jump host. See [Qubit vs k9s](/blog/qubit-vs-k9s).
+
+## How to choose
+
+- **You want a free desktop app and work at a larger company:** Qubit or Freelens. Lens and Aptakube both charge past a size threshold.
+- **You also manage servers over SSH:** Qubit, which keeps both in one window.
+- **Your team wants one shared, browser-based UI:** Headlamp in the cluster, behind your identity provider.
+- **You live in the terminal:** k9s.
+- **You were on the Kubernetes Dashboard:** read [Kubernetes Dashboard alternatives](/kubernetes-dashboard-alternative).
+
+Every desktop app above reads the same kubeconfig, so trying one costs a download and nothing else.

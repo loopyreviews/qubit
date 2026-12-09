@@ -1,0 +1,59 @@
+---
+title: "Qubit vs Royal TSX"
+headline: "Qubit vs Royal TSX: an alternative for SSH and Kubernetes"
+description: "Royal TSX and Royal TS manage RDP, VNC, SSH and more on Mac and Windows. Qubit is an open-source SSH client and Kubernetes app for macOS, Windows and Linux with an end-to-end encrypted team vault."
+date: "2026-12-07"
+gradient: "dusk"
+cover: "ssh-hosts"
+faq:
+  - q: "Is there a Royal TSX alternative for Linux?"
+    a: "Royal TSX runs on macOS and Royal TS on Windows; Royal Apps lists no Linux version. Qubit runs on macOS, Windows and Linux, x86_64 and ARM64, for SSH, SFTP and Kubernetes."
+  - q: "Does Qubit support RDP or VNC?"
+    a: "No. Qubit is built for SSH hosts, terminals and Kubernetes. If you need RDP, VNC or TeamViewer sessions, Royal TSX covers them."
+  - q: "How does a team share connections in Qubit?"
+    a: "Through shared vaults that are end-to-end encrypted and synced by Qubit Cloud or your own server, with roles, access policies, an audit log and an SSH certificate authority."
+---
+
+[Royal TSX](https://www.royalapps.com/ts/mac/features) on the Mac and Royal TS on Windows are connection managers: one document full of RDP, VNC, SSH, web and file-transfer connections, with credentials you assign once. Qubit is narrower and deeper. It does SSH hosts, terminals and SFTP, adds Kubernetes, and keeps everything in an end-to-end encrypted vault your team can share. If you mostly live in SSH and are looking for a Royal TSX alternative, here is how they compare.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">Royal TSX / Royal TS</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Platforms</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>macOS (Royal TSX), Windows (Royal TS), Lite apps for iOS and Android</td></tr>
+    <tr><th scope="row">SSH and SFTP</th><td><Yes /> Terminal on Ghostty's VT engine</td><td><Yes /> Terminal based on iTerm2 on Mac, Rebex and PuTTY on Windows</td></tr>
+    <tr><th scope="row">RDP, VNC, TeamViewer, web</th><td><No /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Port forwarding</th><td><Yes /> Local, remote and SOCKS, saved per host</td><td><Yes /> Secure Gateway tunnels</td></tr>
+    <tr><th scope="row">Kubernetes</th><td><Yes /> 27 resource views, logs, exec, Helm</td><td>Not stated</td></tr>
+    <tr><th scope="row">Team sharing</th><td>End-to-end encrypted shared vaults, synced by Qubit Cloud or your own server</td><td>Shared document files on a network share or cloud storage, or Royal Server</td></tr>
+    <tr><th scope="row">Open source</th><td><Yes /> MIT</td><td><No /></td></tr>
+    <tr><th scope="row">Price</th><td>Free for one person; $60 a month per organization for shared vaults on Qubit Cloud, $0 self-hosted</td><td>Free Lite edition (10 connections, 10 credentials, 1 document); €49 one-time for Single User</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">Royal TSX and Royal TS details are from royalapps.com's features and download pages, read on 7 December 2026.</p>
+
+## Where Royal TSX is ahead
+
+- **Every protocol.** RDP with gateway support, VNC and Apple Remote Desktop, TeamViewer, VMware, Hyper-V, web pages and Windows management tools, all in one document. Qubit does SSH only.
+- **A one-time license.** Single User is €49 with no subscription.
+- **Mobile.** Royal TSi and Royal TSD Lite run on iOS and Android.
+
+## Where Qubit is ahead
+
+- **Linux.** Qubit runs on Linux, x86_64 and ARM64, as well as macOS and Windows, with the same vault on each.
+- **Encryption you can check.** Your vault is encrypted on your computer before it syncs, with keys wrapped by classical and post-quantum algorithms together (X25519 + ML-KEM-768, Ed25519 + ML-DSA-65). The server only stores ciphertext, and the code is open source.
+- **Teams without file sharing.** Instead of passing a document around, members get shared vaults with roles, access policies and an audit log. Every organization has an SSH certificate authority that gives members short-lived certificates when they connect.
+- **Kubernetes in the same window.** Qubit reads your kubeconfig, with live logs, a shell in any container and Helm releases. `⌘⇧M` (Ctrl+Shift+M on Windows and Linux) switches between Kubernetes and SSH.
+
+<Shot name="ssh-terminal" g="dusk" alt="An SSH session in Qubit's terminal">An SSH session on Qubit's GPU-drawn terminal.</Shot>
+
+## Which one to pick
+
+- **Pick Royal TSX** if you manage Windows servers over RDP, mix many protocols, or want a one-time license.
+- **Pick Qubit** if your work is SSH and Kubernetes, you use Linux, or your team needs to share hosts and keys securely.
+
+Qubit imports your `~/.ssh/config`, so [trying it](/download) takes a minute.

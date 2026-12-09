@@ -1,0 +1,57 @@
+---
+title: "Qubit vs OpenLens"
+headline: "OpenLens alternative: what to use now OpenLens has stopped"
+description: "OpenLens no longer gets updates now that Lens closed its source. Qubit is a free, open-source, native OpenLens alternative for macOS, Windows and Linux that reads the same kubeconfig."
+date: "2026-12-07"
+gradient: "lilac"
+cover: "k8s-overview"
+faq:
+  - q: "Is OpenLens still maintained?"
+    a: "No. The OpenLens repository's README says Lens closed its source code and asks users not to expect any more updates. The open-source Lens Desktop repository says the open-source version has been retired."
+  - q: "What is the best OpenLens alternative?"
+    a: "If you want the same app, Freelens is the community fork of OpenLens. If you want a free, open-source native app that also does SSH, Qubit runs on macOS, Windows and Linux and reads the same kubeconfig."
+  - q: "Do I need to reconfigure my clusters to leave OpenLens?"
+    a: "No. OpenLens, Freelens, Lens and Qubit all read your kubeconfig, so your contexts appear in Qubit as soon as you open it."
+---
+
+OpenLens was the free build of Lens's open-source code: the same Kubernetes IDE without the account or the license. That source is gone. The OpenLens README now opens by saying Lens closed its source code and that no more updates should be expected, and Lens's own repository says the open-source version of Lens Desktop has been retired. If you still run OpenLens, it is time to pick something that is maintained.
+
+## Your options
+
+- **Lens**, from Mirantis, is still developed, but as a commercial product: free for individuals and small companies, paid seats above $10 million in revenue or funding. See [Qubit vs Lens](/blog/qubit-vs-lens).
+- **[Freelens](https://freelensapp.github.io/)** is a community fork of OpenLens, MIT-licensed and actively released. It is the closest thing to OpenLens itself. See [Qubit vs Freelens](/blog/qubit-vs-freelens).
+- **Qubit** is a free, MIT-licensed native app for Kubernetes and SSH. It was not forked from Lens; it was written in Rust from the start.
+
+## At a glance
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">OpenLens</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Maintained</th><td><Yes /></td><td><No /> No more updates expected, per its README</td></tr>
+    <tr><th scope="row">Price and license</th><td>Free, MIT</td><td>Free, MIT source</td></tr>
+    <tr><th scope="row">Platforms</th><td>macOS 13+ (Apple silicon), Windows 10 and 11, Linux (x86_64 and ARM64)</td><td>macOS, Windows, Linux</td></tr>
+    <tr><th scope="row">Built with</th><td>Rust and GPUI</td><td>Electron, from Lens's source</td></tr>
+    <tr><th scope="row">Logs, shell, Helm, custom resources</th><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">SSH hosts, keys and SFTP</th><td><Yes /></td><td><No /></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">OpenLens and Lens details are from the MuhammedKalkan/OpenLens and lensapp/lens READMEs on GitHub, read on 7 December 2026.</p>
+
+## What carries over
+
+Everything that matters lives in your kubeconfig, and Qubit reads it the same way OpenLens did. Exec plugins such as `aws`, `gcloud` and `kubelogin` work as they do in your shell, and the Kubernetes side doesn't need an account. Nothing about your clusters goes to a Qubit server.
+
+What you'll find in Qubit: 27 kinds of resource in the sidebar, Helm releases decoded from Helm's own Secrets with rollback and uninstall, custom resources, an Argo CD view, a live overview with memory, disk and CPU charts, and an inspector with YAML, events, logs and a real shell for every row. `⌘K` (Ctrl+K on Windows and Linux) reaches any context, namespace or resource.
+
+<Shot name="k8s-overview" g="lilac" alt="Qubit's cluster overview with memory, disk and CPU charts">The overview: live usage, workloads that need attention and a stream of events.</Shot>
+
+## What's new compared with OpenLens
+
+- **SSH in the same window**, with an end-to-end encrypted vault for hosts and keys.
+- **k9s compatibility**: your `plugins.yaml` and hotkeys work in Qubit, and so do aliases in k9s's format.
+- **Coding agents** such as Claude Code and Codex can use your clusters through the `qubit` command, with Off, Ask or Allow for each context.
+
+[Download Qubit](/download): it's free, and your OpenLens clusters are already in it.

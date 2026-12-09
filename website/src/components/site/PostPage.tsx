@@ -1,6 +1,7 @@
 // A blog post (src/content/blog/<slug>.mdx). Each has its own route,
 // src/app/(site)/(sub)/blog/<slug>/page.tsx, for the reason LandingPage.tsx gives.
 import type { Metadata } from "next";
+import { Fragment } from "react";
 import { ORIGIN, PUBLISHER } from "@/lib/site/config";
 import { dateLabel, getPost, getPosts, readingMinutes, type Post } from "@/lib/site/content";
 import { hasImage, image } from "@/lib/site/images";
@@ -40,7 +41,7 @@ export async function postMetadata(slug: string): Promise<Metadata> {
 
 export default async function PostPage({ slug }: { slug: string }) {
   const [post, posts] = await Promise.all([load(slug), getPosts()]);
-  const { headline, description, date, updated, gradient, cover } = post.data;
+  const { headline, description, date, updated, gradient, cover, faq = [] } = post.data;
   const path = `/blog/${post.id}`;
   const card = cardOf(post) ?? "og.jpg";
   return (
@@ -48,15 +49,27 @@ export default async function PostPage({ slug }: { slug: string }) {
       <JsonLd
         data={{
           "@context": "https://schema.org",
-          "@type": "BlogPosting",
-          headline,
-          description,
-          datePublished: date,
-          dateModified: updated ?? date,
-          image: `${ORIGIN}${image(card).src}`,
-          mainEntityOfPage: `${ORIGIN}${path}`,
-          author: PUBLISHER,
-          publisher: PUBLISHER,
+          "@graph": [
+            {
+              "@type": "BlogPosting",
+              headline,
+              description,
+              datePublished: date,
+              dateModified: updated ?? date,
+              image: `${ORIGIN}${image(card).src}`,
+              mainEntityOfPage: `${ORIGIN}${path}`,
+              author: PUBLISHER,
+              publisher: PUBLISHER,
+            },
+            ...(faq.length
+              ? [
+                  {
+                    "@type": "FAQPage",
+                    mainEntity: faq.map((item) => ({ "@type": "Question", name: item.q, acceptedAnswer: { "@type": "Answer", text: item.a } })),
+                  },
+                ]
+              : []),
+          ],
         }}
       />
       <Article
@@ -74,9 +87,20 @@ export default async function PostPage({ slug }: { slug: string }) {
             {` · ${readingMinutes(post.body)} min read`}
           </p>
         }
-        more={{ title: "More comparisons", posts: posts.filter((p) => p.id !== post.id) }}
+        more={{ title: "More from the blog", posts: posts.filter((p) => p.id !== post.id) }}
       >
         <Mdx id={`blog/${post.id}`} source={post.body} />
+        {faq.length ? (
+          <>
+            <h2 id="questions">Questions</h2>
+            {faq.map((item) => (
+              <Fragment key={item.q}>
+                <h3>{item.q}</h3>
+                <p>{item.a}</p>
+              </Fragment>
+            ))}
+          </>
+        ) : null}
       </Article>
     </>
   );

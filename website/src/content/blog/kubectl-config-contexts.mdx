@@ -1,0 +1,114 @@
+---
+title: "kubectl contexts: list, switch and set"
+headline: "kubectl config: get-contexts, use-context and set-context"
+description: "How kubeconfig contexts work, and the kubectl config commands to list them, switch between clusters, set a default namespace, and add, rename or delete a context."
+date: "2026-12-07"
+gradient: "mint"
+cover: "k8s-overview"
+faq:
+  - q: "How do I see which Kubernetes context I'm using?"
+    a: "Run kubectl config current-context. kubectl config get-contexts lists every context in your kubeconfig and marks the current one with an asterisk."
+  - q: "How do I switch context in kubectl?"
+    a: "Run kubectl config use-context followed by the context's name. It writes current-context to your kubeconfig, so every terminal and tool reading that file switches too. To run one command against another cluster without switching, pass --context instead."
+  - q: "How do I set the default namespace for a context?"
+    a: "Run kubectl config set-context --current --namespace=shop. Commands without -n then use shop until you change it again."
+---
+
+A kubeconfig context is a name for three things together: a **cluster** (the API server's address and certificate), a **user** (how you authenticate) and, optionally, a **namespace**. kubectl sends each command to the context in your kubeconfig's `current-context`, unless you pass `--context`.
+
+kubectl reads `~/.kube/config` by default. If `KUBECONFIG` is set, it reads every file in it (separated by `:` on macOS and Linux, `;` on Windows) and merges them.
+
+## List contexts
+
+```bash
+kubectl config get-contexts
+```
+
+```text
+CURRENT   NAME         CLUSTER      AUTHINFO     NAMESPACE
+*         prod-eu      prod-eu      prod-admin   shop
+          staging      staging      dev-user
+          kind-local   kind-local   kind-local
+```
+
+The asterisk marks the current context. For names only, or just the current one:
+
+```bash
+kubectl config get-contexts -o name
+kubectl config current-context
+```
+
+## Switch context
+
+```bash
+kubectl config use-context staging
+```
+
+`use-context` writes `current-context` to your kubeconfig file. Every terminal, script and tool that reads the same file switches with it, which is how people run a command against production that they meant for staging. For a single command, pass the context instead:
+
+```bash
+kubectl --context prod-eu get pods -n shop
+```
+
+Or give one terminal its own kubeconfig, so switching there leaves the others alone:
+
+```bash
+cp ~/.kube/config ~/.kube/staging.yaml
+export KUBECONFIG=~/.kube/staging.yaml
+kubectl config use-context staging
+```
+
+## Set a default namespace
+
+```bash
+kubectl config set-context --current --namespace=shop
+```
+
+This changes the namespace of the current context only. Check it with:
+
+```bash
+kubectl config view --minify -o jsonpath='{..namespace}'
+```
+
+## Add, change, rename and delete contexts
+
+`set-context` with a name creates the context if it doesn't exist and changes it if it does. The cluster and user must already be in your kubeconfig:
+
+```bash
+kubectl config set-context shop-dev --cluster=staging --user=dev-user --namespace=shop
+kubectl config rename-context shop-dev staging-shop
+kubectl config delete-context staging-shop
+```
+
+`delete-context` leaves the cluster and user entries behind. Remove those with `kubectl config delete-cluster` and `kubectl config delete-user`.
+
+Cloud CLIs add a cluster, a user and a context for you:
+
+```bash
+aws eks update-kubeconfig --name prod --region us-east-1
+gcloud container clusters get-credentials prod --region us-central1
+az aks get-credentials --resource-group prod-rg --name prod
+```
+
+## Merge two kubeconfig files
+
+To fold a file someone sent you into your own kubeconfig, merge them into a new file, check it, then move it into place:
+
+```bash
+KUBECONFIG=~/.kube/config:~/Downloads/new-cluster.yaml kubectl config view --flatten > /tmp/merged.yaml
+KUBECONFIG=/tmp/merged.yaml kubectl config get-contexts
+mv /tmp/merged.yaml ~/.kube/config
+```
+
+Don't redirect `view --flatten` straight into `~/.kube/config`: the shell empties the file before kubectl reads it.
+
+## Contexts in Qubit
+
+[Qubit](/) reads the same kubeconfig, including every file in `KUBECONFIG`, and its exec plugins (`aws`, `gcloud`, `kubelogin`) work as they do in your shell.
+
+- The top bar shows the current context with a status dot. Click it to switch, or press ⌘K (Ctrl+K on Windows and Linux) and type part of the context's name. `:ctx staging` works too, as in k9s.
+- Switching in Qubit doesn't write `current-context`, so your terminals stay where they were.
+- The terminal dock (Ctrl+\`) opens a shell with `KUBECONFIG` set to the context Qubit is showing, so `kubectl` and `helm` there talk to the same cluster.
+- [Read-only mode](/docs/app/kubernetes#read-only-mode) can be turned on per context, for example for production, and hides everything that changes the cluster.
+
+<Shot name="k8s-overview" g="mint" alt="Qubit's cluster overview, with the context and namespace in the top bar">The context and namespace pickers sit in the top bar.</Shot>

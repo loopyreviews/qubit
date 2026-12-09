@@ -1,0 +1,158 @@
+---
+title: "How to fix Host key verification failed"
+headline: "Host key verification failed: what it means and how to fix it"
+description: "Host key verification failed means the server's key doesn't match known_hosts. When it's safe to fix with ssh-keygen -R, and how to check the new key first."
+date: "2026-12-08"
+gradient: "dusk"
+cover: "ssh-hosts"
+faq:
+  - q: "How do I fix Host key verification failed?"
+    a: "First find out why the key changed, and check the new fingerprint with the server's admin or console. Then remove the old entry with ssh-keygen -R and the host name, and connect again to save the new key."
+  - q: "Where is the known_hosts file?"
+    a: "Your own list is ~/.ssh/known_hosts on macOS and Linux, and %USERPROFILE%\\.ssh\\known_hosts on Windows. The system-wide list is /etc/ssh/ssh_known_hosts. ssh checks both."
+  - q: "Is StrictHostKeyChecking no safe?"
+    a: "No. It accepts keys from servers you've never seen and lets you connect to servers whose key changed, which is what an attacker in the middle needs. Use accept-new instead: it saves keys for new hosts but still refuses changed ones."
+---
+
+The first time you connect to a server, ssh saves the server's public host key in `~/.ssh/known_hosts`. On every later connection, it checks that the server proves it holds the matching private key. `Host key verification failed` means that check didn't pass, so ssh stopped before sending your password or using your keys.
+
+It shows up in two situations. The first is a changed key:
+
+```
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+It is also possible that a host key has just been changed.
+The fingerprint for the ED25519 key sent by the remote host is
+SHA256:mVPwvezndPv/ARoIadVY98vAC0g+P/5633yTC4d/wXE.
+Please contact your system administrator.
+Add correct host key in /home/you/.ssh/known_hosts to get rid of this message.
+Offending ED25519 key in /home/you/.ssh/known_hosts:14
+Host key for app.example.com has changed and you have requested strict checking.
+Host key verification failed.
+```
+
+The second is a host ssh has never seen, in a place where it can't ask you. Scripts, CI jobs, `git` over SSH in a pipeline and anything run with `BatchMode=yes` have no terminal to show the `Are you sure you want to continue connecting (yes/no/[fingerprint])?` question, so ssh fails instead.
+
+## Is it an attack?
+
+Usually not, but the warning exists because sometimes it is. A key changes for ordinary reasons:
+
+- The server was rebuilt or its OS reinstalled, which generates new host keys.
+- A cloud instance was replaced, and the new one got the old IP address or DNS name.
+- A load balancer or DNS record now sends you to a different machine.
+- The admin rotated the keys. GitHub, for example, replaced its RSA host key in March 2023 and published the new fingerprints.
+
+Treat it as a real risk when none of those apply: nobody touched the server, the change appeared on an unfamiliar network such as hotel or conference Wi-Fi, or several hosts changed at once. Don't connect until you've checked the fingerprint as described below.
+
+## 1. Check the new fingerprint out of band
+
+"Out of band" means through a channel the attacker couldn't also control. Ask the server's admin, or read the fingerprint from the server itself through your cloud provider's console:
+
+```bash
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+```
+256 SHA256:mVPwvezndPv/ARoIadVY98vAC0g+P/5633yTC4d/wXE root@app (ED25519)
+```
+
+It must match the fingerprint in the warning, and the key type must be the same one ssh named (`ED25519` here). Many cloud providers also print the host key fingerprints to the instance's boot log, and big services such as GitHub and GitLab publish theirs in their documentation.
+
+`ssh-keyscan` fetches a server's keys, but over the same network you're worried about, so it's no check on its own:
+
+```bash
+ssh-keyscan -t ed25519 app.example.com | ssh-keygen -lf -
+```
+
+## 2. Remove the old key with ssh-keygen -R
+
+Once you trust the new key, delete the old entry:
+
+```bash
+ssh-keygen -R app.example.com
+```
+
+```
+# Host app.example.com found: line 14
+/home/you/.ssh/known_hosts updated.
+Original contents retained as /home/you/.ssh/known_hosts.old
+```
+
+For a server on another port, the entry is stored as `[host]:port`, so quote it:
+
+```bash
+ssh-keygen -R '[app.example.com]:2222'
+```
+
+If you also connect by IP address, remove that entry too: `ssh-keygen -R 203.0.113.10`. Then connect, compare the fingerprint ssh shows with the one you checked, and answer `yes`. The warning also names the line (`known_hosts:14`); deleting that line by hand works just as well.
+
+## 3. Pre-trust hosts for scripts and CI
+
+For automation, put the key in `known_hosts` before the job runs instead of turning checks off. Add a line you've verified to the job's secrets or repository and write it out:
+
+```bash
+mkdir -p ~/.ssh
+echo "app.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI..." >> ~/.ssh/known_hosts
+```
+
+## StrictHostKeyChecking
+
+The `StrictHostKeyChecking` option in your [SSH config file](/blog/ssh-config-file) decides what ssh does with new and changed keys:
+
+| Value | New host | Changed key |
+| --- | --- | --- |
+| `ask` (default) | Asks you. | Refuses. |
+| `accept-new` | Saves the key and connects. | Refuses. |
+| `yes` | Refuses. Keys must already be in `known_hosts`. | Refuses. |
+| `no` or `off` | Saves the key and connects. | Warns and connects, with password login and forwarding turned off. |
+
+`accept-new`, added in OpenSSH 7.6, is the sensible choice for scripts and for fleets of short-lived servers: the first connection is trusted, and a later change is still caught.
+
+```
+Host *.internal.example.com
+    StrictHostKeyChecking accept-new
+```
+
+Avoid `StrictHostKeyChecking no` together with `UserKnownHostsFile /dev/null`. That pair is common in copied snippets and turns host key checking off completely.
+
+## Hashed known_hosts
+
+Open `~/.ssh/known_hosts` and you may see lines like this instead of host names:
+
+```
+|1|JfKTdBh7rNbXkVAQCRp4OQoPfmI=|USECr3SWf1JUPsms5AqfD5QfxkM= ssh-ed25519 AAAAC3Nza...
+```
+
+That's a hashed entry. With `HashKnownHosts yes`, ssh stores a salted hash of each name, so someone who reads the file can't list the servers you use. Debian and Ubuntu turn it on in their default `/etc/ssh/ssh_config`.
+
+You can't search hashed entries by eye, but `ssh-keygen` can:
+
+```bash
+ssh-keygen -F app.example.com      # find the entry and its line number
+ssh-keygen -R app.example.com      # remove it, hashed or not
+ssh-keygen -H                      # hash every entry in your file
+```
+
+## Other ways to trust host keys
+
+A different error, `no matching host key type found`, means the server's host key algorithm is too old for your client; see [no matching host key type found: ssh-rsa](/blog/ssh-rsa-no-matching-host-key-type).
+
+- **SSH certificates.** A `@cert-authority` line in `known_hosts` trusts every host key signed by your organization's CA, so rebuilt servers with freshly signed keys don't trigger the warning.
+- **SSHFP records.** `VerifyHostKeyDNS yes` checks the key against fingerprints published in DNS, which is only as trustworthy as DNSSEC on that zone.
+
+## Host keys in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. It keeps its own list of trusted host keys, in your encrypted vault, and checks it on every connection:
+
+- The first time you connect to a host, Qubit shows the key's fingerprint and asks you to **Trust** it.
+- If a host's key changes, Qubit stops and shows the key it **Trusted before** next to the one **Presented now**. Choose **Trust new key** only when you know why it changed. A different key type is treated as a new key to approve, not as a change.
+- Each hop through a **Jump host** has its own host key check.
+- Commands that coding agents run through the `qubit` command, such as `qubit ssh run`, have nobody to ask. They refuse an unknown or changed key, and the error tells you to connect to the host once in Qubit and trust its key.
+- **Known hosts** lists the keys you've trusted. **Import** there reads `~/.ssh/known_hosts` and skips hashed entries, since their names can't be recovered, as well as `@cert-authority` and `@revoked` lines.
+
+See [Hosts](/docs/app/hosts) in the docs.
+
+<Shot name="ssh-hosts" g="dusk" alt="Qubit's Hosts view with production, database and staging groups">Hosts in groups, with tags, last connection and live sessions.</Shot>

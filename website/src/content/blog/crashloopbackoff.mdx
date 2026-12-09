@@ -1,0 +1,135 @@
+---
+title: "CrashLoopBackOff in Kubernetes: causes and how to fix it"
+headline: "CrashLoopBackOff: what it means and how to fix it"
+description: "CrashLoopBackOff means a container keeps exiting and Kubernetes is waiting before it restarts it again. How to find the cause with describe, logs --previous and the exit code, and how to fix it."
+date: "2026-12-08"
+gradient: "peach"
+cover: "k8s-logs"
+faq:
+  - q: "What does CrashLoopBackOff mean?"
+    a: "A container in the pod keeps exiting, and the kubelet is waiting before it starts it again. The wait starts at 10 seconds and doubles after each crash up to 5 minutes. It's a symptom: the cause is whatever made the container exit."
+  - q: "How do I see why a pod is in CrashLoopBackOff?"
+    a: "Run kubectl describe pod and read Last State, which gives the reason and exit code of the run that ended. Then run kubectl logs --previous to read what that run printed before it exited."
+  - q: "How do I get a pod out of CrashLoopBackOff?"
+    a: "Fix what makes the container exit, such as a bad config value, a missing environment variable or a probe that fails too early, and roll out the change. Deleting the pod only starts a new one that crashes the same way."
+---
+
+`CrashLoopBackOff` means a container in the pod has exited several times, and the kubelet is waiting before it starts it again. What you need to find is why the container exits, and Kubernetes keeps the evidence: the exit code of the last run, its logs and the pod's events.
+
+## What the back-off is
+
+When a container exits and the pod's `restartPolicy` is `Always` (the default, and the only choice in a Deployment) or `OnFailure`, the kubelet restarts it in the same pod. After repeated exits it waits longer each time: 10 seconds, then 20, 40 and so on, up to 5 minutes. While it waits, the container's state is `Waiting` with the reason `CrashLoopBackOff`, which is what `kubectl get pods` shows:
+
+```text
+NAME                       READY   STATUS             RESTARTS      AGE
+web-7d9f8c6b5-x2kqp        0/1     CrashLoopBackOff   6 (2m ago)    12m
+```
+
+Once a container has run for 10 minutes without a problem, the kubelet resets its back-off. On recent Kubernetes versions, a cluster administrator can lower the 5-minute cap per node with `crashLoopBackOff.maxContainerRestartPeriod` in the kubelet configuration, so on some clusters the waits are shorter.
+
+## Step 1: read Last State and the exit code
+
+```bash
+kubectl describe pod web-7d9f8c6b5-x2kqp -n shop
+```
+
+Under the container, `State` is the current wait. `Last State` is the run that ended:
+
+```text
+    State:          Waiting
+      Reason:       CrashLoopBackOff
+    Last State:     Terminated
+      Reason:       Error
+      Exit Code:    1
+      Started:      Tue, 08 Dec 2026 10:14:02 +0000
+      Finished:     Tue, 08 Dec 2026 10:14:03 +0000
+    Restart Count:  6
+```
+
+The gap between `Started` and `Finished` tells you a lot. One second means the process fails at startup. Several minutes means it ran for a while, then died or was killed. The events at the bottom of the output show probe failures and back-off messages. To get just the exit code:
+
+```bash
+kubectl get pod web-7d9f8c6b5-x2kqp -n shop \
+  -o jsonpath='{.status.containerStatuses[0].lastState.terminated.exitCode}'
+```
+
+## Step 2: read the previous container's logs
+
+`kubectl logs` shows the current container, which during a back-off is either not started or a few lines into its next crash. `--previous` shows the run that ended:
+
+```bash
+kubectl logs web-7d9f8c6b5-x2kqp -n shop --previous
+kubectl logs web-7d9f8c6b5-x2kqp -n shop -c web --previous
+```
+
+The last lines usually name the problem: a stack trace, `connection refused` to a database, or a missing setting. If the pod belongs to a Deployment with several replicas, see [logs from multiple pods](/blog/kubectl-logs-multiple-pods) to read them all at once.
+
+## Common causes by exit code
+
+| Exit code | Usually means |
+| --- | --- |
+| 0 | The process finished. Under `restartPolicy: Always` that still counts as an exit, so a command that runs once and returns, or a server started in the background, loops. Last State reason is `Completed`. |
+| 1 | The application exited with an error. The previous logs say which. |
+| 126 | A shell found the command but couldn't run it, usually a missing execute permission. |
+| 127 | A shell couldn't find the command: a typo in `command` or `args`, or a binary that isn't in the image. |
+| 128 | The runtime couldn't start the process at all. Last State reason is `StartError`, with a message such as `executable file not found in $PATH`. |
+| 137 | Killed with SIGKILL (128 + 9). With reason `OOMKilled`, the container went over its memory limit; see [OOMKilled](/blog/oomkilled). Otherwise something killed it, often the kubelet after a failed liveness probe and the grace period. |
+| 139 | Segmentation fault (128 + 11): a crash in native code, or a binary built for another CPU or C library. |
+| 143 | Stopped with SIGTERM (128 + 15). The process shut down when asked, most often because a liveness probe failed and the kubelet restarted it. |
+
+Codes above 128 are a signal number plus 128. Codes below are whatever the application chose to return.
+
+## Probes that kill the container
+
+A liveness probe that fails `failureThreshold` times in a row makes the kubelet kill and restart the container. If the app takes 60 seconds to start and the probe gives up after 30, it never gets the chance. The events show it:
+
+```text
+Warning  Unhealthy  kubelet  Liveness probe failed: Get "http://10.0.3.17:8080/healthz": connection refused
+Normal   Killing    kubelet  Container web failed liveness probe, will be restarted
+```
+
+Add a startup probe, which holds off the liveness probe until the app is up, or raise `failureThreshold`. Check the probe's port and path match what the app serves. A readiness probe never restarts a container: it only takes the pod out of the Service.
+
+## Missing config and secrets
+
+A ConfigMap or Secret that doesn't exist, referenced through `env` or `envFrom`, stops the container from being created at all. That shows as `CreateContainerConfigError`, not a crash loop. A crash loop comes from the application side: the variable is set but empty or wrong, a mounted file has the wrong key, or the app refuses to start without a setting you didn't pass. Compare what the container sees with what the app expects:
+
+```bash
+kubectl get deploy web -n shop -o jsonpath='{.spec.template.spec.containers[0].env}'
+kubectl get configmap web-config -n shop -o yaml
+```
+
+## Debug a container that won't stay up
+
+You can't `kubectl exec` into a container that isn't running. Run a copy of the pod with a different command instead, so it stays up and you can look around:
+
+```bash
+kubectl debug web-7d9f8c6b5-x2kqp -n shop -it --copy-to=web-debug --container=web -- sh
+```
+
+`--copy-to` creates a new pod named `web-debug` from the same spec, with the `web` container's command replaced by `sh`. From the shell you can check files, environment variables and network access, then start the app by hand and watch it fail. The copy has no owner, and its labels are dropped, so it gets no Service traffic. Delete it when you're done:
+
+```bash
+kubectl delete pod web-debug -n shop
+```
+
+If the container has a liveness probe, it still runs in the copy and restarts your shell. In that case, save the pod's YAML, remove the probe, set `command` to `["sleep", "3600"]`, create the pod from it, and use [kubectl exec](/blog/kubectl-exec).
+
+## After the fix
+
+Change the Deployment, by applying the corrected manifest or with `kubectl set env` or `kubectl set image`, and the change rolls out new pods. If the fix was outside the pod spec, such as a Secret you created or a database you started, run [kubectl rollout restart](/blog/kubectl-restart-pod) so new pods start without waiting out the back-off.
+
+## Crash loops in Qubit
+
+[Qubit](/) is a native Kubernetes GUI that reads your kubeconfig. It shows the same information without typing pod names:
+
+- The Pods table has **Status** and **Restarts** columns. Status shows the container's waiting reason, so a crashing pod reads `CrashLoopBackOff`. Sort by **Restarts**, or **Group by** status, to find them.
+- Click the pod. The **Overview** tab lists each container with its state and restart count, such as `CrashLoopBackOff · 6 restarts`, along with its probes and resources.
+- The **Describe** tab has the same **Last State** as `kubectl describe`, with its reason, exit code and start and finish times, followed by the pod's events.
+- In the **Logs** tab, the **previous** toggle appears once the container has restarted and shows the logs of the run that ended.
+- **Checks** lists every pod that isn't running as an **ERROR**, and flags containers with 3 or more restarts (**WARN**) or 10 or more (**ERROR**), as well as containers with no probes.
+- **Xray** colours a crashing container red and counts the nodes that need attention.
+
+For `kubectl debug`, open the terminal dock with Ctrl+\`; it talks to the cluster Qubit is showing. Once the fix is in, right-click the Deployment and choose **Rollout Restart**. The built-in **qubit-demo** cluster has a pod in `CrashLoopBackOff` if you want to look before connecting a real cluster.
+
+<Shot name="k8s-logs" g="peach" alt="A pod's logs in Qubit's inspector">A pod's logs in the inspector, with the previous container a click away.</Shot>

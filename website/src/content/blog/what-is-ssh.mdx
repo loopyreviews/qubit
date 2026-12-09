@@ -1,0 +1,122 @@
+---
+title: "What is SSH?"
+headline: "What is SSH? Secure Shell and how it works"
+description: "SSH (Secure Shell) is an encrypted protocol for logging in to remote computers. What it's used for, how it works, port 22, and your first connection."
+date: "2026-12-08"
+gradient: "sky"
+cover: "ssh-hosts"
+faq:
+  - q: "What does SSH stand for?"
+    a: "Secure Shell. It is a network protocol for logging in to another computer and running commands there over an encrypted connection. The name also covers the programs that speak it, such as OpenSSH's ssh client and sshd server."
+  - q: "What port does SSH use?"
+    a: "Port 22 over TCP by default. A server can listen on another port, and the client then connects with ssh -p followed by the port number, or a Port line in ~/.ssh/config."
+  - q: "Is SSH the same as SFTP?"
+    a: "No. SFTP is a file transfer protocol that runs inside an SSH connection. It uses the same port, the same host keys and the same logins, so any server you can SSH into usually accepts SFTP too."
+---
+
+SSH stands for **Secure Shell**. It's a network protocol for logging in to another computer and working on it as if you were sitting at its keyboard, over a connection that is encrypted from end to end. Passwords, commands and output all cross the network scrambled, so someone watching the traffic sees nothing useful.
+
+SSH replaced older tools like Telnet and rlogin, which sent everything, passwords included, as plain text. Today it's how almost everyone manages Linux servers, cloud machines, routers and single-board computers.
+
+The word gets used three ways:
+
+- **The protocol.** The rules two programs follow to talk securely. The current version is SSH-2.
+- **The client.** The `ssh` command you run on your own computer.
+- **The server.** `sshd`, the program on the remote machine that accepts connections.
+
+OpenSSH is the implementation you'll meet most. Its client ships with macOS, Linux and Windows 10 and later.
+
+## What SSH is used for
+
+- **A remote shell.** Run commands on a server, edit config files, read logs, restart services.
+- **Running one command.** `ssh web1 uptime` runs `uptime` on the server, prints the result and exits. Scripts and deploy tools use this all the time.
+- **Copying files.** [SFTP](/blog/sftp) and [scp](/blog/scp-command) move files over an SSH connection. Git uses SSH to push and pull from GitHub and GitLab.
+- **Tunnels.** An [SSH tunnel](/blog/ssh-tunnel) forwards a port through the connection, so you can reach a database or dashboard on a private network.
+- **Jump hosts.** You reach private machines by hopping through one public server. See [SSH jump hosts](/blog/ssh-jump-host).
+
+## How SSH works
+
+An SSH connection is a conversation between a client and a server. Here is what happens when you type `ssh` and press Enter:
+
+1. **TCP connection.** The client opens a TCP connection to the server, on port 22 unless you say otherwise.
+2. **Version and algorithms.** Both sides announce their SSH version and agree on which encryption, key exchange and signature algorithms to use.
+3. **Key exchange.** They run a key exchange, such as Curve25519 Diffie-Hellman, to agree on a shared secret without ever sending it. Everything after this point is encrypted with keys derived from that secret.
+4. **Server authentication.** The server proves its identity by signing the exchange with its **host key**. Your client checks that key against `~/.ssh/known_hosts`.
+5. **User authentication.** Now you prove who you are, with a password or with an SSH key.
+6. **Session.** The server starts your shell, or runs the command you asked for, and the encrypted channel carries your typing one way and the output the other.
+
+### Host keys
+
+Every SSH server has its own key pair, the host key. The first time you connect, your client hasn't seen it before and asks you to confirm its fingerprint. After that, it remembers the key in `~/.ssh/known_hosts`. If the key ever changes, ssh refuses to connect and warns you, because someone may be sitting between you and the server. [Host key verification failed](/blog/host-key-verification-failed) covers what to do then.
+
+### Passwords and keys
+
+There are two common ways to log in:
+
+- **Password.** The server checks your account's password. It's simple, but passwords can be guessed, and bots try constantly.
+- **Public key.** You keep a private key on your computer and put the matching public key on the server. The server sends a challenge that only your private key can sign. No secret crosses the network. [SSH keys](/blog/ssh-keys) explains how to make one.
+
+Keys are safer and, with ssh-agent, faster. Most guides tell you to set up a key and then turn password logins off.
+
+## Port 22
+
+SSH servers listen on TCP port 22 by default, and the client connects there unless you give it another port with `-p` or a `Port` line in your config. Some administrators move SSH to another port to cut down on log noise from bots. [SSH port](/blog/ssh-port) covers connecting to a non-standard port and changing the server's.
+
+## Set up SSH: your first connection
+
+You need two things: a server running `sshd`, and the `ssh` client on your computer.
+
+**On the server.** Most cloud images and server installs run `sshd` already. On a desktop Linux machine you usually have to install it. On Ubuntu:
+
+```bash
+sudo apt install openssh-server
+```
+
+[Enable SSH on Ubuntu](/blog/enable-ssh-ubuntu) walks through the firewall and checking it's running. For a Raspberry Pi, see [SSH into a Raspberry Pi](/blog/ssh-raspberry-pi).
+
+**On your computer.** Open Terminal on macOS or Linux, or PowerShell on Windows, and check the client is there:
+
+```bash
+ssh -V
+```
+
+Then connect, with the account name, an `@` and the server's address:
+
+```bash
+ssh deploy@203.0.113.10
+```
+
+The first time, ssh shows the server's host key fingerprint:
+
+```
+The authenticity of host '203.0.113.10 (203.0.113.10)' can't be established.
+ED25519 key fingerprint is SHA256:9Uv2nYgYdP1mC0wYQx3kq3eKk0QeZ2yJt8x7n2s4bVw.
+Are you sure you want to continue connecting (yes/no/[fingerprint])?
+```
+
+Compare it with the fingerprint from the server's console or your cloud provider, then type `yes`. Enter the account's password when asked, and you get the server's prompt. Type `exit` to log out.
+
+If the connection fails, the error tells you where to look. [Connection refused](/blog/ssh-connection-refused) means nothing is listening on that port, and [Permission denied (publickey)](/blog/ssh-permission-denied-publickey) means the login itself was rejected.
+
+## Next steps
+
+Once the first login works:
+
+1. **Make a key.** `ssh-keygen -t ed25519`, then copy it to the server with [ssh-copy-id](/blog/ssh-copy-id).
+2. **Save the host.** Add it to your [SSH config file](/blog/ssh-config-file) so `ssh web1` is all you type.
+3. **Learn the options.** [The ssh command](/blog/ssh-command) lists the flags you'll use most, from `-p` and `-i` to `-J` and `-L`.
+4. **Turn off password logins** on the server once your key works.
+
+## SSH in Qubit
+
+[Qubit](/) is an SSH client and Kubernetes GUI for macOS, Windows and Linux. It does the same steps with saved hosts instead of a command line:
+
+- **New host** takes an **Address**, a **Port** (22 unless you change it), a **Username**, and a **Password** or a **Key**. With no password or key, it falls back to your ssh-agent.
+- The first time you connect, Qubit shows the host key fingerprint and asks you to **Trust** it. If the key later changes, it stops and shows the old and new keys side by side.
+- While it connects, the tab shows each step: **Resolving**, **Connecting**, **Verifying host key**, **Authenticating**, **Connected**.
+- **Generate key** in **Keychain** makes an Ed25519, ECDSA or RSA key, and you copy its public key from the key's row.
+- **SFTP** browses a host's files, and **Port forwarding** saves tunnels you can start and stop.
+
+See [Hosts](/docs/app/hosts) and [Terminal](/docs/app/terminal) in the docs.
+
+<Shot name="ssh-hosts" g="sky" alt="Qubit's Hosts view with production, database and staging groups">Saved hosts in groups, one double-click from a session.</Shot>

@@ -1,0 +1,165 @@
+---
+title: "kubectl debug: ephemeral containers, pod copies and node shells"
+headline: "kubectl debug: ephemeral containers, pod copies and nodes"
+description: "How to use kubectl debug to add an ephemeral container to a running pod, debug a copy of a crashing pod, open a shell on a node, and pick a profile."
+date: "2026-12-08"
+gradient: "mint"
+cover: "k8s-exec"
+faq:
+  - q: "What is the difference between kubectl exec and kubectl debug?"
+    a: "kubectl exec runs a command inside a container that is already running, using the tools in its image. kubectl debug adds a new container with an image you choose, either to the running pod as an ephemeral container or to a copy of the pod, so it works when the image has no shell or the container keeps crashing."
+  - q: "How do I remove an ephemeral container?"
+    a: "You can't. Once added, an ephemeral container stays in the pod's spec until the pod is deleted. Exiting the shell stops it, and it is never restarted. For a pod owned by a Deployment, deleting the pod gets you a clean replacement."
+  - q: "Which kubectl debug profile should I use?"
+    a: "general is the default in current kubectl and fits most cases. Use netadmin for tcpdump and other network tools that need NET_ADMIN, sysadmin when you need a privileged container, and baseline or restricted when the namespace enforces those Pod Security Standards."
+---
+
+`kubectl exec` only helps when the container is running and has the tools you need. Many production images have neither. Distroless and `scratch` images ship without a shell, and a container in a crash loop is gone before you can exec into it. `kubectl debug` covers those cases by starting a new container that carries its own tools.
+
+It works three ways:
+
+```bash
+kubectl debug -it POD --image=busybox:1.37 --target=CONTAINER   # ephemeral container in the running pod
+kubectl debug POD -it --image=busybox:1.37 --copy-to=POD-debug  # a modified copy of the pod
+kubectl debug node/NODE -it --image=busybox:1.37                 # a pod on a node, in its namespaces
+```
+
+## When exec is not enough
+
+Try exec first. It's quicker, and [kubectl exec](/blog/kubectl-exec) covers it. Reach for `kubectl debug` when you see one of these:
+
+- `exec: "sh": executable file not found in $PATH`. The image has no shell. Distroless images are built that way on purpose.
+- The shell works, but `curl`, `dig`, `ps` or `tcpdump` aren't installed, and you can't install them into a read-only filesystem.
+- The container keeps restarting, so there's nothing running to exec into. See [CrashLoopBackOff](/blog/crashloopbackoff) for reading the logs first.
+- You need to look at the node itself, and you have no SSH access to it.
+
+## Add an ephemeral container to a running pod
+
+```bash
+kubectl debug -it web-7d9f8c6b5-x2kqp -n shop --image=busybox:1.37 --target=web
+```
+
+This adds a container running `busybox` to the existing pod and attaches your terminal to it. Nothing restarts. The new container shares the pod's network namespace, so `wget`, `nslookup` and `netstat` see exactly what the app sees.
+
+`--target=web` puts the debug container in the process namespace of the `web` container. Without it, `ps` shows only the debug container's own processes, unless the pod already has `shareProcessNamespace: true`. With it:
+
+```
+/ # ps
+PID   USER     TIME  COMMAND
+    1 65532     0:02 /app/server
+   14 root      0:00 sh
+   21 root      0:00 ps
+/ # ls /proc/1/root/app
+config.yaml  server
+```
+
+The app's filesystem is usually visible under `/proc/1/root` when the debug container runs as the same user. The container runtime has to support `--target`. Where it doesn't, the ephemeral container may fail to start, or start with its own process namespace.
+
+Some rules for ephemeral containers, from the Kubernetes docs:
+
+- They're stable since Kubernetes 1.25.
+- They can't have ports, probes or resource requests.
+- They're never restarted, and you can't change or remove one after adding it. It stays in the pod spec until the pod is deleted.
+- Adding one needs permission to `patch` the `pods/ephemeralcontainers` subresource. Without it you get `Forbidden ... cannot patch resource "pods/ephemeralcontainers"`.
+
+Exiting the shell stops the container. To get back into one that's still running, use `kubectl attach -it web-7d9f8c6b5-x2kqp -c debugger-xxxxx`, with the name `kubectl debug` printed. Use `-c debugger` when you create it to choose the name yourself.
+
+## Debug a copy of the pod
+
+An ephemeral container can't help when the main container keeps crashing, and you may not want to touch a pod serving traffic. `--copy-to` creates a new pod from the original's spec with your changes, and leaves the original alone.
+
+Add a debug container to the copy, with process namespace sharing:
+
+```bash
+kubectl debug web-7d9f8c6b5-x2kqp -n shop -it --image=busybox:1.37 \
+  --share-processes --copy-to=web-debug
+```
+
+`--share-processes` is on by default with `--copy-to`, so every container in the copy can see the others' processes.
+
+Change the command of a crashing container so it stays up and you can look around:
+
+```bash
+kubectl debug web-7d9f8c6b5-x2kqp -n shop -it --copy-to=web-debug --container=web -- sh
+```
+
+Without `--container`, kubectl adds a new container to run `sh` instead of replacing the command of `web`. This only works if the image has `sh`.
+
+Swap images, for example to a debug build that includes a shell:
+
+```bash
+kubectl debug web-7d9f8c6b5-x2kqp -n shop --copy-to=web-debug --set-image=web=registry.example.com/web:1.4.2-debug
+kubectl debug web-7d9f8c6b5-x2kqp -n shop --copy-to=web-debug --set-image='*=busybox:1.37'
+```
+
+`--set-image` uses the `name=image` syntax of `kubectl set image`, and `*` means every container.
+
+Other flags that only apply with `--copy-to`:
+
+- `--same-node` schedules the copy on the same node, for problems that only happen there.
+- `--keep-labels` keeps the original labels. Without it the copy has no labels, so the original's Service doesn't send it traffic.
+- `--keep-liveness`, `--keep-readiness` and `--keep-startup` keep the probes, which are removed by default.
+- `--replace` deletes the original pod.
+
+Nothing deletes the copy for you. Delete it when you're done:
+
+```bash
+kubectl delete pod web-debug -n shop
+```
+
+## Debug a node
+
+```bash
+kubectl debug node/ip-10-0-3-17.ec2.internal -it --image=busybox:1.37
+```
+
+kubectl creates a pod named after the node, such as `node-debugger-ip-10-0-3-17.ec2.internal-pdx84`, scheduled on that node. It runs in the host's IPC, network and PID namespaces, with the node's root filesystem mounted at `/host`:
+
+```bash
+chroot /host
+journalctl -u kubelet -n 100
+crictl ps
+```
+
+The pod isn't privileged unless you ask, so `chroot /host` and reading some process information may fail. Add `--profile=sysadmin` when you need full access. Delete the pod afterwards:
+
+```bash
+kubectl get pods | grep node-debugger
+kubectl delete pod node-debugger-ip-10-0-3-17.ec2.internal-pdx84
+```
+
+## Debugging profiles
+
+`--profile` sets the debug container's security context and related fields.
+
+| Profile | What it sets |
+| --- | --- |
+| `legacy` | The behavior from Kubernetes 1.22, kept for compatibility. |
+| `general` | A reasonable set of properties for most debugging. |
+| `baseline` | Properties compatible with the Pod Security Standards `baseline` policy. |
+| `restricted` | Properties compatible with the `restricted` policy. |
+| `netadmin` | Network administrator privileges, for `tcpdump` and `ip`. |
+| `sysadmin` | System administrator (root) privileges, a privileged container. |
+
+The kubectl reference lists `general` as the default. Older kubectl versions default to `legacy`, which the docs say is planned for deprecation, so pass `--profile` explicitly in scripts.
+
+Capture traffic from a pod's network namespace:
+
+```bash
+kubectl debug -it web-7d9f8c6b5-x2kqp -n shop --image=nicolaka/netshoot \
+  --target=web --profile=netadmin -- tcpdump -i any port 8080
+```
+
+If a namespace enforces the `restricted` Pod Security Standard, use `--profile=restricted` or the API server rejects the ephemeral container. For anything the profiles don't cover, `--custom=debug.yaml` takes a partial container spec in JSON or YAML, such as extra environment variables or volume mounts.
+
+## kubectl debug in Qubit
+
+[Qubit](/) is a Kubernetes GUI and SSH client for macOS, Windows and Linux.
+
+- **Exec Shell** on a pod opens a shell in the inspector, and needs `/bin/sh` in the container. For a distroless image, open the terminal dock with Ctrl+\` and run `kubectl debug` there. The dock sets `KUBECONFIG`, so it talks to the clusters Qubit is showing.
+- **Node Shell** on a node opens a root shell on it, through a privileged `busybox` pod in the `default` namespace that enters the host's namespaces with `nsenter`. Qubit deletes the pod when you close the shell, so there's no `node-debugger` pod to clean up.
+- In [read-only mode](/docs/app/kubernetes#read-only-mode), exec and node actions are hidden.
+
+See [Kubernetes](/docs/app/kubernetes) in the docs.
+
+<Shot name="k8s-exec" g="mint" alt="A shell in a pod in Qubit's Exec tab">A shell in the pod, from the inspector.</Shot>

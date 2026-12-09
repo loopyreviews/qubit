@@ -1,0 +1,103 @@
+---
+title: "WinSCP for Mac"
+headline: "WinSCP for Mac: WinSCP and FileZilla alternatives compared"
+description: "WinSCP only runs on Windows. The options on Mac and Linux: Qubit's SFTP browser, FileZilla, Cyberduck and the sftp command, and which ones also do FTP."
+date: "2026-12-08"
+gradient: "peach"
+cover: "ssh-terminal"
+faq:
+  - q: "Is there a WinSCP for Mac?"
+    a: "No. WinSCP's requirements page lists Windows 7 and Windows Server 2008 up to Windows 11 and Windows Server 2025, and says it also runs on Wine. It doesn't mention macOS. On a Mac, use an SFTP client such as Qubit, FileZilla or Cyberduck, or the sftp command."
+  - q: "What is the best FileZilla alternative?"
+    a: "It depends on the protocol. For FTP or FTPS, Cyberduck is the closest match, and it runs on Mac and Windows. For SFTP to servers you already SSH into, Qubit puts a file browser next to the terminal on Mac, Windows and Linux."
+  - q: "Does Qubit support FTP?"
+    a: "No. Qubit transfers files over SFTP only, which runs over SSH on port 22 by default. For FTP or FTPS servers, use FileZilla, Cyberduck or WinSCP."
+---
+
+WinSCP is the file transfer client many people learn on Windows: free, with an integrated text editor and scripting for automated transfers. Then they get a Mac, or move to Linux, and find that WinSCP doesn't come with them. Here is what WinSCP runs on, and the options for moving files to your servers on macOS and Linux.
+
+## Does WinSCP run on Mac?
+
+No. WinSCP's homepage describes it as an SFTP and FTP client for Microsoft Windows. Its requirements page lists Windows 7 and Windows Server 2008 and newer, up to Windows 11 and Windows Server 2025, and adds that WinSCP also runs on Wine. It doesn't mention macOS or Linux as platforms for the client.
+
+So running WinSCP on a Mac means running Windows software through a compatibility layer such as Wine. For most people, a native client is simpler. Which one depends mostly on the protocol your servers speak.
+
+## First, which protocol?
+
+WinSCP moves files over FTP, FTPS, SCP, SFTP, WebDAV and S3. The Mac and Linux options below don't all cover the same list, so check what your server needs:
+
+- **SFTP or SCP**: the server runs SSH. If you can `ssh` into it, you can almost always use SFTP on the same port, 22 by default, with the same keys. [What is SFTP](/blog/sftp) explains how it works and how it differs from FTPS.
+- **FTP or FTPS**: an FTP server, often at a web host or on older systems. Plain FTP sends passwords in clear text.
+- **WebDAV, S3 and other cloud storage**: neither SSH nor FTP.
+
+## The WinSCP alternatives for Mac and Linux
+
+<div class="table-wrap">
+<table class="compare">
+  <thead><tr><th scope="col"></th><th scope="col">Qubit</th><th scope="col">FileZilla</th><th scope="col">Cyberduck</th><th scope="col">sftp and scp</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">macOS</th><td><Yes /> Apple silicon, macOS 13+</td><td><Yes /> Intel and Apple silicon, macOS 10.13.2+</td><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">Linux</th><td><Yes /> x86_64 and ARM64</td><td><Yes /> 32 and 64-bit x86</td><td>Cyberduck CLI only</td><td><Yes /></td></tr>
+    <tr><th scope="row">Windows</th><td><Yes /> 10 and 11</td><td><Yes /></td><td><Yes /></td><td><Yes /> With OpenSSH</td></tr>
+    <tr><th scope="row">SFTP</th><td><Yes /></td><td><Yes /></td><td><Yes /></td><td><Yes /></td></tr>
+    <tr><th scope="row">FTP and FTPS</th><td><No /></td><td><Yes /></td><td><Yes /> FTP</td><td><No /></td></tr>
+    <tr><th scope="row">WebDAV, S3, cloud storage</th><td><No /></td><td>FileZilla Pro only</td><td><Yes /></td><td><No /></td></tr>
+    <tr><th scope="row">Edit remote files</th><td>Built-in editor, text files up to 2 MB</td><td>Not listed</td><td>In your own external editor</td><td><No /></td></tr>
+    <tr><th scope="row">SSH terminal in the same app</th><td><Yes /></td><td><No /></td><td><No /></td><td>Separate ssh command</td></tr>
+    <tr><th scope="row">Licence</th><td>MIT</td><td>GPL</td><td>GPL</td><td>Part of OpenSSH</td></tr>
+    <tr><th scope="row">Price</th><td>Free for one person</td><td>Free; Pro is paid</td><td>Free, with a donate link</td><td>Free</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="note">WinSCP, FileZilla and Cyberduck details are from their own websites, read on 8 December 2026. FileZilla Client was at 3.72.1, released 16 November 2026.</p>
+
+### Qubit: SFTP next to your SSH terminal
+
+[Qubit](/) is an SSH client for macOS, Windows and Linux with an [SFTP client](/sftp-client) built in. It suits you if the servers you move files to are the same ones you SSH into, because the file browser opens on the session you already have:
+
+- Choose **SFTP** in a terminal's toolbar to browse that host, or **SFTP** in the sidebar to pick a session or a host. It uses the same SSH connection, so jump hosts and keys work the same way.
+- **Upload** files or folders, or drop them onto the list from Finder or your file manager. Right-click to **download**, **rename**, **copy the path** or **delete**. Downloads go to your Downloads folder, and each transfer shows its progress and can be cancelled.
+- Double-click a text file to open it in an editor, and press ⌘S (Ctrl+S on Windows and Linux) to save it back to the server. Each open file gets its own tab beside the list. Images are shown as they are.
+- Double-click a `.zip`, `.tar.gz` or other archive to extract it on the server, beside the archive.
+
+Qubit keeps your hosts and keys in an end-to-end encrypted vault that syncs between your computers on the free plan, so the servers you set up on your Mac are there on your Linux machine too. It also imports hosts from `~/.ssh/config`.
+
+Be clear on the limits. **Qubit doesn't do FTP or FTPS**, or WebDAV and S3; it is SFTP only. It shows permissions but doesn't change them, so run `chmod` in the terminal beside it. It has no two-pane local and remote view: your local files stay in Finder or your file manager, and you drag them in.
+
+<Shot name="ssh-terminal" g="peach" alt="An SSH session in Qubit's terminal">The terminal's SFTP button opens the files on the same host.</Shot>
+
+### FileZilla: FTP, FTPS and SFTP
+
+FileZilla is the best-known free client for FTP. Its site describes the FileZilla Client as supporting FTP, FTP over TLS (FTPS) and SFTP, as open source under the GNU General Public License. The download page has builds for macOS on Intel and Apple silicon (macOS 10.13.2 or newer), Windows, and Linux, where the project recommends your distribution's package.
+
+FileZilla Pro, the paid edition, adds WebDAV, Amazon S3, Backblaze B2, Dropbox, OneDrive, Google Drive, Azure Blob and File Storage, and Google Cloud Storage.
+
+If your server only speaks FTP or FTPS, FileZilla is the natural WinSCP replacement on a Mac or Linux.
+
+### Cyberduck: FTP, SFTP and cloud storage
+
+Cyberduck describes itself as a libre server and cloud storage browser for Mac and Windows, licensed under the GPL. It connects to FTP, SFTP, WebDAV, Amazon S3, OpenStack Swift, Backblaze B2, Azure, OneDrive, Google Drive, Dropbox, SMB and more. Files open in the external editor of your choice. Its site offers Cyberduck CLI for Linux, macOS and Windows, and a separate product, Mountain Duck, that mounts remote storage as a disk in Finder or File Explorer.
+
+If you're looking for a FileZilla alternative on a Mac that also covers cloud storage, Cyberduck is the closest fit. On Linux, its site offers only the command-line tool.
+
+### sftp and scp on the command line
+
+Every Mac and Linux machine already has OpenSSH's `sftp` and `scp`, and Windows 10 and later do too. They read your SSH config, so `sftp prod` works for any host you've defined there:
+
+```bash
+sftp prod
+sftp> put -r dist
+scp report.pdf prod:/srv/reports/
+```
+
+They suit scripts and quick copies. `sftp -b` runs a batch of commands from a file. [What is SFTP](/blog/sftp) lists the common commands, and [the SSH config file](/blog/ssh-config-file) shows how to set up host aliases.
+
+## Which one to pick
+
+- **Your servers speak FTP or FTPS**: FileZilla on Mac, Windows or Linux, or Cyberduck on Mac and Windows. Qubit can't connect to them.
+- **You also need S3, WebDAV or cloud drives**: Cyberduck, or FileZilla Pro.
+- **You SSH into the same servers you move files to**: Qubit, so the terminal and the file browser share one connection, and your hosts sync to every computer you use.
+- **Scripts and one-off copies**: `sftp` and `scp`.
+
+[Download Qubit](/download) for macOS, Windows or Linux to try its SFTP browser on your own servers.

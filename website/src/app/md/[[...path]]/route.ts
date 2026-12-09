@@ -29,8 +29,8 @@ async function markdownOf(path: string[]): Promise<string | null> {
   if (path.length === 2 && path[0] === "blog") {
     const post = await getPost(path[1]);
     if (!post) return null;
-    const { headline, description } = post.data;
-    return `${section({ title: headline, path: `/blog/${post.id}`, description, body: post.body })}\n`;
+    const { headline, description, faq } = post.data;
+    return `${section({ title: headline, path: `/blog/${post.id}`, description, body: post.body, faq })}\n`;
   }
   return null;
 }

@@ -8,11 +8,65 @@ icon: git-branch
 <img className="shot window dark-only" src="/docs/images/app/k8s-argo-dark.webp" alt="Argo CD applications drawn as coloured blocks, grouped by ApplicationSet and project" />
 
 **Argo CD**, under **GitOps** in the sidebar, reads the cluster's Argo CD `Application` resources
-and draws each one as a block. Blocks are grouped by their ApplicationSet, parent app or project.
-
-The chips at the top count applications by state: **Synced**, **OutOfSync**, **Progressing**,
-**Degraded** and **Missing**. Click an application to inspect it like any other resource.
+and draws each one as a block. You can also open it from the [command palette](/docs/app/command-palette)
+by typing `argo` or `apps`.
 
 The view reads; it doesn't sync. Sync from Argo CD itself.
 
-If the cluster has no `Application` resources, the view says **No Argo CD apps**.
+## Groups
+
+Every application sits in one group, drawn as a rounded frame with its name and size:
+
+- its **ApplicationSet**, when an ApplicationSet owns it;
+- its parent's children, when another application manages it (app of apps);
+- otherwise its Argo CD **project** (`default` when the spec names none).
+
+A dashed line runs from a parent application to each group of applications it manages.
+
+## What a block shows
+
+| | |
+| --- | --- |
+| Icon | What the app deploys from: a Helm chart, a Kustomize overlay, or a plain directory. |
+| Name | The application's name. A refresh icon beside it means automated sync is on. |
+| Source | The repository as `owner/repo`, then the path in it, or the chart name. |
+| Destination | The target namespace, or the cluster when no namespace is set. `in-cluster` is the cluster Argo CD runs in. |
+| Revision | The deployed commit, shortened to 7 characters, or the chart version. |
+| Resources | How many resources the application manages. |
+| Badges | Sync state (**Synced**, **OutOfSync**, **Syncing**, **Sync failed**) and health. |
+| Time | How long ago the last sync finished. |
+
+The block's colour comes from the state that needs attention most:
+
+| Colour | When |
+| --- | --- |
+| Red | **Degraded**, or the last sync failed. |
+| Slate | **Missing**. |
+| Blue | **Progressing**, or a sync is running. |
+| Peach | Healthy but **OutOfSync**. |
+| Mint | Healthy and synced. |
+| Grey | **Suspended** or unknown. |
+
+The chips at the top count applications by state: **Synced**, **OutOfSync**, **Progressing**,
+**Degraded** and **Missing**. A chip with nothing to count is hidden.
+
+## Find an app
+
+The search field at the top right filters applications the same way the resource tables' filter
+does. The count beside the title shows
+*shown* / *total* while a filter is on. With a namespace selected, an `ns:` chip appears; click it to
+see every namespace again.
+
+Click an application to inspect it like any other resource: see [The inspector](/docs/app/kubernetes#the-inspector).
+
+## When the view is empty
+
+- **No Argo CD apps**: the cluster has no `Application` resources, or Argo CD isn't installed.
+  Qubit treats a missing `applications.argoproj.io` API as "not installed" and shows no warning.
+- **No matches**: applications exist, but none matches the filter or namespace.
+- If Argo CD is installed but listing applications fails, for example because your account may
+  not list them, Qubit shows a warning that starts with `Argo CD Applications:`. **Can I**, under
+  [Permissions](/docs/app/kubernetes#permissions), tells you what your account may do.
+
+Applications load in the second stage of a cluster load, so the groups appear as placeholders for a
+moment after you open a cluster.

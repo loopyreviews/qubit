@@ -17,12 +17,16 @@ export interface PostData {
   updated?: string;
   gradient: Gradient;
   cover: string;
+  /** Questions the post ends with, as an FAQ (and FAQPage JSON-LD). */
+  faq?: Faq[];
 }
+
+export type Faq = { q: string; a: string };
 
 /** Landing pages: /<slug>, each ending with its questions as an FAQ (and FAQPage JSON-LD). */
 export interface LandingData extends PostData {
   coverAlt: string;
-  faq: { q: string; a: string }[];
+  faq: Faq[];
 }
 
 export interface Entry<T> {
@@ -51,12 +55,13 @@ function check(file: string, data: Record<string, unknown>, landing: boolean) {
   }
   data.date = day(data.date);
   if (data.updated !== undefined) data.updated = day(data.updated);
+  // A post's <title> is "<headline> · Qubit"; keep it under the 70 characters search results show.
+  if (!landing && typeof data.headline === "string" && data.headline.length > 62) fail("headline must be 62 characters or fewer");
   if (typeof data.date !== "string" || !DATE.test(data.date)) fail("date must be YYYY-MM-DD");
   if (data.updated !== undefined && (typeof data.updated !== "string" || !DATE.test(data.updated))) fail("updated must be YYYY-MM-DD");
   if (!GRADIENTS.has(data.gradient as string)) fail(`gradient must be one of ${[...GRADIENTS].join(", ")}`);
-  if (landing && !(Array.isArray(data.faq) && data.faq.every((f) => typeof f?.q === "string" && typeof f?.a === "string"))) {
-    fail("faq must be a list of { q, a }");
-  }
+  const faqOk = Array.isArray(data.faq) && data.faq.every((f) => typeof f?.q === "string" && typeof f?.a === "string");
+  if ((landing || data.faq !== undefined) && !faqOk) fail("faq must be a list of { q, a }");
 }
 
 // Each post and landing page has its own route (src/components/site/LandingPage.tsx says why).
@@ -103,6 +108,12 @@ export async function getPosts(): Promise<Post[]> {
   const posts = await collection<PostData>("blog");
   return [...posts].sort((a, b) => b.data.date.localeCompare(a.data.date) || a.data.title.localeCompare(b.data.title));
 }
+
+/** A post comparing Qubit with another tool (`qubit-vs-<tool>`); the rest are how-tos. */
+export const isComparison = (post: Post) => post.id.startsWith("qubit-vs-");
+
+/** The comparisons, newest first: what "Compare Qubit" lists on the home and landing pages. */
+export const getComparisons = async () => (await getPosts()).filter(isComparison);
 
 export const getLanding = () => collection<LandingData>("landing");
 
