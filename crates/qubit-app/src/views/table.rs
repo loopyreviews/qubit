@@ -219,6 +219,7 @@ impl Workspace {
 
         let selected_uid = self.selected_uid.clone();
         let selected_uids = self.selected_uids.clone();
+        let mesh_marks = self.mesh_marks();
         let multi_rows: Vec<ResourceRow> = if selected_uids.len() > 1 {
             let all_rows = self.snapshot.rows(kind);
             self.table_cache
@@ -1029,6 +1030,7 @@ impl Workspace {
                                                                 }
                                                                 this.context_menu_uid =
                                                                     Some(uid_rclick.clone());
+                                                                this.mesh_route_uid(&uid_rclick);
                                                                 this.context_menu_pos = Some((
                                                                     f32::from(ev.position.x),
                                                                     f32::from(ev.position.y),
@@ -1067,6 +1069,10 @@ impl Workspace {
                                                                     .items_center()
                                                                     .gap(px(5.0))
                                                                     .overflow_hidden()
+                                                                    .when_some(
+                                                                        mesh_marks.as_ref().and_then(|m| m.mark(&row.uid, 15.0, &t)),
+                                                                        |d, mark| d.child(div().flex_shrink_0().mr(px(2.0)).child(mark)),
+                                                                    )
                                                                     .when_some(
                                                                         if show_inline_ns {
                                                                             row.namespace
@@ -1776,7 +1782,10 @@ impl Workspace {
     ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let p = tween_from("group-by-pop-in", 0.0, 1.0, Transition::OVERLAY, window);
-        let options = GroupBy::available_for(self.active_kind);
+        let mut options = GroupBy::available_for(self.active_kind);
+        if self.mesh.active() {
+            options.insert(1, GroupBy::Cluster);
+        }
         let active = self.group_by;
         let right_offset = if self.selected_uid.is_some() {
             self.inspector_width + 28.0
@@ -2022,6 +2031,7 @@ impl Workspace {
                             })
                             .into_any_element()
                     } else {
+                        let popout_row = row.clone();
                         let name_cp = row_name.clone();
                         let name_restart = row_name.clone();
                         let ns_restart = row_ns.clone().unwrap_or_else(|| "default".into());
@@ -2044,6 +2054,13 @@ impl Workspace {
                                         this.set_inspector_tab(InspectorTab::Overview, window, cx);
                                     }),
                                 ),
+                            )
+                            .child(
+                                menu_row("ctx-popout", "arrow-up-right", "Open in Popout Window".into(), false)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.popover = ActivePopover::None;
+                                        this.open_popout_panel(popout_row.clone(), InspectorTab::Overview, window, cx);
+                                    })),
                             )
                             .when(kind.supports_logs(), |d| {
                                 d.child(

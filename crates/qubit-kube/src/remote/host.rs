@@ -19,7 +19,7 @@ const KEEP_ALIVE: Duration = Duration::from_secs(5);
 
 /// What the browser caches for the synchronous functions. Reads the kubeconfig and the plugin
 /// files, so it runs on a blocking thread.
-pub async fn bootstrap_json(allow_writes: bool) -> Value {
+pub async fn bootstrap_json(allow_writes: bool, kube_only: bool) -> Value {
     let boot = tokio::task::spawn_blocking(move || {
         let kubeconfig_paths = crate::kubeconfig_paths();
         Bootstrap {
@@ -36,6 +36,7 @@ pub async fn bootstrap_json(allow_writes: bool) -> Value {
             user_aliases: crate::discovery::load_user_aliases(),
             helm_binary: crate::helm_ops::helm_binary(),
             allow_writes,
+            kube_only,
             version: env!("CARGO_PKG_VERSION").to_string(),
         }
     })
@@ -259,6 +260,20 @@ mod tests {
         let snap: ClusterSnapshot = serde_json::from_value(v).unwrap();
         assert!(snap.overview.is_demo);
         assert!(!snap.rows(ResourceKind::Pods).is_empty());
+    }
+
+    #[test]
+    fn bootstrap_kube_only_defaults_false_for_old_hosts() {
+        // A host built before `--kube-only` sends no such field.
+        let mut v = serde_json::to_value(Bootstrap::default()).unwrap();
+        v.as_object_mut().unwrap().remove("kube_only");
+        let boot: Bootstrap = serde_json::from_value(v).unwrap();
+        assert!(!boot.kube_only);
+        let mut locked = Bootstrap::default();
+        locked.kube_only = true;
+        let back: Bootstrap =
+            serde_json::from_value(serde_json::to_value(locked).unwrap()).unwrap();
+        assert!(back.kube_only);
     }
 
     #[test]

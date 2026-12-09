@@ -11,6 +11,7 @@
 #                                                  `tailscale serve --bg 8788` on this host)
 #   QUBIT_APP_WEB_ALLOW_LOGINS=a@example.com,b@example.com   optional
 #   QUBIT_APP_WEB_ALLOW_WRITES=true                optional; read-only otherwise
+#   QUBIT_APP_WEB_KUBE_ONLY=true                   optional; Kubernetes-only web app (no SSH mode)
 #
 # It listens on 127.0.0.1:8788 only: the auth proxy that sets the login header must be the only
 # way in. https://usequbit.app/docs/self-hosting/web-app
@@ -23,6 +24,7 @@ services:
       QUBIT_WEB_LOGIN_HEADER: ${QUBIT_APP_WEB_LOGIN_HEADER:-}
       QUBIT_WEB_ALLOW_LOGINS: ${QUBIT_APP_WEB_ALLOW_LOGINS:-}
       QUBIT_WEB_ALLOW_WRITES: ${QUBIT_APP_WEB_ALLOW_WRITES:-false}
+      QUBIT_WEB_KUBE_ONLY: ${QUBIT_APP_WEB_KUBE_ONLY:-false}
       KUBECONFIG: /kube/config
     ports:
       - "127.0.0.1:${QUBIT_APP_WEB_PORT:-8788}:8787"

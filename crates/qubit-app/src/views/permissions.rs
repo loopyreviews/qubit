@@ -307,7 +307,7 @@ impl Workspace {
                         "perm-you",
                         "user",
                         "You".into(),
-                        Some(self.active_context_name()),
+                        Some(self.primary_context_name()),
                         target == Some(&PermTarget::You),
                         PermTarget::You,
                         cx,
@@ -446,7 +446,7 @@ impl Workspace {
             None => self.detail_title(
                 "user",
                 "You".into(),
-                Some(self.active_context_name()),
+                Some(self.primary_context_name()),
                 widgets::badge("CURRENT USER", widgets::neutral(&t), gpui::white(), None),
                 cx,
             ),

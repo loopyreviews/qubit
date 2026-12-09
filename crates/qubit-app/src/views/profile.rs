@@ -76,11 +76,16 @@ impl Workspace {
             cx.notify();
         };
 
-        let (title, subtitle): (String, Option<SharedString>) = match &state {
+        let (title, subtitle): (String, Option<SharedString>) = if self.kube_only {
+            // No vault here: this Qubit never signs in.
+            ("Kubernetes only".into(), Some("No SSH mode".into()))
+        } else {
+            match &state {
             VaultState::Unlocked(a) if !a.name.trim().is_empty() => (a.name.clone(), Some(a.email.clone().into())),
             VaultState::Unlocked(a) => (a.email.clone(), None),
             VaultState::Locked { email, .. } => (email.clone(), Some("Locked".into())),
             VaultState::NoAccount => ("Not signed in".into(), None),
+            }
         };
 
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -146,8 +151,11 @@ impl Workspace {
                 }))
                 .into_any_element(),
         );
-        rows.push(qubit_ui::menu_separator(&t).into_any_element());
-        match &state {
+        // In Kubernetes-only there is no vault to lock or sign in to, and entering SSH mode to
+        // do either is exactly what's turned off.
+        if !self.kube_only {
+            rows.push(qubit_ui::menu_separator(&t).into_any_element());
+            match &state {
             VaultState::Unlocked(_) => {
                 rows.push(
                     menu_item("profile-lock", "lock", "Lock")
@@ -181,6 +189,7 @@ impl Workspace {
                         }))
                         .into_any_element(),
                 );
+            }
             }
         }
 

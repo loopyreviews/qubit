@@ -151,6 +151,9 @@ appWeb:
   # ClusterRole gets every verb on everything.
   allowWrites: false
 
+  # true: Kubernetes-only web app — no SSH mode (no switch, no SSH actions, no sign-in).
+  kubeOnly: false
+
   rbac:
     create: true
     # Bind this ClusterRole (e.g. view, edit, admin) instead of the chart's own.

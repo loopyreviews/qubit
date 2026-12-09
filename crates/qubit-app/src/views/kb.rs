@@ -282,7 +282,7 @@ impl Workspace {
     /// Hook: top of `refresh_cluster`. Re-discovers after a context switch and re-lists the open
     /// generic table / Checks inputs.
     pub(crate) fn kb_on_refresh(&mut self, cx: &mut Context<Self>) {
-        let ctx = self.active_context_name();
+        let ctx = self.primary_context_name();
         let in_flight = self.kb.discovering && self.kb.discovering_ctx == ctx;
         if self.kb.discovered_for.as_deref() != Some(ctx.as_str()) && !in_flight {
             self.kb_discover(cx);
@@ -299,7 +299,7 @@ impl Workspace {
         self.kb.inspect_kind = None;
         match kind {
             ResourceKind::ApiResources => {
-                let ctx = self.active_context_name();
+                let ctx = self.primary_context_name();
                 if self.kb.discovered_for.as_deref() != Some(ctx.as_str()) {
                     self.kb_discover(cx);
                 }
@@ -314,8 +314,8 @@ impl Workspace {
     /// `QUBIT_PALETTE_QUERY`, `QUBIT_RBAC=<sa:ns/name|user:x|group:x|role:ns/name|clusterrole:x|you>`,
     /// `QUBIT_CANI="get pods -n x"`, `QUBIT_CHECKS=warn|error`.
     pub(crate) fn kb_apply_env(&mut self, cx: &mut Context<Self>) {
-        let ctx = self.active_context_name();
-        if self.is_demo_active() {
+        let ctx = self.primary_context_name();
+        if self.primary_is_demo() {
             self.kb.kinds = discovery::demo_api_kinds();
             self.kb.discovered_for = Some(ctx);
         }
@@ -410,8 +410,8 @@ impl Workspace {
     // ---------- discovery ----------
 
     pub(crate) fn kb_discover(&mut self, cx: &mut Context<Self>) {
-        let ctx = self.active_context_name();
-        let is_demo = self.is_demo_active();
+        let ctx = self.primary_context_name();
+        let is_demo = self.primary_is_demo();
         if is_demo {
             self.kb.kinds = discovery::demo_api_kinds();
             self.kb.warnings.clear();
@@ -475,7 +475,7 @@ impl Workspace {
             }
             None => {
                 let ready =
-                    self.kb.discovered_for.as_deref() == Some(self.active_context_name().as_str());
+                    self.kb.discovered_for.as_deref() == Some(self.primary_context_name().as_str());
                 if !ready {
                     self.kb.pending_open = Some(word.to_string());
                     return true;
@@ -521,8 +521,8 @@ impl Workspace {
         let Some(kind) = self.kb.active.clone() else {
             return;
         };
-        let ctx = self.active_context_name();
-        let is_demo = self.is_demo_active();
+        let ctx = self.primary_context_name();
+        let is_demo = self.primary_is_demo();
         self.kb.list_gen = self.kb.list_gen.wrapping_add(1);
         let generation = self.kb.list_gen;
         self.kb.listing = true;
@@ -596,7 +596,7 @@ impl Workspace {
     }
 
     fn kb_load_pdbs(&mut self, force: bool, cx: &mut Context<Self>) {
-        let ctx = self.active_context_name();
+        let ctx = self.primary_context_name();
         if self.kb.pdbs_loading || (!force && self.kb.pdbs.as_ref().is_some_and(|(c, _)| *c == ctx))
         {
             return;
@@ -608,7 +608,7 @@ impl Workspace {
         else {
             return;
         };
-        let is_demo = self.is_demo_active();
+        let is_demo = self.primary_is_demo();
         self.kb.pdbs_loading = true;
         let (tx, rx) = futures::channel::oneshot::channel();
         let ctx_task = ctx.clone();
@@ -780,8 +780,8 @@ impl Workspace {
             self.show_toast(format!("{} can't be deleted", plural_title(&kind.kind)), cx);
             return;
         }
-        let ctx = self.active_context_name();
-        let is_demo = self.is_demo_active();
+        let ctx = self.primary_context_name();
+        let is_demo = self.primary_is_demo();
         let total = targets.len();
         let single = targets.first().map(|t| t.1.clone()).filter(|_| total == 1);
         let (tx, rx) = futures::channel::oneshot::channel();
@@ -1145,7 +1145,7 @@ impl Workspace {
                 (binding, format!("{} {}", r.role_kind, r.role_name))
             })
         });
-        let is_demo = self.is_demo_active();
+        let is_demo = self.primary_is_demo();
         self.kb.cani_gen = self.kb.cani_gen.wrapping_add(1);
         let generation = self.kb.cani_gen;
         self.kb.cani = Some(CanI {
@@ -1164,7 +1164,7 @@ impl Workspace {
             }
             return;
         }
-        let ctx = self.active_context_name();
+        let ctx = self.primary_context_name();
         let (tx, rx) = futures::channel::oneshot::channel();
         tokio_rt().spawn(async move {
             let res = qubit_kube::rbac::server_can_i(&ctx, false, subject.as_ref(), &query).await;

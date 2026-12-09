@@ -57,6 +57,8 @@ spec:
             {{- end }}
             - name: QUBIT_WEB_ALLOW_WRITES
               value: {{ $w.allowWrites | quote }}
+            - name: QUBIT_WEB_KUBE_ONLY
+              value: {{ $w.kubeOnly | quote }}
             {{- if $w.kubeconfig.existingSecret }}
             - name: KUBECONFIG
               value: /etc/qubit/kubeconfig/{{ $w.kubeconfig.key }}

@@ -85,6 +85,8 @@ pub struct AppSettings {
     pub launch_mode: LaunchMode,
     /// The mode the app was last in, for `LaunchMode::Last`.
     pub last_ssh: bool,
+    /// Kubernetes-only: SSH mode is hidden and can't be entered (the host or env can force it).
+    pub kube_only: bool,
     pub auto_update: bool,
     pub start_view: StartView,
     /// Seconds between live refreshes; 0 = only on ⌘R.
@@ -103,6 +105,8 @@ pub struct AppSettings {
     pub kubeconfigs: Vec<String>,
     /// Each context's display name and icon, by context name.
     pub cluster_looks: BTreeMap<String, crate::clusters::ClusterLook>,
+    /// Contexts shown together as one (the cluster mesh), the primary first; empty = one cluster.
+    pub mesh_contexts: Vec<String>,
 }
 
 impl Default for AppSettings {
@@ -115,6 +119,7 @@ impl Default for AppSettings {
             sidebar_at_launch: true,
             launch_mode: LaunchMode::Last,
             last_ssh: false,
+            kube_only: false,
             auto_update: true,
             start_view: StartView::Overview,
             refresh_secs: 8,
@@ -127,6 +132,7 @@ impl Default for AppSettings {
             keybindings: BTreeMap::new(),
             kubeconfigs: Vec::new(),
             cluster_looks: BTreeMap::new(),
+            mesh_contexts: Vec::new(),
         }
     }
 }
@@ -417,6 +423,11 @@ impl Workspace {
         self.settings.open = true;
         self.refresh_kube_files();
         if let Some(p) = page {
+            let p = if self.kube_only && matches!(p, Page::Ssh | Page::Account) {
+                Page::General
+            } else {
+                p
+            };
             self.settings_go(p, cx);
         }
         window.focus(&self.settings.focus, cx);
@@ -544,6 +555,28 @@ impl Workspace {
         }
     }
 
+    /// Turn Kubernetes-only on or off (Settings ▸ General). A deployment that forces it (the
+    /// web host's `--kube-only`, `QUBIT_KUBE_ONLY=1`, `?kube-only=1`) can't be turned off here.
+    pub(crate) fn set_kube_only(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.kube_only_forced && !on {
+            self.kube_only_toast(cx);
+            return;
+        }
+        if self.settings.prefs.kube_only != on {
+            self.settings_set(cx, |p| p.kube_only = on);
+        }
+        self.kube_only = self.kube_only_forced || on;
+        if self.kube_only {
+            if self.ssh_mode {
+                self.set_ssh_mode(false, window, cx);
+            }
+            if matches!(self.settings.page, Page::Ssh | Page::Account) {
+                self.settings.page = Page::General;
+            }
+        }
+        cx.notify();
+    }
+
     pub(crate) fn remember_mode(&mut self, cx: &mut Context<Self>) {
         let ssh = self.ssh_mode;
         if self.settings.prefs.last_ssh != ssh {
@@ -551,8 +584,12 @@ impl Workspace {
         }
     }
 
-    /// The mode to open in: QUBIT_* snapshot variables first, then the setting.
+    /// The mode to open in: QUBIT_* snapshot variables first, then the setting. Kubernetes-only
+    /// wins over every launch choice.
     pub fn launch_in_ssh(prefs: &AppSettings) -> bool {
+        if prefs.kube_only {
+            return false;
+        }
         match prefs.launch_mode {
             LaunchMode::Last => prefs.last_ssh,
             LaunchMode::Kubernetes => false,
@@ -634,10 +671,17 @@ impl Workspace {
     pub(crate) fn settings_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let d = AppSettings::default();
         match self.settings.page {
-            Page::General => self.settings_set(cx, |p| {
-                p.launch_mode = d.launch_mode;
-                p.auto_update = d.auto_update;
-            }),
+            Page::General => {
+                self.settings_set(cx, |p| {
+                    p.launch_mode = d.launch_mode;
+                    p.auto_update = d.auto_update;
+                    p.kube_only = d.kube_only;
+                });
+                self.kube_only = self.kube_only_forced || self.settings.prefs.kube_only;
+                if self.kube_only && self.ssh_mode {
+                    self.set_ssh_mode(false, window, cx);
+                }
+            }
             Page::Appearance => {
                 self.settings_set(cx, |p| {
                     p.theme = d.theme;

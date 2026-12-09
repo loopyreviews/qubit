@@ -24,7 +24,7 @@ impl Workspace {
     ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let ov = &self.snapshot.overview;
-        let ctx_name = self.active_context_name();
+        let ctx_name = self.view_title();
 
         let nodes = self.snapshot.rows(ResourceKind::Nodes);
         let pods = self.snapshot.rows(ResourceKind::Pods);
@@ -169,8 +169,11 @@ impl Workspace {
                             .flex_wrap()
                             .gap(px(10.0))
                             .min_w_0()
+                            .when(self.mesh.active(), |d| d.child(self.render_view_squircles(24.0, t.pane, &t)))
                             .child(
                                 div()
+                                    .min_w_0()
+                                    .truncate()
                                     .font_family(FONT_SANS)
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_size(px(21.0))
@@ -195,7 +198,17 @@ impl Workspace {
                                 )
                             })
                             .when(skel, |d| d.child(qubit_ui::bone(92.0, 10.0, bc).opacity(pulse)))
-                            .child(
+                            .when(self.mesh.active() && !cold, |d| {
+                                let m = &self.mesh;
+                                let all = m.members.len();
+                                let up = m.members.iter().filter(|i| m.parts.contains_key(i) && !m.errors.contains_key(i)).count();
+                                d.child(qubit_status_pill(
+                                    format!("{up}/{all} Connected"),
+                                    if up == all { t.ok } else if m.errors.is_empty() { t.warn } else { t.err },
+                                    &t,
+                                ))
+                            })
+                            .when(!self.mesh.active(), |d| d.child(
                                 div()
                                     .min_w_0()
                                     .overflow_hidden()
@@ -221,7 +234,7 @@ impl Workspace {
                                             alpha(t.accent, 0.28),
                                         ))
                                     }),
-                            )
+                            ))
                             .when(skel, |d| d.child(pill_bone(124.0)).child(pill_bone(104.0)))
                             .when(!cold, |d| d.child(qubit_status_pill(
                                 format!("{}/{} Nodes Ready", ov.nodes_ready, ov.nodes_total),

@@ -249,6 +249,13 @@ impl PaletteItem {
                 name.hash(&mut h);
                 ns.hash(&mut h);
             }
+            PaletteItem::PopoutResource(kind, uid, name, ns) => {
+                14u8.hash(&mut h);
+                kind.kubectl_name().hash(&mut h);
+                uid.hash(&mut h);
+                name.hash(&mut h);
+                ns.hash(&mut h);
+            }
             PaletteItem::ToggleTheme => 4u8.hash(&mut h),
             PaletteItem::RefreshCluster => 5u8.hash(&mut h),
             PaletteItem::ToggleSidebar => 6u8.hash(&mut h),
@@ -296,6 +303,15 @@ impl PaletteItem {
                     "{}{}",
                     ns.as_deref().map(|n| format!("{n} · ")).unwrap_or_default(),
                     uid.chars().take(8).collect::<String>()
+                ),
+                kind.label(),
+            ),
+            PaletteItem::PopoutResource(kind, _uid, name, ns) => (
+                "arrow-up-right",
+                name.clone(),
+                format!(
+                    "{}Open in popout window",
+                    ns.as_deref().map(|n| format!("{n} · ")).unwrap_or_default()
                 ),
                 kind.label(),
             ),

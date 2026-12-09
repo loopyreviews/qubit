@@ -12,6 +12,7 @@ mod kc;
 mod agents;
 mod clusters;
 mod columns;
+mod mesh;
 mod onboarding;
 mod settings;
 mod snapshot;
@@ -27,7 +28,7 @@ use gpui::{
     size,
 };
 use qubit_ui::{Assets, Mode};
-use workspace::{Quit, Workspace};
+use workspace::{PopoutSpec, PopoutWindows, Quit, Workspace};
 
 #[cfg(not(target_family = "wasm"))]
 /// `QUBIT_LOG=debug` (or info, warn, error) prints gpui's and Qubit's log to stderr.
@@ -109,7 +110,11 @@ fn main() {
         Some("dark") => Some(Mode::Dark),
         _ => None,
     };
-    run(forced_mode, quiet);
+    // `QUBIT_POPOUT=v1|pods|logs|ctx|ns|name|uid` opens the primary window as a panel.
+    let initial_popout = std::env::var("QUBIT_POPOUT")
+        .ok()
+        .and_then(|v| PopoutSpec::parse(&v));
+    run(forced_mode, quiet, initial_popout);
 }
 
 /// The browser build: reach the host on your Mac first (the contexts list is read synchronously
@@ -131,21 +136,23 @@ pub fn start() {
             .unwrap_or_default();
         web::signal("qubit-crash", Some(&msg));
     }));
+    let popout = web::popout_from_url();
     wasm_bindgen_futures::spawn_local(async {
         if let Err(e) = web::connect().await {
             log::error!("couldn't reach the Qubit host: {e:#}");
             web::signal("qubit-error", Some(&format!("{e:#}")));
             return;
         }
-        run(None, false);
+        run(None, false, popout);
     });
 }
 
-fn run(forced_mode: Option<Mode>, quiet: bool) {
+fn run(forced_mode: Option<Mode>, quiet: bool, popout: Option<PopoutSpec>) {
     gpui_platform::application().with_assets(Assets).run(move |cx: &mut App| {
         qubit_ui::init(cx, forced_mode.unwrap_or(Mode::Light));
         workspace::bind_keys(cx);
         columns::init(cx);
+        cx.set_global(PopoutWindows(std::collections::HashMap::new()));
         cx.on_action(|_: &Quit, cx| cx.quit());
 
         let asked: Vec<f32> = std::env::var("QUBIT_SIZE")
@@ -155,6 +162,8 @@ fn run(forced_mode: Option<Mode>, quiet: bool) {
             .collect();
         let (width, height) = if asked.len() == 2 {
             (asked[0], asked[1])
+        } else if popout.is_some() {
+            (680.0, 920.0)
         } else {
             (1440.0, 900.0)
         };
@@ -163,12 +172,19 @@ fn run(forced_mode: Option<Mode>, quiet: bool) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some("Qubit".into()),
+                title: Some(
+                    popout
+                        .as_ref()
+                        .map(|s| s.title())
+                        .unwrap_or_else(|| "Qubit".into())
+                        .into(),
+                ),
                 appears_transparent: true,
                 traffic_light_position: Some(point(px(16.0), px(15.0))),
             }),
             // A phone's browser is narrower than any desktop window (and QUBIT_SIZE can ask for one).
-            window_min_size: (!cfg!(target_family = "wasm") && asked.len() != 2).then(|| size(px(960.0), px(640.0))),
+            window_min_size: (!cfg!(target_family = "wasm") && asked.len() != 2 && popout.is_none())
+                .then(|| size(px(960.0), px(640.0))),
             focus: !quiet,
             // Linux: matches the installed app.tryloopy.qubit.desktop, so the dock shows Qubit's icon.
             app_id: Some("app.tryloopy.qubit".into()),
@@ -178,7 +194,10 @@ fn run(forced_mode: Option<Mode>, quiet: bool) {
         cx.open_window(options, move |window, cx| {
             let mode = forced_mode.unwrap_or_else(|| Mode::from_appearance(window.appearance()));
             qubit_ui::set_mode(cx, mode);
-            let view = cx.new(|cx| Workspace::new(window, cx));
+            let view = cx.new(|cx| match &popout {
+                Some(spec) => Workspace::new_popout_primary(window, cx, spec.clone()),
+                None => Workspace::new(window, cx),
+            });
             view.update(cx, |ws, cx| ws.start(cx));
             #[cfg(target_family = "wasm")]
             web::signal("qubit-ready", None);
@@ -190,7 +209,10 @@ fn run(forced_mode: Option<Mode>, quiet: bool) {
         })
         .detach_and_log_err(cx);
 
-        cx.on_window_closed(|cx, _| {
+        cx.on_window_closed(|cx, closed| {
+            cx.global_mut::<PopoutWindows>()
+                .0
+                .retain(|_, h| h.window_id() != closed);
             if cx.windows().is_empty() {
                 cx.quit();
             }

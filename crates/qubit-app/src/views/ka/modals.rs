@@ -192,6 +192,9 @@ impl Workspace {
         if targets.is_empty() {
             return;
         }
+        if targets.len() > 1 && !self.mesh_route_selection(cx) {
+            return;
+        }
         if self.read_only() {
             self.show_toast("Read-only".into(), cx);
             return;

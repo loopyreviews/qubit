@@ -193,7 +193,14 @@ impl Workspace {
         load_added_kubeconfigs(&self.settings.prefs);
         self.refresh_kube_files();
         let active = self.contexts.get(self.active_context_idx).map(|c| c.name.clone());
-        self.contexts = qubit_kube::list_contexts();
+        let old = std::mem::replace(&mut self.contexts, qubit_kube::list_contexts());
+        if self.mesh.active() {
+            self.mesh_remap(&old);
+            if self.mesh.active() {
+                cx.notify();
+                return;
+            }
+        }
         match active.and_then(|n| self.contexts.iter().position(|c| c.name == n)) {
             Some(i) => self.active_context_idx = i,
             None => {

@@ -136,7 +136,7 @@ fn plugin_path() -> OsString {
 impl Workspace {
     /// Plugin variables for a row in the active context.
     pub fn kc_plugin_vars(&self, row: &ResourceRow) -> PluginVars {
-        let ctx = self.contexts.get(self.active_context_idx);
+        let ctx = self.contexts.get(self.mesh_target());
         let context = self.active_context_name();
         let container = self
             .active_container

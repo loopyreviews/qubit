@@ -417,6 +417,20 @@ impl Workspace {
             window, cx,
         );
         rows.push(row(Page::General, "Startup", "Open in", Some("The mode Qubit starts in"), c));
+        let c = self.s_switch("kube-only", self.kube_only, |ws, on, window, cx| {
+            ws.set_kube_only(on, window, cx);
+        }, window, cx);
+        rows.push(row(
+            Page::General,
+            "Startup",
+            "Kubernetes only",
+            Some(if self.kube_only_forced {
+                "This deployment has no SSH mode"
+            } else {
+                "No SSH mode: Qubit starts in Kubernetes and stays there"
+            }),
+            c,
+        ));
         let c = self.s_switch("updates", p.auto_update, |ws, on, _, cx| ws.set_auto_update(on, cx), window, cx);
         rows.push(row(Page::General, "Updates", "Automatic updates", Some("Downloads new versions in the background and installs them on quit"), c));
         let c = self.s_button("check", "Check now", "refresh", |ws, _, cx| ws.check_for_updates(true, cx), cx);
@@ -779,11 +793,14 @@ impl Workspace {
             .child(div().flex_1().min_w_0().text_size(px(if narrow { 15.0 } else { 13.5 })).child(self.settings.search.clone()))
             .when(!search_focused && !searching && !narrow, |d| d.child(keycap("/".into(), &t)));
 
+        let kube_only = self.kube_only;
         let nav = div().flex().flex_col().gap(px(1.0)).children(NAV.iter().enumerate().map(|(gi, (label, pages))| {
             div()
                 .flex()
                 .flex_col()
                 .gap(px(1.0))
+                // Kubernetes-only: the SSH pages (Connections, Account) aren't offered at all.
+                .when(kube_only && *label == Some("SSH"), |d| d.hidden())
                 .when(gi > 0, |d| d.pt(px(10.0)))
                 .when_some(*label, |d, l| {
                     d.child(div().px(px(10.0)).pb(px(3.0)).text_size(px(if narrow { 13.5 } else { 12.5 })).text_color(t.muted).child(l))

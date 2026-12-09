@@ -33,7 +33,7 @@ mod client;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod web;
 #[cfg(target_arch = "wasm32")]
-pub use client::{allow_writes, bootstrap, is_bootstrapped, set_base};
+pub use client::{allow_writes, bootstrap, is_bootstrapped, kube_only, set_base};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod host;
@@ -60,6 +60,10 @@ pub struct Bootstrap {
     pub helm_binary: Option<PathBuf>,
     /// Whether the host accepts changes (`--allow-writes`).
     pub allow_writes: bool,
+    /// Whether the host runs Kubernetes-only (`--kube-only`): the browser build then hides SSH
+    /// mode entirely. Defaulted so a host built before the flag still parses.
+    #[serde(default)]
+    pub kube_only: bool,
     /// The host's version.
     pub version: String,
 }
@@ -194,6 +198,12 @@ pub async fn bootstrap() -> anyhow::Result<()> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn allow_writes() -> bool {
     true
+}
+
+/// Natively there is no host to lock the mode: the app reads its own env and settings instead.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn kube_only() -> bool {
+    false
 }
 
 #[cfg(not(target_arch = "wasm32"))]

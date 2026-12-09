@@ -1,8 +1,8 @@
 //! `qubit-web`: serves Qubit's browser build and runs its Kubernetes calls on this machine.
 //!
 //! ```text
-//! qubit-web --static <dir> [--listen 127.0.0.1:8787] [--port 8787] [--allow-writes] [--no-auth]
-//!           [--login-header <name>] [--allow-login <email>]... [--allow-origin <origin>]...
+//! qubit-web --static <dir> [--listen 127.0.0.1:8787] [--port 8787] [--allow-writes] [--kube-only]
+//!           [--no-auth] [--login-header <name>] [--allow-login <email>]... [--allow-origin <origin>]...
 //! qubit-web healthcheck [<addr:port>]
 //! ```
 //!
@@ -22,7 +22,9 @@
 //!   extension, so the app's own routes load it).
 //! - `/api/kube/bootstrap`, `/api/kube/call/{name}`, `/api/kube/stream/{name}`: see
 //!   `qubit_kube::remote`. Without `--allow-writes` everything that changes a cluster (or runs
-//!   something in a container) is refused with "Read-only".
+//!   something in a container) is refused with "Read-only". With `--kube-only` the bootstrap
+//!   says so and the browser build offers no SSH mode at all (the host only ever served the
+//!   Kubernetes API above; the flag locks the interface to match).
 //!
 //! Logs one line per API request (name, status, milliseconds); never arguments or results.
 
@@ -44,7 +46,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-const USAGE: &str = "qubit-web --static <dir> [--listen 127.0.0.1:8787] [--port 8787] [--allow-writes] [--no-auth] [--login-header <name>] [--allow-login <email>]... [--allow-origin <origin>]...
+const USAGE: &str = "qubit-web --static <dir> [--listen 127.0.0.1:8787] [--port 8787] [--allow-writes] [--kube-only] [--no-auth] [--login-header <name>] [--allow-login <email>]... [--allow-origin <origin>]...
 qubit-web healthcheck [<addr:port>]
 
 Serves Qubit's browser build from <dir> and runs its Kubernetes calls with this machine's kubeconfig
@@ -55,6 +57,7 @@ or put it behind a proxy that signs people in and name the header that proxy set
   --listen <addr[:port]>  default 127.0.0.1:8787; 0.0.0.0:8787 in a container
   --port <port>           the port alone, default 8787
   --allow-writes          allow changes (restart, scale, delete, apply, drain, helm, exec…); read-only otherwise
+  --kube-only             Kubernetes only: the web app has no SSH mode (no switch, no SSH actions)
   --login-header <name>   the header with the signed-in user, set by the proxy in front: Tailscale-User-Login
                           (default), X-Forwarded-Email (oauth2-proxy), Cf-Access-Authenticated-User-Email
                           (Cloudflare Access). Only that proxy may be able to reach the port.
@@ -66,7 +69,8 @@ or put it behind a proxy that signs people in and name the header that proxy set
                           exits 0 when it answers 200
 
 Environment (flags win; lists are comma-separated): QUBIT_WEB_STATIC, QUBIT_WEB_LISTEN,
-QUBIT_WEB_ALLOW_WRITES=true, QUBIT_WEB_LOGIN_HEADER, QUBIT_WEB_ALLOW_LOGINS, QUBIT_WEB_ALLOW_ORIGINS.";
+QUBIT_WEB_ALLOW_WRITES=true, QUBIT_WEB_KUBE_ONLY=true, QUBIT_WEB_LOGIN_HEADER, QUBIT_WEB_ALLOW_LOGINS,
+QUBIT_WEB_ALLOW_ORIGINS.";
 
 /// The identity header `tailscale serve` adds (and strips from what clients send).
 const TAILSCALE_LOGIN_HEADER: &str = "tailscale-user-login";
@@ -78,6 +82,8 @@ struct Opts {
     listen: SocketAddr,
     static_dir: PathBuf,
     allow_writes: bool,
+    /// Kubernetes-only: the browser build never offers SSH mode.
+    kube_only: bool,
     no_auth: bool,
     /// Lowercase header name whose value is the signed-in user.
     login_header: String,
@@ -153,6 +159,10 @@ fn parse_args(
         Some(v) => env_bool("QUBIT_WEB_ALLOW_WRITES", &v)?,
         None => false,
     };
+    let mut kube_only = match env("QUBIT_WEB_KUBE_ONLY") {
+        Some(v) => env_bool("QUBIT_WEB_KUBE_ONLY", &v)?,
+        None => false,
+    };
     let mut no_auth = false;
     let mut login_header = match env("QUBIT_WEB_LOGIN_HEADER").filter(|v| !v.trim().is_empty()) {
         Some(v) => check_login_header(&v).context("QUBIT_WEB_LOGIN_HEADER")?,
@@ -188,6 +198,7 @@ fn parse_args(
             "--listen" => parse_listen(&value("--listen")?, &mut ip, &mut port)?,
             "--static" => static_dir = Some(PathBuf::from(value("--static")?)),
             "--allow-writes" => allow_writes = true,
+            "--kube-only" => kube_only = true,
             "--no-auth" => no_auth = true,
             "--login-header" => login_header = check_login_header(&value("--login-header")?)?,
             "--allow-login" => allow_logins.push(value("--allow-login")?.to_ascii_lowercase()),
@@ -220,6 +231,7 @@ fn parse_args(
         listen,
         static_dir,
         allow_writes,
+        kube_only,
         no_auth,
         login_header,
         allow_logins,
@@ -295,10 +307,11 @@ async fn main() -> Result<()> {
         env!("CARGO_PKG_VERSION"),
         opts.static_dir.display(),
         opts.listen,
-        if opts.allow_writes {
-            "changes allowed"
-        } else {
-            "read-only"
+        match (opts.allow_writes, opts.kube_only) {
+            (true, true) => "changes allowed, Kubernetes-only",
+            (true, false) => "changes allowed",
+            (false, true) => "read-only, Kubernetes-only",
+            (false, false) => "read-only",
         },
         match (opts.no_auth, tailscale, opts.allow_logins.len()) {
             (true, _, _) => "no auth: localhost only".to_string(),
@@ -367,7 +380,10 @@ async fn healthz() -> Response {
 }
 
 async fn bootstrap(State(st): State<Shared>) -> Response {
-    json_response(200, host::bootstrap_json(st.opts.allow_writes).await)
+    json_response(
+        200,
+        host::bootstrap_json(st.opts.allow_writes, st.opts.kube_only).await,
+    )
 }
 
 /// The arguments: a JSON object (an empty body is no arguments).
@@ -894,6 +910,7 @@ mod tests {
             listen: SocketAddr::from(([127, 0, 0, 1], 8787)),
             static_dir: PathBuf::from("."),
             allow_writes: false,
+            kube_only: false,
             no_auth,
             login_header: TAILSCALE_LOGIN_HEADER.into(),
             allow_logins: vec!["me@example.com".into()],
@@ -933,6 +950,20 @@ mod tests {
         assert_eq!(o.allow_logins, vec!["a@b.c"]);
         assert!(parse(&["--port", "x", "--static", "w"]).is_err());
         assert!(parse(&[]).is_err());
+    }
+
+    #[test]
+    fn kube_only_flag_and_env() {
+        assert!(!parse(&["--static", "w"]).unwrap().kube_only);
+        assert!(parse(&["--static", "w", "--kube-only"]).unwrap().kube_only);
+        let env = |k: &str| (k == "QUBIT_WEB_KUBE_ONLY").then(|| "true".to_string());
+        let via_env =
+            parse_args(["--static", "w"].map(String::from), env).unwrap();
+        assert!(via_env.kube_only);
+        let off = |k: &str| (k == "QUBIT_WEB_KUBE_ONLY").then(|| "false".to_string());
+        assert!(!parse_args(["--static", "w"].map(String::from), off).unwrap().kube_only);
+        let bad = |k: &str| (k == "QUBIT_WEB_KUBE_ONLY").then(|| "sometimes".to_string());
+        assert!(parse_args(["--static", "w"].map(String::from), bad).is_err());
     }
 
     #[test]

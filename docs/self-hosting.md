@@ -334,7 +334,13 @@ same file over a network volume.
 
 `ghcr.io/loopyreviews/qubit-app-web` serves the Qubit app as WebAssembly and runs its Kubernetes
 calls in the container, with a mounted kubeconfig or, in a pod, its ServiceAccount. Read-only unless
-`QUBIT_WEB_ALLOW_WRITES=true`. It has no accounts: it trusts one header set by the auth proxy in
+`QUBIT_WEB_ALLOW_WRITES=true`. Kubernetes-only with `QUBIT_WEB_KUBE_ONLY=true` (the `qubit-web
+--kube-only` flag; Helm: `appWeb.kubeOnly`): the web app then has no SSH mode — no mode switch, no
+SSH actions or sign-in, and the shortcut refuses. The host only ever served the Kubernetes API; the
+flag locks the interface to match. (`?kube-only=1` does the same for one page load, for trying it
+out; it can only lock further, never unlock a host that set the flag. On the desktop,
+`QUBIT_KUBE_ONLY=1` / `QUBIT_APP_MODE=kube` and Settings ▸ General ▸ Kubernetes only do the same.)
+It has no accounts: it trusts one header set by the auth proxy in
 front (`QUBIT_WEB_LOGIN_HEADER`: `X-Forwarded-Email` for oauth2-proxy,
 `Cf-Access-Authenticated-User-Email` for Cloudflare Access, `Tailscale-User-Login` by default), so
 only that proxy may be able to reach it.

@@ -92,7 +92,7 @@ impl Workspace {
     }
 
     fn checks_report(&self) -> Rc<Report> {
-        let ctx = self.active_context_name();
+        let ctx = self.primary_context_name();
         let pdbs = self
             .kb
             .pdbs

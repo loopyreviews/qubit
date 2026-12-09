@@ -46,7 +46,7 @@ impl Workspace {
         let has_toggle = !ssh_mode || ssh_unlocked;
         let left_min = if has_toggle { 38.0 } else { 12.0 }
             + if phone { 0.0 } else if mark_only { 37.0 } else { 97.0 }
-            + if phone { 0.0 } else { 8.0 + 4.0 + seg_w[0] + seg_w[1] }
+            + if phone || self.kube_only { 0.0 } else { 8.0 + 4.0 + seg_w[0] + seg_w[1] }
             + if ssh_mode { 0.0 } else { 8.0 + 92.0 + 8.0 + if ns_icon { 54.0 } else { 78.0 } };
         let mode_switch = div()
             .relative()
@@ -94,7 +94,7 @@ impl Workspace {
                     })
                     .when(!icon_modes, |d| d.child(label))
             }));
-        let ctx_name = self.active_context_name();
+        let ctx_name = self.primary_context_name();
         let ns_label = self
             .selected_namespace
             .clone()
@@ -204,7 +204,8 @@ impl Workspace {
                                 qubit_lockup(25.7, &t)
                             })),
                     ))
-                    .when(!phone, |d| d.child(div().flex_shrink_0().child(mode_switch)))
+                    // Kubernetes-only: there is no mode to switch to.
+                    .when(!phone && !self.kube_only, |d| d.child(div().flex_shrink_0().child(mode_switch)))
                     .when(ssh_mode, |d| {
                         d.child(self.ssh.update(cx, |s, cx| s.render_vault_pill(window, cx)))
                     })
@@ -244,7 +245,7 @@ impl Workspace {
                                 div()
                                     .relative()
                                     .flex_shrink_0()
-                                    .child(self.context_squircle(self.active_context_idx, 19.0, &t))
+                                    .child(self.render_view_squircles(19.0, if is_ctx_open { t.pill_secondary_hover } else { t.pill_secondary }, &t))
                                     .child(
                                         div()
                                             .absolute()
@@ -265,7 +266,11 @@ impl Workspace {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_size(px(12.5))
                                     .text_color(t.ink)
-                                    .child(SharedString::from(self.context_label(&ctx_name))),
+                                    .child(SharedString::from(if self.mesh.active() {
+                                        self.view_title()
+                                    } else {
+                                        self.context_label(&ctx_name)
+                                    })),
                             )
                             .children(self.ka_context_pill_lock(&t))
                             .child(
@@ -464,12 +469,20 @@ impl Workspace {
                             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(|_, _, cx| cx.stop_propagation())
                             .child(qubit_ui::menu_scroll("ctx-scroll", 372.0, self.contexts.iter().enumerate().map(|(idx, ctx)| {
-                                let selected = idx == active_idx;
+                                let selected = if self.mesh.active() { self.mesh.contains(idx) } else { idx == active_idx };
                                 let name = self.context_label(&ctx.name);
+                                let lock = self.ka_context_row_lock(&ctx.name, &t);
                                 qubit_ui::menu_item(("ctx-opt", idx), None, name)
                                     .lead(self.context_squircle(idx, 19.0, &t))
-                                    .suffix(self.ka_context_row_lock(&ctx.name, &t))
-                                    .checked(selected)
+                                    .suffix(Some(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(6.0))
+                                            .children(lock)
+                                            .child(self.render_mesh_check(idx, selected, &t, cx))
+                                            .into_any_element(),
+                                    ))
                                     .render(&t)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.popover = ActivePopover::None;

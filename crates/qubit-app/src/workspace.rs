@@ -171,6 +171,158 @@ pub enum InspectorTab {
     Describe,
 }
 
+/// A detached inspector panel: one resource in its own window — a native window on the desktop,
+/// a browser window in the web build, reached through `?popout=` (see `crate::web`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PopoutSpec {
+    pub kind: ResourceKind,
+    pub tab: InspectorTab,
+    pub context: String,
+    pub namespace: Option<String>,
+    pub name: String,
+    pub uid: String,
+}
+
+impl PopoutSpec {
+    pub fn from_row(row: &ResourceRow, tab: InspectorTab, context: String) -> Self {
+        Self {
+            kind: row.kind,
+            tab,
+            context,
+            namespace: row.namespace.clone(),
+            name: row.name.clone(),
+            uid: row.uid.clone(),
+        }
+    }
+
+    /// The window's title: the resource, then its kind.
+    pub fn title(&self) -> String {
+        format!("{} · {}", self.name, self.kind.label())
+    }
+
+    /// Names the panel for dedupe (context, kind, namespace/name): opening it again focuses the
+    /// window that's open instead of stacking copies.
+    pub fn key(&self) -> String {
+        format!(
+            "{}|{:?}|{}|{}",
+            self.context,
+            self.kind,
+            self.namespace.as_deref().unwrap_or(""),
+            self.name
+        )
+    }
+
+    fn kind_slug(kind: ResourceKind) -> String {
+        format!("{kind:?}").to_ascii_lowercase()
+    }
+
+    fn kind_from_slug(slug: &str) -> Option<ResourceKind> {
+        Some(match slug {
+            "overview" => ResourceKind::Overview,
+            "nodes" => ResourceKind::Nodes,
+            "namespaces" => ResourceKind::Namespaces,
+            "events" => ResourceKind::Events,
+            "pods" => ResourceKind::Pods,
+            "deployments" => ResourceKind::Deployments,
+            "daemonsets" => ResourceKind::DaemonSets,
+            "statefulsets" => ResourceKind::StatefulSets,
+            "replicasets" => ResourceKind::ReplicaSets,
+            "jobs" => ResourceKind::Jobs,
+            "cronjobs" => ResourceKind::CronJobs,
+            "services" => ResourceKind::Services,
+            "ingresses" => ResourceKind::Ingresses,
+            "endpoints" => ResourceKind::Endpoints,
+            "networkpolicies" => ResourceKind::NetworkPolicies,
+            "configmaps" => ResourceKind::ConfigMaps,
+            "secrets" => ResourceKind::Secrets,
+            "hpas" => ResourceKind::Hpas,
+            "pvcs" => ResourceKind::Pvcs,
+            "pvs" => ResourceKind::Pvs,
+            "storageclasses" => ResourceKind::StorageClasses,
+            "serviceaccounts" => ResourceKind::ServiceAccounts,
+            "roles" => ResourceKind::Roles,
+            "clusterroles" => ResourceKind::ClusterRoles,
+            "rolebindings" => ResourceKind::RoleBindings,
+            "clusterrolebindings" => ResourceKind::ClusterRoleBindings,
+            "helmreleases" => ResourceKind::HelmReleases,
+            "crds" => ResourceKind::Crds,
+            "argoapps" => ResourceKind::ArgoApps,
+            "portforwards" => ResourceKind::PortForwards,
+            "apiresources" => ResourceKind::ApiResources,
+            "dynamic" => ResourceKind::Dynamic,
+            "xray" => ResourceKind::Xray,
+            "checks" => ResourceKind::Checks,
+            "permissions" => ResourceKind::Permissions,
+            "forwards" => ResourceKind::Forwards,
+            _ => return None,
+        })
+    }
+
+    fn tab_slug(tab: InspectorTab) -> &'static str {
+        match tab {
+            InspectorTab::Overview => "overview",
+            InspectorTab::Yaml => "yaml",
+            InspectorTab::Logs => "logs",
+            InspectorTab::Exec => "exec",
+            InspectorTab::CrdInstances => "instances",
+            InspectorTab::Events => "events",
+            InspectorTab::Release => "release",
+            InspectorTab::Describe => "describe",
+        }
+    }
+
+    fn tab_from_slug(slug: &str) -> InspectorTab {
+        match slug {
+            "yaml" => InspectorTab::Yaml,
+            "logs" => InspectorTab::Logs,
+            "exec" => InspectorTab::Exec,
+            "instances" => InspectorTab::CrdInstances,
+            "events" => InspectorTab::Events,
+            "release" => InspectorTab::Release,
+            "describe" => InspectorTab::Describe,
+            _ => InspectorTab::Overview,
+        }
+    }
+
+    /// `v1|kind|tab|context|namespace|name|uid`, `-` for no namespace. The fields are DNS names,
+    /// context names and uids — none can contain `|`. (Browser popouts; unused natively.)
+    #[allow(dead_code)]
+    pub fn encode(&self) -> String {
+        format!(
+            "v1|{}|{}|{}|{}|{}|{}",
+            Self::kind_slug(self.kind),
+            Self::tab_slug(self.tab),
+            self.context,
+            self.namespace.as_deref().unwrap_or("-"),
+            self.name,
+            self.uid,
+        )
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        let mut parts = s.trim().split('|');
+        if parts.next()? != "v1" {
+            return None;
+        }
+        let kind = Self::kind_from_slug(parts.next()?)?;
+        let tab = Self::tab_from_slug(parts.next()?);
+        let context = parts.next()?.to_string();
+        let ns = parts.next()?;
+        let namespace = if ns.is_empty() || ns == "-" { None } else { Some(ns.to_string()) };
+        let name = parts.next()?.to_string();
+        let uid = parts.next().unwrap_or("").to_string();
+        if name.is_empty() || context.is_empty() {
+            return None;
+        }
+        Some(Self { kind, tab, context, namespace, name, uid })
+    }
+}
+
+/// Popout windows that are open, by `PopoutSpec::key` (pruned as windows close; see `main`).
+pub struct PopoutWindows(pub HashMap<String, gpui::AnyWindowHandle>);
+
+impl gpui::Global for PopoutWindows {}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum SortColumn {
     Name,
@@ -185,6 +337,8 @@ pub enum GroupBy {
     Deployment,
     Namespace,
     Status,
+    /// A mesh's member (see `crate::mesh`).
+    Cluster,
     Cell(usize, &'static str),
 }
 
@@ -195,6 +349,7 @@ impl GroupBy {
             Self::Deployment => "Deployment",
             Self::Namespace => "Namespace",
             Self::Status => "Status",
+            Self::Cluster => "Cluster",
             Self::Cell(_, label) => label,
         }
     }
@@ -205,6 +360,7 @@ impl GroupBy {
             Self::Deployment => "box-multiple",
             Self::Namespace => "folder",
             Self::Status => "circle-dot",
+            Self::Cluster => "cube",
             Self::Cell(_, "Node") => "server",
             Self::Cell(_, "Type") => "circle-dot",
             Self::Cell(_, _) => "layers",
@@ -358,7 +514,7 @@ pub fn deployment_group_for(row: &ResourceRow) -> (String, Option<&'static str>)
 
 pub fn group_key_for(row: &ResourceRow, group_by: GroupBy) -> (String, Option<&'static str>) {
     match group_by {
-        GroupBy::None => (String::new(), None),
+        GroupBy::None | GroupBy::Cluster => (String::new(), None),
         GroupBy::Deployment => deployment_group_for(row),
         GroupBy::Namespace => (
             row.namespace
@@ -398,6 +554,7 @@ pub enum PaletteItem {
     SelectNamespace(Option<String>),
     OpenKind(ResourceKind),
     OpenResource(ResourceKind, String, String, Option<String>),
+    PopoutResource(ResourceKind, String, String, Option<String>),
     ToggleTheme,
     RefreshCluster,
     ToggleSidebar,
@@ -416,6 +573,8 @@ pub struct Workspace {
     pub focus_handle: FocusHandle,
     pub contexts: Vec<KubeContextInfo>,
     pub active_context_idx: usize,
+    /// Several contexts shown as one (see `crate::mesh`).
+    pub mesh: crate::mesh::MeshState,
     pub snapshot: ClusterSnapshot,
     pub telemetry_history: VecDeque<TelemetrySample>,
     pub loading: bool,
@@ -479,6 +638,12 @@ pub struct Workspace {
     /// Background refreshes since the last one that fetched every kind (the browser build).
     pub light_refreshes: u32,
     pub inspector_tab: InspectorTab,
+    /// A popout panel: this window is a detached inspector for one resource (see `PopoutSpec`).
+    pub popout: Option<PopoutSpec>,
+    /// The row the panel was opened from, shown until this window's own snapshot resolves it.
+    popout_seed: Option<ResourceRow>,
+    /// The popout's target was looked up in a loaded snapshot (found, or gone for good).
+    popout_resolved: bool,
     pub strip_managed_fields: bool,
     pub reveal_secrets: bool,
     pub active_container: Option<String>,
@@ -514,6 +679,11 @@ pub struct Workspace {
     // SSH mode
     pub ssh: Entity<SshWorkspace>,
     pub ssh_mode: bool,
+    /// Kubernetes-only: no SSH mode at all (no switch, no SSH palette items, `set_ssh_mode(true)`
+    /// refused). Forced by the web host / env, or the `kube_only` setting.
+    pub kube_only: bool,
+    /// Kubernetes-only forced by this deployment (host or env), so Settings can't turn it off.
+    pub kube_only_forced: bool,
     pub mode_gen: usize,
     toast_seq: u64,
 
@@ -521,8 +691,8 @@ pub struct Workspace {
     pub ka: crate::views::ka::KaState,
 
     // Background Tasks & Subscriptions
-    fetch_gen: u64,
-    fetch_task: Option<Task<()>>,
+    pub(crate) fetch_gen: u64,
+    pub(crate) fetch_task: Option<Task<()>>,
     _watch_task: Option<Task<()>>,
     /// The welcome tour, while it is open.
     pub tour: Option<crate::onboarding::Tour>,
@@ -544,7 +714,63 @@ pub struct Workspace {
 }
 
 impl Workspace {
+    /// Kubernetes-only forced by this process: `QUBIT_KUBE_ONLY=1` or `QUBIT_APP_MODE=kube` on
+    /// the desktop; `?kube-only=1` in the browser (a page can only lock itself further, never
+    /// unlock a host that set `--kube-only`).
+    fn env_kube_only() -> bool {
+        #[cfg(target_family = "wasm")]
+        {
+            crate::web::kube_only_from_url()
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            matches!(
+                std::env::var("QUBIT_KUBE_ONLY").ok().as_deref(),
+                Some("1" | "true" | "yes")
+            ) || std::env::var("QUBIT_APP_MODE").ok().as_deref() == Some("kube")
+        }
+    }
+
+    /// The one toast for every refused trip into SSH mode.
+    pub(crate) fn kube_only_toast(&mut self, cx: &mut Context<Self>) {
+        self.show_toast_keyed(
+            "kube-only",
+            if self.kube_only_forced {
+                "SSH is off: this Qubit is Kubernetes-only".into()
+            } else {
+                "SSH is off: Kubernetes-only is on in Settings".into()
+            },
+            cx,
+        );
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(window, cx, None, None, true)
+    }
+
+    /// A secondary popout panel window: a detached inspector for one resource.
+    pub fn new_popout(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        spec: PopoutSpec,
+        seed: Option<ResourceRow>,
+    ) -> Self {
+        Self::build(window, cx, Some(spec), seed, false)
+    }
+
+    /// The primary window opened as a popout panel (a `?popout=` link in the browser, or
+    /// `QUBIT_POPOUT` on the desktop).
+    pub fn new_popout_primary(window: &mut Window, cx: &mut Context<Self>, spec: PopoutSpec) -> Self {
+        Self::build(window, cx, Some(spec), None, true)
+    }
+
+    fn build(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        popout: Option<PopoutSpec>,
+        seed: Option<ResourceRow>,
+        primary: bool,
+    ) -> Self {
         let focus_handle = cx.focus_handle();
         qubit_ui::register_selection_focus(focus_handle.clone(), cx);
         crate::clusters::load_added_kubeconfigs(&crate::settings::AppSettings::load());
@@ -654,13 +880,21 @@ impl Workspace {
                 this.ssh.update(cx, |s, cx| s.sync_now(false, cx));
             }
         }));
-        ssh.update(cx, |s, cx| s.start(window, cx));
         let agents = crate::agents::AgentsUi::new(ssh.read(cx).vault.clone(), ssh.read(cx).demo, cx);
         let settings = crate::settings::SettingsUi::new(window, cx);
-        let ssh_mode = std::env::var("QUBIT_SSH_DEMO").ok().as_deref() == Some("1")
-            || std::env::var("QUBIT_SSH_VIEW").is_ok()
-            || std::env::var("QUBIT_APP_MODE").ok().as_deref() == Some("ssh")
-            || (std::env::var_os("QUBIT_APP_MODE").is_none() && Self::launch_in_ssh(&settings.prefs));
+        // Kubernetes-only: the web host's flag, this process's env (or `?kube-only=1` in the
+        // browser), or the setting. It beats every SSH launch hint below.
+        let kube_only_forced = qubit_kube::remote::kube_only() || Self::env_kube_only();
+        let kube_only = kube_only_forced || settings.prefs.kube_only;
+        // A popout panel never enters SSH mode, so it doesn't start the vault either.
+        if !kube_only && popout.is_none() {
+            ssh.update(cx, |s, cx| s.start(window, cx));
+        }
+        let ssh_mode = !kube_only
+            && (std::env::var("QUBIT_SSH_DEMO").ok().as_deref() == Some("1")
+                || std::env::var("QUBIT_SSH_VIEW").is_ok()
+                || std::env::var("QUBIT_APP_MODE").ok().as_deref() == Some("ssh")
+                || (std::env::var_os("QUBIT_APP_MODE").is_none() && Self::launch_in_ssh(&settings.prefs)));
         subs.push(cx.observe_window_appearance(window, |this, window, cx| {
             if this.settings.prefs.theme == crate::settings::ThemePref::System {
                 this.apply_theme(window, cx);
@@ -695,6 +929,7 @@ impl Workspace {
             focus_handle,
             contexts,
             active_context_idx,
+            mesh: crate::mesh::MeshState::default(),
             snapshot,
             telemetry_history: VecDeque::with_capacity(48),
             loading: !initial_demo,
@@ -750,6 +985,9 @@ impl Workspace {
             full_rows_pending: HashSet::new(),
             light_refreshes: 0,
             inspector_tab: InspectorTab::Overview,
+            popout: None,
+            popout_seed: None,
+            popout_resolved: false,
             strip_managed_fields: true,
             reveal_secrets: false,
             active_container: None,
@@ -775,6 +1013,8 @@ impl Workspace {
             palette_idx: 0,
             ssh,
             ssh_mode,
+            kube_only,
+            kube_only_forced,
             mode_gen: 0,
             toast_seq: 0,
             fetch_gen: 0,
@@ -782,8 +1022,10 @@ impl Workspace {
             _watch_task: None,
             tour_focus: cx.focus_handle(),
             agents,
-            tour: crate::onboarding::should_show(std::env::var_os("QUBIT_SNAPSHOT").is_some())
-                .then(crate::onboarding::Tour::start),
+            // The tour walks through SSH sign-in, so Kubernetes-only skips it.
+            tour: (!kube_only
+                && crate::onboarding::should_show(std::env::var_os("QUBIT_SNAPSHOT").is_some()))
+            .then(crate::onboarding::Tour::start),
             updater: crate::updater::Updater::new(std::env::var_os("QUBIT_SNAPSHOT").is_some()),
             _update_loop: None,
             _update_on_quit: None,
@@ -794,14 +1036,21 @@ impl Workspace {
             settings,
         };
         ws.apply_launch_settings(window, cx);
+        ws.mesh_restore(requested_ctx.is_some());
+        if let Some(spec) = popout.clone() {
+            ws.apply_popout_spec(spec, seed);
+        }
 
         if initial_demo {
             ws.record_telemetry_sample(true);
         }
-        ws.agents_start(window, cx);
+        // A popout panel has no Agents page to serve; the main window owns the socket.
+        if ws.popout.is_none() {
+            ws.agents_start(window, cx);
+        }
 
         // Apply optional scripted selection immediately when initial snapshot is ready
-        if let Ok(ix_str) = std::env::var("QUBIT_INSPECT") {
+        if ws.popout.is_none() && let Ok(ix_str) = std::env::var("QUBIT_INSPECT") {
             if let Ok(ix) = ix_str.parse::<usize>() {
                 let rows = ws.filtered_rows();
                 if let Some(r) = rows.get(ix) {
@@ -827,7 +1076,8 @@ impl Workspace {
         ws.kb_apply_env(cx);
 
         // Optional scripted snapshot mode for automated GUI test runs on SSH MacBook!
-        if let Ok(path) = std::env::var("QUBIT_SNAPSHOT") {
+        // (Only the primary window shoots: a secondary popout must not capture and quit.)
+        if primary && let Ok(path) = std::env::var("QUBIT_SNAPSHOT") {
             let inspect_row: Option<usize> =
                 std::env::var("QUBIT_INSPECT").ok().and_then(|s| s.parse().ok());
             let inspect_tab = match std::env::var("QUBIT_TAB").ok().as_deref() {
@@ -931,9 +1181,11 @@ impl Workspace {
 
     /// Start initial cluster load & background live watch after the entity is registered in GPUI.
     pub fn start(&mut self, cx: &mut Context<Self>) {
-        self.start_updater(cx);
+        if self.popout.is_none() {
+            self.start_updater(cx);
+        }
         self.kb_start(cx);
-        if !self.is_demo_active() {
+        if !self.view_is_demo() {
             self.refresh_cluster(cx);
         }
         // Every `refresh_secs` (a setting; 0 = off, checked again every few seconds).
@@ -947,7 +1199,7 @@ impl Workspace {
                         && ws.live_watch
                         && !ws.loading
                         && !ws.fetching
-                        && !ws.is_demo_active()
+                        && !ws.view_is_demo()
                 })
                 .unwrap_or(false);
             if should_refresh {
@@ -956,7 +1208,18 @@ impl Workspace {
         }));
     }
 
+    /// The context actions go to: in a mesh, the cluster of the row last acted on (see
+    /// `mesh_target`), else the one context in view.
     pub fn active_context_name(&self) -> String {
+        self.contexts
+            .get(self.mesh_target())
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| "no-context".into())
+    }
+
+    /// The context in view, or a mesh's first member: what cluster-wide pages (API discovery,
+    /// Xray, Checks, Permissions) read.
+    pub fn primary_context_name(&self) -> String {
         self.contexts
             .get(self.active_context_idx)
             .map(|c| c.name.clone())
@@ -965,7 +1228,7 @@ impl Workspace {
 
     pub fn is_demo_active(&self) -> bool {
         self.contexts
-            .get(self.active_context_idx)
+            .get(self.mesh_target())
             .map(|c| c.is_demo)
             .unwrap_or(true)
     }
@@ -993,7 +1256,9 @@ impl Workspace {
                 self.sort_col = SortColumn::Name;
                 self.sort_asc = true;
             }
-            if !GroupBy::available_for(kind).contains(&self.group_by) {
+            if !(GroupBy::available_for(kind).contains(&self.group_by)
+                || self.group_by == GroupBy::Cluster && self.mesh.active())
+            {
                 self.group_by = GroupBy::None;
                 self.prev_group_by_label = self.group_by.label();
             }
@@ -1011,6 +1276,15 @@ impl Workspace {
     pub fn switch_context(&mut self, idx: usize, cx: &mut Context<Self>) {
         if idx >= self.contexts.len() {
             return;
+        }
+        let was_mesh = self.mesh.active();
+        self.mesh.clear();
+        if was_mesh {
+            self.settings_set(cx, |p| p.mesh_contexts.clear());
+            if self.group_by == GroupBy::Cluster {
+                self.group_by = GroupBy::None;
+                self.prev_group_by_label = self.group_by.label();
+            }
         }
         self.active_context_idx = idx;
         self.selected_namespace = None;
@@ -1036,7 +1310,7 @@ impl Workspace {
     /// under the new one: the generic table's last listing (which would otherwise be put back),
     /// API discovery, the inspector's last row, CRD instances, permission lookups, an open
     /// action sheet, and the logs and Helm panes.
-    fn forget_cluster_views(&mut self) {
+    pub(crate) fn forget_cluster_views(&mut self) {
         self.last_inspected_row = None;
         self.crd_instances.clear();
         self.kb.forget_cluster();
@@ -1064,6 +1338,11 @@ impl Workspace {
     /// every `WEB_FULL_EVERY`th one, and on every refresh someone asked for.
     pub fn refresh_cluster_with(&mut self, background: bool, cx: &mut Context<Self>) {
         const WEB_FULL_EVERY: u32 = 4;
+        if self.mesh.active() {
+            self.kb_on_refresh(cx);
+            self.refresh_mesh(cx);
+            return;
+        }
         let Some(ctx_info) = self.contexts.get(self.active_context_idx).cloned() else {
             return;
         };
@@ -1444,7 +1723,13 @@ impl Workspace {
                     (Option<&'static str>, Vec<usize>),
                 > = std::collections::BTreeMap::new();
                 for &row_idx in &indices {
-                    let (key, subtitle) = group_key_for(&all_rows[row_idx], self.group_by);
+                    let (key, subtitle) = if self.group_by == GroupBy::Cluster {
+                        let owner = self.mesh.owner.get(&all_rows[row_idx].uid).copied();
+                        let name = owner.and_then(|i| self.contexts.get(i)).map(|c| self.context_label(&c.name));
+                        (name.unwrap_or_default(), None)
+                    } else {
+                        group_key_for(&all_rows[row_idx], self.group_by)
+                    };
                     let entry = groups.entry(key).or_insert_with(|| (subtitle, Vec::new()));
                     if entry.0.is_none() {
                         entry.0 = subtitle;
@@ -1666,6 +1951,7 @@ impl Workspace {
             return;
         }
         self.selected_uid = Some(uid.to_string());
+        self.mesh_route_uid(uid);
         self.ensure_full_row(cx);
         self.reveal_secrets = false;
         self.log_previous = false;
@@ -1703,6 +1989,265 @@ impl Workspace {
         self.log_streaming = false;
         self.stop_exec_session();
         cx.notify();
+    }
+
+    /// Make this workspace a popout panel for `spec`, shown from `seed` until this window's own
+    /// snapshot resolves the row (see `popout_apply_pending`). A panel is Kubernetes-only by
+    /// construction: no sidebar, no SSH, no tour.
+    fn apply_popout_spec(&mut self, spec: PopoutSpec, seed: Option<ResourceRow>) {
+        self.mesh.clear();
+        self.ssh_mode = false;
+        self.sidebar_open = false;
+        self.tour = None;
+        self.active_kind = spec.kind;
+        self.kb.inspect_kind = Some(spec.kind);
+        // Point at the panel's cluster before `start()` fetches it.
+        if let Some(idx) = self.contexts.iter().position(|c| c.name == spec.context) {
+            self.active_context_idx = idx;
+            if self.contexts[idx].is_demo {
+                if self.snapshot.overview.context_name != spec.context {
+                    self.snapshot = demo_snapshot();
+                    self.snapshot_gen = self.snapshot_gen.wrapping_add(1);
+                }
+            } else if self.snapshot.overview.context_name != spec.context {
+                self.snapshot = ClusterSnapshot::default();
+                self.snapshot_gen = self.snapshot_gen.wrapping_add(1);
+            }
+        }
+        self.selected_uid = if spec.uid.is_empty() {
+            None
+        } else {
+            Some(spec.uid.clone())
+        };
+        self.last_inspected_row = seed.clone();
+        self.popout_seed = seed;
+        self.inspector_tab = spec.tab;
+        self.popout_resolved = false;
+        self.popout = Some(spec);
+    }
+
+    /// The row a popout panel shows: the live one once resolved, the seed until then, and
+    /// nothing once the snapshot says the resource is gone.
+    fn popout_row(&self) -> Option<ResourceRow> {
+        self.selected_resource().cloned().or_else(|| {
+            if self.popout_resolved {
+                None
+            } else {
+                self.popout_seed.clone()
+            }
+        })
+    }
+
+    /// Resolve a popout panel's target against this window's snapshot, once it has landed:
+    /// select the row (starting its logs or exec stream on the panel's tab), or learn that the
+    /// resource is gone. Runs from the render path, which has the window exec needs to focus.
+    fn popout_apply_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(spec) = self.popout.clone() else { return };
+        if self.popout_resolved {
+            return;
+        }
+        // The reader picked something else in this panel (⌘K) before the target landed:
+        // stop chasing the spec.
+        if let Some(cur) = self.selected_uid.clone()
+            && cur != spec.uid
+            && self.selected_resource().is_some()
+        {
+            self.popout_resolved = true;
+            return;
+        }
+        let rows = self.snapshot.rows(spec.kind);
+        let found = rows
+            .iter()
+            .find(|r| !spec.uid.is_empty() && r.uid == spec.uid)
+            .or_else(|| {
+                rows.iter()
+                    .find(|r| r.name == spec.name && r.namespace == spec.namespace)
+            });
+        if let Some(row) = found {
+            let uid = row.uid.clone();
+            self.popout_resolved = true;
+            // The seed selection never started a stream; clear it so the select below runs
+            // (with the panel's tab preset, it starts the right one).
+            self.selected_uid = None;
+            self.select_resource_by_uid(&uid, window, cx);
+            return;
+        }
+        // Not there: only call it gone once this window's fetch is done and the kind landed.
+        // (The demo's overview calls itself "qubit-demo (sandbox)", not its context name.)
+        if !self.fetching
+            && !self.loading
+            && self.snapshot.resources.contains_key(&spec.kind)
+            && (self.snapshot.overview.context_name == spec.context || self.is_demo_active())
+        {
+            self.popout_resolved = true;
+            cx.notify();
+        }
+    }
+
+    /// A popout panel whose resource is gone: the cluster answered and it isn't there.
+    fn render_popout_gone(&self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = QubitTheme::of(cx);
+        let spec = self.popout.clone();
+        let (name, kind_label, whereabouts) = match &spec {
+            Some(s) => (
+                s.name.clone(),
+                s.kind.label().to_string(),
+                format!(
+                    "{}{}",
+                    s.namespace.as_deref().map(|n| format!("{n} · ")).unwrap_or_default(),
+                    s.context
+                ),
+            ),
+            None => (String::new(), String::new(), String::new()),
+        };
+        div()
+            .w_full()
+            .h_full()
+            .rounded(px(14.0))
+            .bg(t.card)
+            .border(px(1.0))
+            .border_color(t.rule)
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(10.0))
+            .p(px(24.0))
+            .child(qubit_icon("alert-triangle", 22.0, t.muted))
+            .child(
+                div()
+                    .font_family(FONT_SANS)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(15.0))
+                    .text_color(t.ink)
+                    .child(format!("{name} no longer exists")),
+            )
+            .child(
+                div()
+                    .font_family(FONT_SANS)
+                    .text_size(px(12.5))
+                    .text_color(t.muted)
+                    .child(format!("{kind_label} · {whereabouts} was deleted or moved.")),
+            )
+            .child(
+                div()
+                    .id("popout-gone-close")
+                    .mt(px(6.0))
+                    .h(px(30.0))
+                    .px(px(14.0))
+                    .flex()
+                    .items_center()
+                    .rounded(px(999.0))
+                    .bg(t.pill_secondary)
+                    .hover(|s| s.bg(t.pill_secondary_hover))
+                    .cursor_pointer()
+                    .font_family(FONT_SANS)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(12.5))
+                    .text_color(t.ink)
+                    .on_click(cx.listener(|this, _, window, cx| this.close_panel(window, cx)))
+                    .child("Close window"),
+            )
+    }
+
+    /// Close the inspector in the main window; close this window in a popout panel.
+    pub(crate) fn close_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.popout.is_some() {
+            window.remove_window();
+        } else {
+            self.close_inspector(cx);
+        }
+    }
+
+    /// Open `row` in a detached panel on `tab`: a native window on the desktop (an already-open
+    /// panel for it is focused instead), a browser window in the web build.
+    pub(crate) fn open_popout_panel(
+        &mut self,
+        row: ResourceRow,
+        tab: InspectorTab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let spec = PopoutSpec::from_row(&row, tab, self.active_context_name());
+        #[cfg(target_family = "wasm")]
+        {
+            // GPUI's web platform has one window per page, so a popout is a real browser
+            // window loading the app as a panel (`?popout=`).
+            let mut url = format!("/?popout={}", crate::web::pct_encode(&spec.encode()));
+            if crate::web::kube_only_from_url() {
+                url.push_str("&kube-only=1");
+            }
+            if crate::web::open_browser_window(&url) {
+                self.show_toast(format!("Opened {} in a new window", row.name), cx);
+            } else {
+                self.show_toast("The browser blocked the new window".into(), cx);
+            }
+            return;
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let key = spec.key();
+            if let Some(reg) = cx.try_global::<PopoutWindows>()
+                && let Some(handle) = reg.0.get(&key)
+            {
+                let handle = *handle;
+                let _ = handle.update(cx, |_, window, _| window.activate_window());
+                return;
+            }
+            let title = spec.title();
+            let bounds = gpui::Bounds::centered(
+                None,
+                gpui::size(gpui::px(680.0), gpui::px(920.0)),
+                cx,
+            );
+            // macOS draws its traffic lights into our transparent titlebar; elsewhere the OS
+            // frame carries the title and the close box.
+            let decorated = crate::views::topbar::client_decorated(window);
+            let options = gpui::WindowOptions {
+                window_bounds: Some(gpui::WindowBounds::Windowed(bounds)),
+                titlebar: if cfg!(target_os = "macos") && !decorated {
+                    Some(gpui::TitlebarOptions {
+                        title: Some(title.into()),
+                        appears_transparent: true,
+                        traffic_light_position: Some(gpui::point(gpui::px(16.0), gpui::px(15.0))),
+                    })
+                } else {
+                    None
+                },
+                window_min_size: Some(gpui::size(gpui::px(480.0), gpui::px(560.0))),
+                focus: true,
+                app_id: Some("app.tryloopy.qubit".into()),
+                ..Default::default()
+            };
+            let name = row.name.clone();
+            let seed = row;
+            cx.spawn_in(window, async move |this, cx| {
+                let opened = cx
+                    .open_window(options, move |window, cx| {
+                        let view =
+                            cx.new(|cx| Workspace::new_popout(window, cx, spec, Some(seed)));
+                        view.update(cx, |ws, cx| ws.start(cx));
+                        view
+                    })
+                    .await;
+                match opened {
+                    Ok(handle) => {
+                        let _ = cx.update(|_, cx| {
+                            cx.global_mut::<PopoutWindows>()
+                                .0
+                                .insert(key, handle.into());
+                        });
+                    }
+                    Err(e) => {
+                        log::warn!("couldn't open popout panel for {name}: {e:#}");
+                        let _ = this.update(cx, |ws, cx| {
+                            ws.show_toast(format!("Couldn't open a window for {name}"), cx)
+                        });
+                    }
+                }
+            })
+            .detach();
+        }
     }
 
     pub fn set_inspector_tab(&mut self, tab: InspectorTab, window: &mut Window, cx: &mut Context<Self>) {
@@ -2021,7 +2566,7 @@ impl Workspace {
             self.show_toast("Read-only".into(), cx);
             return;
         }
-        if targets.is_empty() {
+        if targets.is_empty() || !self.mesh_route_selection(cx) {
             return;
         }
         let total = targets.len();
@@ -2089,7 +2634,9 @@ impl Workspace {
         if let Some(items) = self.kb_command_matches(&q) {
             return items;
         }
-        all.push(PaletteItem::SwitchMode(true));
+        if !self.kube_only {
+            all.push(PaletteItem::SwitchMode(true));
+        }
 
         // Core views
         all.push(PaletteItem::OpenKind(ResourceKind::Overview));
@@ -2146,13 +2693,20 @@ impl Workspace {
                             r.name.clone(),
                             r.namespace.clone(),
                         ));
+                        all.push(PaletteItem::PopoutResource(
+                            kind,
+                            r.uid.clone(),
+                            r.name.clone(),
+                            r.namespace.clone(),
+                        ));
                     }
                 }
             }
         }
 
-        // SSH hosts and actions are reachable from Kubernetes mode too (typing only).
-        if !q.is_empty() {
+        // SSH hosts and actions are reachable from Kubernetes mode too (typing only) — unless
+        // this Qubit is Kubernetes-only, where SSH doesn't exist at all.
+        if !q.is_empty() && !self.kube_only {
             all.extend(self.ssh.read(cx).palette_items().into_iter().map(PaletteItem::Ssh));
         }
 
@@ -2175,6 +2729,10 @@ impl Workspace {
     }
 
     pub fn set_ssh_mode(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if on && self.kube_only {
+            self.kube_only_toast(cx);
+            return;
+        }
         if self.ssh_mode == on {
             return;
         }
@@ -2543,6 +3101,12 @@ impl Workspace {
                 self.active_kind = k;
                 self.select_resource_by_uid(&uid, window, cx);
             }
+            PaletteItem::PopoutResource(k, uid, name, _) => {
+                match self.snapshot.rows(k).iter().find(|r| r.uid == uid).cloned() {
+                    Some(row) => self.open_popout_panel(row, InspectorTab::Overview, window, cx),
+                    None => self.show_toast(format!("Couldn't find {name}"), cx),
+                }
+            }
             PaletteItem::ToggleTheme => {
                 let next = QubitTheme::of(cx).mode.toggled();
                 qubit_ui::set_mode(cx, next);
@@ -2573,6 +3137,10 @@ impl Workspace {
             PaletteItem::OpenTerminal => self.kc_open_shell(window, cx),
             PaletteItem::Ssh(item) => {
                 window.focus(&self.focus_handle, cx);
+                if self.kube_only {
+                    self.kube_only_toast(cx);
+                    return;
+                }
                 self.set_ssh_mode(true, window, cx);
                 self.ssh.update(cx, |s, cx| s.run_palette_item(item, window, cx));
                 cx.notify();
@@ -2597,6 +3165,10 @@ impl Workspace {
     }
 
     fn on_toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
+        // A popout panel is only the inspector: no sidebar to toggle.
+        if self.popout.is_some() {
+            return;
+        }
         // The locked vault (sign in, unlock) has no sidebar, so there's nothing to toggle.
         if self.ssh_mode && !self.ssh.read(cx).is_unlocked() {
             return;
@@ -2702,7 +3274,7 @@ impl Workspace {
         } else if active_selected_text(cx).is_some() {
             clear_active_selection(cx);
         } else if self.selected_uid.is_some() {
-            self.close_inspector(cx);
+            self.close_panel(window, cx);
         }
         cx.notify();
     }
@@ -2811,6 +3383,9 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_table_cache();
         self.kc_prepare(window, cx);
+        if self.popout.is_some() {
+            self.popout_apply_pending(window, cx);
+        }
         let anim_zoom = tween("app-zoom", self.zoom, Transition::MICRO, window);
         window.set_rem_size(gpui::px(16.0 * anim_zoom));
 
@@ -2839,13 +3414,16 @@ impl Render for Workspace {
             Transition::PANEL,
             window,
         );
+        // A popout panel shows its seed row from the first frame, before its snapshot lands.
+        let popout_seed_shown =
+            self.popout.is_some() && !self.popout_resolved && self.popout_seed.is_some();
         let inspector_p = tween(
             "inspector-slide",
-            if selected_row.is_some() && !ssh_mode { 1.0 } else { 0.0 },
+            if (selected_row.is_some() || popout_seed_shown) && !ssh_mode { 1.0 } else { 0.0 },
             Transition::PANEL,
             window,
         );
-        if (selected_row.is_none() || ssh_mode) && inspector_p <= 0.005 {
+        if (selected_row.is_none() || ssh_mode) && inspector_p <= 0.005 && self.popout.is_none() {
             self.last_inspected_row = None;
         }
         let inspector_row = if inspector_p > 0.005 {
@@ -2874,8 +3452,16 @@ impl Render for Workspace {
         let dragging = self.dragging_divider;
         let sidebar_w = self.sidebar_width;
         let inspector_w = self.inspector_width;
-        // On a phone the inspector covers the content rather than squeezing in beside it.
-        let (inspector_row, inspector_over) = if narrow { (None, inspector_row) } else { (inspector_row, None) };
+        // On a phone the inspector covers the content rather than squeezing in beside it; a
+        // popout panel is nothing but the inspector, so it always covers.
+        let (inspector_row, inspector_over) = if narrow || self.popout.is_some() {
+            (None, inspector_row)
+        } else {
+            (inspector_row, None)
+        };
+        // The panel's resource is gone (deleted, or never landed): say so instead of the seed.
+        let popout_gone = self.popout.is_some() && self.popout_resolved && self.popout_row().is_none();
+        let inspector_over = if popout_gone { None } else { inspector_over };
 
         qubit_root(cx)
             .relative()
@@ -3035,8 +3621,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &SshTab7, w, cx| this.ssh_do(w, cx, |s, w, cx| s.select_tab_index(6, w, cx))))
             .on_action(cx.listener(|this, _: &SshTab8, w, cx| this.ssh_do(w, cx, |s, w, cx| s.select_tab_index(7, w, cx))))
             .on_action(cx.listener(|this, _: &SshTab9, w, cx| this.ssh_do(w, cx, |s, w, cx| s.select_tab_index(8, w, cx))))
-            // Floating Top Header
-            .child(self.render_topbar(window, cx))
+            // Floating Top Header (a popout panel has none: the inspector is the window)
+            .when(self.popout.is_none(), |d| d.child(self.render_topbar(window, cx)))
             // Main Bento Grid Body (resizable panes framed by draggable gutter handles)
             .child(
                 div()
@@ -3114,6 +3700,9 @@ impl Render for Workspace {
                             .pt(px((1.0 - mode_p) * 6.0))
                             .child(if ssh_mode {
                                 self.ssh.clone().into_any_element()
+                            } else if self.popout.is_some() {
+                                // A panel is only the inspector (overlaid above); no table.
+                                div().into_any_element()
                             } else if self.active_kind == ResourceKind::Overview {
                                 self.render_overview(window, cx).into_any_element()
                             } else if self.active_kind == ResourceKind::ArgoApps {
@@ -3200,6 +3789,19 @@ impl Render for Workspace {
                                 .opacity(inspector_p.powf(0.75))
                                 .mt(px((1.0 - inspector_p) * 24.0))
                                 .child(self.render_inspector(row, window, cx)),
+                        )
+                    })
+                    .when(popout_gone, |d| {
+                        d.child(
+                            div()
+                                .id("popout-gone")
+                                .absolute()
+                                .top_0()
+                                .bottom(t.pane_gap)
+                                .left(t.pane_gap)
+                                .right(t.pane_gap)
+                                .occlude()
+                                .child(self.render_popout_gone(window, cx)),
                         )
                     })
                     .when(narrow && sidebar_p > 0.005, |d| {
@@ -3339,7 +3941,7 @@ impl ToastAction {
 }
 
 const TOAST_MAX: usize = 4;
-const CLUSTER_ERROR_TOAST: &str = "cluster-error";
+pub(crate) const CLUSTER_ERROR_TOAST: &str = "cluster-error";
 const TOAST_LIFE: Duration = Duration::from_secs(5);
 const TOAST_FADE: Transition = Transition::ms(200, qubit_ui::Ease::OUT);
 /// A toast's height (36) and the gap above it, fanned out.
@@ -3408,6 +4010,84 @@ mod tests {
         assert!(!node_opts.contains(&GroupBy::Deployment));
         assert!(node_opts.contains(&GroupBy::Status));
         assert!(node_opts.iter().any(|g| g.label() == "Roles"));
+    }
+
+    #[test]
+    fn popout_spec_roundtrips_through_its_encoding() {
+        let pod = PopoutSpec {
+            kind: ResourceKind::Pods,
+            tab: InspectorTab::Logs,
+            context: "prod-eu".into(),
+            namespace: Some("production".into()),
+            name: "api-gateway-7d9f4c8b6-xk2lp".into(),
+            uid: "9f3c1e".into(),
+        };
+        assert_eq!(PopoutSpec::parse(&pod.encode()), Some(pod.clone()));
+        assert_eq!(pod.title(), "api-gateway-7d9f4c8b6-xk2lp · Pods");
+
+        let node = PopoutSpec {
+            kind: ResourceKind::Nodes,
+            tab: InspectorTab::Yaml,
+            context: "prod-eu".into(),
+            namespace: None,
+            name: "ip-10-78-132-156".into(),
+            uid: String::new(),
+        };
+        assert_eq!(PopoutSpec::parse(&node.encode()), Some(node));
+
+        let helm = PopoutSpec {
+            kind: ResourceKind::HelmReleases,
+            tab: InspectorTab::Release,
+            context: "c".into(),
+            namespace: Some("ns".into()),
+            name: "app".into(),
+            uid: "u".into(),
+        };
+        assert_eq!(PopoutSpec::parse(&helm.encode()), Some(helm));
+    }
+
+    #[test]
+    fn popout_spec_rejects_garbage() {
+        assert_eq!(PopoutSpec::parse(""), None);
+        assert_eq!(PopoutSpec::parse("v2|pods|logs|c|ns|n|u"), None);
+        assert_eq!(PopoutSpec::parse("v1|widgets|logs|c|ns|n|u"), None);
+        assert_eq!(PopoutSpec::parse("v1|pods|logs|c|ns"), None);
+        assert_eq!(PopoutSpec::parse("v1|pods|logs||ns|n|u"), None);
+        // An unknown tab falls back to Overview rather than failing the link.
+        let spec = PopoutSpec::parse("v1|pods|bogus|c|ns|n|u").unwrap();
+        assert_eq!(spec.tab, InspectorTab::Overview);
+    }
+
+    #[test]
+    fn popout_key_names_the_panel() {
+        let a = PopoutSpec {
+            kind: ResourceKind::Pods,
+            tab: InspectorTab::Overview,
+            context: "c".into(),
+            namespace: Some("ns".into()),
+            name: "p".into(),
+            uid: "u1".into(),
+        };
+        let mut b = a.clone();
+        b.uid = "u2".into();
+        b.tab = InspectorTab::Logs;
+        assert_eq!(a.key(), b.key(), "same panel, different tab/uid: one window");
+        let mut c = a.clone();
+        c.name = "q".into();
+        assert_ne!(a.key(), c.key());
+    }
+
+    #[test]
+    fn launch_mode_kubernetes_only_wins_over_ssh() {
+        use crate::settings::{AppSettings, LaunchMode};
+        let mut prefs = AppSettings::default();
+        prefs.launch_mode = LaunchMode::Ssh;
+        assert!(Workspace::launch_in_ssh(&prefs));
+        prefs.kube_only = true;
+        assert!(!Workspace::launch_in_ssh(&prefs));
+        prefs.launch_mode = LaunchMode::Last;
+        prefs.last_ssh = true;
+        assert!(!Workspace::launch_in_ssh(&prefs));
     }
 
     #[test]

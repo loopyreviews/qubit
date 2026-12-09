@@ -44,6 +44,12 @@ pub fn allow_writes() -> bool {
     with_boot(|b| b.allow_writes).unwrap_or(false)
 }
 
+/// Whether the host runs Kubernetes-only (`qubit-web --kube-only`): no SSH mode in the browser
+/// build at all. `false` until bootstrapped (the host is fetched before the UI starts).
+pub fn kube_only() -> bool {
+    with_boot(|b| b.kube_only).unwrap_or(false)
+}
+
 /// Read the bootstrap cache; `None` before [`bootstrap`].
 pub(crate) fn with_boot<R>(f: impl FnOnce(&Bootstrap) -> R) -> Option<R> {
     BOOT.read().ok().and_then(|b| b.as_ref().map(f))

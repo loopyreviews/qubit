@@ -18,7 +18,7 @@ Data lives in the PVC {{ default (printf "%s-data" (include "qubit.fullname" .))
 {{- end }}
 {{- if .Values.appWeb.enabled }}
 
-Web app ({{ if .Values.appWeb.allowWrites }}changes allowed{{ else }}read-only{{ end }}): Service {{ include "qubit.appWeb.fullname" . }}:{{ .Values.appWeb.service.port }}.
+Web app ({{ if .Values.appWeb.allowWrites }}changes allowed{{ else }}read-only{{ end }}{{ if .Values.appWeb.kubeOnly }}, Kubernetes-only{{ end }}): Service {{ include "qubit.appWeb.fullname" . }}:{{ .Values.appWeb.service.port }}.
 It trusts the {{ .Values.appWeb.loginHeader }} header as the signed-in user: only your auth proxy may reach it.
 {{- if not .Values.appWeb.networkPolicy.enabled }}
 Restrict it with appWeb.networkPolicy (any pod in the cluster can reach the Service now).

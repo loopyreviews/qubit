@@ -82,6 +82,10 @@ impl Workspace {
             .flex_col()
             .p(px(14.0))
             .gap(px(10.0))
+            // In a popout panel on macOS the traffic lights sit in this corner: clear them.
+            .when(self.popout.is_some() && cfg!(target_os = "macos"), |d| {
+                d.pt(px(34.0)).pl(px(30.0))
+            })
             // Compact Inspector Header (single title row + inline namespace + status/actions/close + segmented tabs)
             .child(
                 div()
@@ -130,6 +134,16 @@ impl Workspace {
                                         status_color(&row.status, &t),
                                         &t,
                                     ))
+                                    .when(self.popout.is_none(), |d| {
+                                        let popout_row = row.clone();
+                                        d.child(
+                                            qubit_icon_button("popout-inspector-btn", "arrow-up-right", &t)
+                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                    let tab = this.inspector_tab;
+                                                    this.open_popout_panel(popout_row.clone(), tab, window, cx);
+                                                })),
+                                        )
+                                    })
                                     .child(
                                         qubit_icon_button("inspector-actions-btn", "dots", &t)
                                             .when(actions_open, |d| d.bg(t.pill_secondary))
@@ -146,9 +160,9 @@ impl Workspace {
                                     )
                                     .child(
                                         qubit_icon_button("close-inspector-btn", "x", &t).on_click(
-                                            cx.listener(|this, _, _, cx| {
+                                            cx.listener(|this, _, window, cx| {
                                                 this.popover = ActivePopover::None;
-                                                this.close_inspector(cx);
+                                                this.close_panel(window, cx);
                                             }),
                                         ),
                                     ),
@@ -346,6 +360,18 @@ impl Workspace {
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.popover = ActivePopover::None;
                                     this.set_inspector_tab(InspectorTab::Exec, window, cx);
+                                })),
+                        )
+                    })
+                    // Popout: this resource in its own window (not offered inside a panel).
+                    .when(self.popout.is_none(), |d| {
+                        let popout_row = row.clone();
+                        d.child(
+                            action_menu_row("act-open-popout", "arrow-up-right", "Open in Popout Window", false, &t)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.popover = ActivePopover::None;
+                                    let tab = this.inspector_tab;
+                                    this.open_popout_panel(popout_row.clone(), tab, window, cx);
                                 })),
                         )
                     })

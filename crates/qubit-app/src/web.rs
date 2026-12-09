@@ -97,3 +97,69 @@ pub async fn connect() -> anyhow::Result<()> {
     qubit_kube::remote::set_base("");
     qubit_kube::remote::bootstrap().await
 }
+
+// ---------- the page's URL: `?popout=…`, `?kube-only=1` ----------
+
+/// One query value from `location.search` (percent-decoded; `+` stays a plus, our own encoder
+/// never emits one).
+pub fn url_param(name: &str) -> Option<String> {
+    let search = web_sys::window()?.location().search().ok()?;
+    search
+        .trim_start_matches('?')
+        .split('&')
+        .find_map(|pair| {
+            let (k, v) = pair.split_once('=')?;
+            (k == name).then(|| pct_decode(v))
+        })
+}
+
+/// `?kube-only=1`: lock this page to Kubernetes even when the host didn't (a host's own
+/// `--kube-only` always wins; a page can only lock itself further).
+pub fn kube_only_from_url() -> bool {
+    matches!(url_param("kube-only").as_deref(), Some("1" | "true" | "yes"))
+}
+
+/// `?popout=…`: this page is a detached panel for one resource (see `PopoutSpec`).
+pub fn popout_from_url() -> Option<crate::workspace::PopoutSpec> {
+    url_param("popout").and_then(|v| crate::workspace::PopoutSpec::parse(&v))
+}
+
+/// Open `url` in a new browser window (GPUI's web platform allows one window per page, so a
+/// popout loads the app again as that panel). `false` when the browser blocked it.
+pub fn open_browser_window(url: &str) -> bool {
+    let Some(window) = web_sys::window() else { return false };
+    matches!(window.open_with_url_and_target(url, "_blank"), Ok(Some(_)))
+}
+
+/// Percent-encode everything outside the unreserved set, so a spec survives the URL intact.
+pub fn pct_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn pct_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(n) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(n);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}

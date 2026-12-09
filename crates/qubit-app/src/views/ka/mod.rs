@@ -417,6 +417,7 @@ impl Workspace {
         let Some(row) = self.snapshot.rows(self.active_kind).iter().find(|r| r.uid == uid).cloned() else {
             return;
         };
+        self.mesh_route_uid(uid);
         if action.mutates() && self.read_only() {
             self.show_toast("Read-only".into(), cx);
             return;
