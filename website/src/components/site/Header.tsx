@@ -3,6 +3,7 @@
 import { DOCS, DOWNLOAD } from "@/lib/site/config";
 import Brand from "./Brand";
 import HeaderScript from "./HeaderScript";
+import Icon from "./Icon";
 
 export default function Header({ home = false }: { home?: boolean }) {
   return (
@@ -12,6 +13,7 @@ export default function Header({ home = false }: { home?: boolean }) {
         <nav className="nav" aria-label="Links">
           <a className="ext" href={DOCS}>
             Docs
+            <Icon name="arrow" />
           </a>
           <a href={home ? "#pricing" : "/#pricing"}>Pricing</a>
           <a href={DOWNLOAD}>Download</a>
