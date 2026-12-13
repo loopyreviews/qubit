@@ -10,7 +10,7 @@ description = "End-to-end encrypted, post-quantum hybrid vault client for Qubit 
 default = ["client"]
 # The full client: crypto, encrypted local store and the HTTP sync client. Without it only the
 # `proto` wire types are compiled (what `qubit-server` depends on).
-client = ["crypto", "dep:reqwest", "dep:tokio"]
+client = ["crypto", "dep:reqwest", "dep:tokio", "dep:image"]
 # Cryptographic primitives (Argon2id, HKDF, XChaCha20-Poly1305, hybrid X25519+ML-KEM-768 KEM,
 # hybrid Ed25519+ML-DSA-65 signatures).
 crypto = [
@@ -42,6 +42,7 @@ serde.workspace = true
 serde_json.workspace = true
 uuid = { version = "1", features = ["v4", "serde"] }
 
+image = { workspace = true, features = ["jpeg", "webp"], optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"], optional = true }
 
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"], optional = true }

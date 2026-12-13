@@ -1,10 +1,10 @@
 // The signed-in frame, laid out like the Mac app's bento: a top bar on the page colour, then the
 // sidebar pane and the content pane with 6px gutters (workspace.rs, ssh/sidebar.rs, views/topbar.rs).
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { canManage, type Org } from "../api/types.ts";
 import { Avatar, IconButton } from "../components/controls.tsx";
 import { Icon, Lockup, type IconName } from "../components/icon.tsx";
-import { Menu, MenuOption, MenuRow, MenuSeparator } from "../components/overlay.tsx";
+import { Menu, MenuOption } from "../components/overlay.tsx";
 import { useTheme } from "../lib/theme.ts";
 import { displayName } from "../lib/format.ts";
 import { navigate, orgPath, type OrgSection } from "../router.ts";
@@ -135,29 +135,41 @@ function AccountMenu() {
       <button ref={trigger} type="button" className="avatar-btn" aria-label="Account" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Avatar name={name} src={account.avatar_url} size={28} />
       </button>
-      <Menu anchor={trigger} open={open} onClose={() => setOpen(false)} label="Account" width={248} align="end">
-        <div className="menu-person">
-          <span className="menu-person-name">{name}</span>
-          <span className="menu-person-email">{account.email}</span>
+      <Menu anchor={trigger} open={open} onClose={() => setOpen(false)} label="Account" variant="account" align="end">
+        <div className="am-head">
+          <Avatar name={name} src={account.avatar_url} size={40} />
+          <div className="am-who">
+            <p className="am-name">{name}</p>
+            {name !== account.email ? <p className="am-email">{account.email}</p> : null}
+          </div>
         </div>
-        <MenuSeparator />
-        <MenuRow
-          icon="user"
-          label="Profile"
-          onSelect={() => {
-            setOpen(false);
-            navigate("/account");
-          }}
-        />
-        <MenuRow
-          icon="logout"
-          label="Sign out"
-          onSelect={async () => {
-            setOpen(false);
-            await signOut();
-            navigate("/signin", { replace: true });
-          }}
-        />
+        <div className="am-group">
+          <button
+            className="am-item"
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              navigate("/account");
+            }}
+          >
+            <Icon name="user" size={19} />
+            Profile
+          </button>
+          <button
+            className="am-item am-signout"
+            type="button"
+            role="menuitem"
+            onClick={async () => {
+              setOpen(false);
+              await signOut();
+              navigate("/signin", { replace: true });
+            }}
+          >
+            <Icon name="logout" size={19} />
+            Sign out
+          </button>
+        </div>
       </Menu>
     </>
   );
@@ -199,18 +211,6 @@ export function Shell({ orgId, active, children }: { orgId: string | null; activ
     lastOrgId = orgId;
   }
   const org = orgs.find((o) => o.id === (orgId ?? lastOrgId)) ?? orgs[0] ?? null;
-  const content = useRef<HTMLElement>(null);
-
-  // A new page settles in: a short fade and a 4px rise.
-  useLayoutEffect(() => {
-    const el = content.current;
-    if (!el) {
-      return;
-    }
-    el.classList.remove("is-entering");
-    void el.offsetWidth;
-    el.classList.add("is-entering");
-  }, [active, orgId]);
 
   return (
     <div className="app">
@@ -229,7 +229,7 @@ export function Shell({ orgId, active, children }: { orgId: string | null; activ
       </header>
       <div className="bento">
         <Sidebar org={org} active={active} />
-        <main ref={content} className="content pane">
+        <main className="content pane">
           {children}
         </main>
       </div>

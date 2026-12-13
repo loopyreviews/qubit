@@ -684,7 +684,6 @@ pub struct Workspace {
     pub kube_only: bool,
     /// Kubernetes-only forced by this deployment (host or env), so Settings can't turn it off.
     pub kube_only_forced: bool,
-    pub mode_gen: usize,
     toast_seq: u64,
 
     /// Acting on resources: port forwards, edit, drain, read-only mode… (views/ka).
@@ -1021,7 +1020,6 @@ impl Workspace {
             ssh_mode,
             kube_only,
             kube_only_forced,
-            mode_gen: 0,
             toast_seq: 0,
             fetch_gen: 0,
             fetch_task: None,
@@ -2744,7 +2742,6 @@ impl Workspace {
         }
         self.ssh_mode = on;
         self.remember_mode(cx);
-        self.mode_gen = self.mode_gen.wrapping_add(1);
         self.popover = ActivePopover::None;
         if on {
             self.ssh.update(cx, |s, cx| {
@@ -3250,6 +3247,11 @@ impl Workspace {
     }
 
     fn on_escape(&mut self, _: &EscapeAll, window: &mut Window, cx: &mut Context<Self>) {
+        if self.popover == ActivePopover::ProfileMenu && !self.palette_open {
+            self.popover = ActivePopover::None;
+            cx.notify();
+            return;
+        }
         if self.ssh_mode && !self.palette_open {
             let handled = self.ssh.update(cx, |s, cx| s.escape(window, cx));
             if !handled && active_selected_text(cx).is_some() {
@@ -3438,21 +3440,6 @@ impl Render for Workspace {
             None
         };
         let (toasts, toast_lift) = self.render_toasts(window, cx);
-        let main_tab_op = tween_from(
-            ("main-tab-op", self.active_kind as usize),
-            0.0,
-            1.0,
-            Transition::MICRO,
-            window,
-        );
-        // Mode switch: the new mode settles in (fade, small rise, motion blur on its header).
-        let mode_p = tween_from(
-            ("mode-in", self.mode_gen),
-            if self.mode_gen == 0 { 1.0 } else { 0.0 },
-            1.0,
-            Transition::ms(260, qubit_ui::Ease::SWIFT),
-            window,
-        );
         let activity = self.ssh.read(cx).activity.clone();
         let activity_m = activity.clone();
         let dragging = self.dragging_divider;
@@ -3702,8 +3689,6 @@ impl Render for Workspace {
                             .flex_1()
                             .min_w_0()
                             .h_full()
-                            .opacity(if ssh_mode { 1.0 } else { main_tab_op } * (0.3 + 0.7 * mode_p))
-                            .pt(px((1.0 - mode_p) * 6.0))
                             .child(if ssh_mode {
                                 self.ssh.clone().into_any_element()
                             } else if self.popout.is_some() {

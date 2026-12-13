@@ -343,6 +343,35 @@ impl MenuItem {
         self
     }
 
+    /// The larger actions in the always-dark profile menu, matching the website's .am-item.
+    pub fn render_profile(self) -> gpui::Stateful<Div> {
+        let muted = crate::hex(0xa1a1a6);
+        let ink = crate::hex(if self.danger { 0xff6961 } else { 0xf2f2f3 });
+        let hover = alpha(ink, if self.danger { 0.12 } else { 0.08 });
+        let press = alpha(ink, 0.17);
+        div()
+            .id(self.id)
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .h(px(40.0))
+            .px(px(12.0))
+            .gap(px(12.0))
+            .rounded(px(12.0))
+            .text_size(px(14.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(ink)
+            .when(self.disabled, |d| d.opacity(0.45))
+            .when(!self.disabled, |d| {
+                d.cursor_pointer().hover(move |s| s.bg(hover)).active(move |s| s.bg(press)).child(press_fill(press, 12.0))
+            })
+            .when_some(self.icon, |d, icon| d.child(qubit_icon(icon, 19.0, if self.danger { ink } else { muted })))
+            .child(div().flex_1().min_w_0().truncate().child(self.label))
+            .when_some(match self.trail { MenuTrail::Shortcut(k) => Some(k), _ => None }, |d, keys| {
+                d.child(div().flex_shrink_0().text_size(px(13.5)).text_color(muted).child(keys))
+            })
+    }
+
     pub fn render(self, t: &QubitTheme) -> gpui::Stateful<Div> {
         let red = crate::hex(0xe5484d);
         let (fg, icon_fg, hover, press) = if self.danger {
@@ -498,26 +527,30 @@ pub fn menu_heading(label: impl Into<SharedString>, t: &QubitTheme) -> Div {
         .child(label.into())
 }
 
-/// The person or thing a menu is about, above its rows: a picture centred on the icon column,
-/// a title, and a muted line under it.
-pub fn menu_header(lead: impl IntoElement, title: impl Into<SharedString>, subtitle: Option<SharedString>, t: &QubitTheme) -> Div {
+/// Profile identity above the actions, with room for two truncated lines and a 40pt avatar.
+pub fn profile_header(lead: impl IntoElement, title: impl Into<SharedString>, subtitle: Option<SharedString>) -> Div {
     div()
         .flex_shrink_0()
         .flex()
         .items_center()
-        .gap(px(6.0))
-        .px(px(MENU_ROW_PX - 3.5))
-        .py(px(6.0))
-        .font_family(FONT_SANS)
-        .child(div().flex().items_center().justify_center().size(px(22.0)).flex_shrink_0().child(lead))
+        .gap(px(12.0))
+        .px(px(20.0))
+        .pt(px(18.0))
+        .pb(px(16.0))
+        .child(lead)
         .child(
             div()
+                .flex_1()
                 .flex()
                 .flex_col()
                 .min_w_0()
-                .child(div().truncate().text_size(px(MENU_TEXT)).line_height(px(18.0)).text_color(t.ink).child(title.into()))
+                .gap(px(1.0))
+                .child(
+                    div().truncate().text_size(px(15.5)).line_height(px(20.0))
+                        .font_weight(FontWeight::SEMIBOLD).text_color(crate::hex(0xf2f2f3)).child(title.into()),
+                )
                 .when_some(subtitle, |d, s| {
-                    d.child(div().truncate().text_size(px(12.0)).line_height(px(16.0)).text_color(t.muted).child(s))
+                    d.child(div().truncate().text_size(px(13.5)).line_height(px(18.0)).text_color(crate::hex(0xa1a1a6)).child(s))
                 }),
         )
 }

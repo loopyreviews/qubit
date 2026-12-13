@@ -163,173 +163,182 @@
 
 /* ---------------------------------------------------------------- Billing */
 
-.plan-summary {
+.billing {
   max-width: 860px;
+  container-type: inline-size;
+  --billing-pad: clamp(16px, 3cqi, 24px);
+}
+.billing-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 20px;
+  padding: var(--billing-pad);
+}
+.billing-facts > div {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.billing-facts h2,
+.billing-facts p,
+.billing-note,
+.billing-row p,
+.billing-offer p {
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 400;
+}
+.billing-value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 22px;
+  font-size: 16px;
+  font-weight: 550;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+}
+button.billing-value {
+  width: fit-content;
+  gap: 3px;
+}
+button.billing-value .icon {
+  color: var(--muted);
+}
+button.billing-value:hover,
+button.billing-value:hover .icon {
+  color: var(--accent);
+}
+.billing-note {
+  padding: 0 var(--billing-pad) 18px;
+}
+.billing-warning,
+.billing-confirming {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.billing-warning .icon {
+  color: var(--warn);
+}
+.billing-row,
+.billing-details {
+  border-top: 1px solid var(--rule);
+}
+.billing-row,
+.billing-details summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 18px 18px 18px 20px;
+  gap: 14px;
+  padding: 16px var(--billing-pad);
 }
-.plan-summary-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.plan-summary-title {
-  display: flex;
+.billing-row {
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
-.plan-summary-title h2 {
-  font-size: 21px;
-  line-height: 26px;
+.billing-row > div {
+  flex: 1 1 280px;
+}
+.billing-row h3 {
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.billing-row .btn {
+  height: 34px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+.billing-details summary {
+  cursor: pointer;
+  font-size: 13px;
   font-weight: 500;
+  list-style: none;
 }
-.plan-summary-line {
-  color: var(--ink-soft);
-  font-size: 12.5px;
+.billing-details summary::-webkit-details-marker {
+  display: none;
 }
-.plan-summary-note {
-  color: var(--muted);
-  font-size: 12px;
+.billing-details summary:focus-visible {
+  outline-offset: -3px;
 }
-.plan-summary-action {
-  flex-shrink: 0;
+.billing-details summary:hover {
+  background: var(--hover);
 }
-.meter {
-  display: block;
-  width: min(260px, 100%);
-  height: 5px;
-  margin: 2px 0;
-  border-radius: 999px;
-  background: var(--pill-hover);
-  overflow: hidden;
+.billing-details[open] summary .icon {
+  transform: rotate(180deg);
 }
-.meter-fill {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--green);
-}
-.meter-fill.is-high {
-  background: var(--orange);
-}
-.meter-fill.is-full {
-  background: var(--red);
-}
-.confirming {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 30px;
-  padding: 0 13px;
-  border-radius: 999px;
-  background: var(--pill);
-  color: var(--ink-soft);
-  font-size: 12.5px;
-  font-weight: 500;
-}
-
-/* The website's pricing cards (website/src/styles/home.css .plan), at dashboard scale. */
-.plan-cards {
+.billing-features {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  max-width: 860px;
-  margin-top: 10px;
 }
-.plan-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 22px 22px 24px;
-  border-radius: 18px;
-  box-shadow: inset 0 0 0 1px var(--rule-strong);
-}
-.plan-card.is-current {
-  background: var(--card);
-  box-shadow: inset 0 0 0 1.5px var(--green);
-}
-.plan-card-head {
+.billing-features li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
+  font-size: 13px;
 }
-.plan-card h3 {
+.billing-features .icon {
+  color: var(--accent);
+}
+.billing-details .billing-features {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  padding: 6px var(--billing-pad) var(--billing-pad);
+}
+.billing-upgrade {
+  margin-top: 14px;
+}
+.billing-offer {
+  padding: var(--billing-pad);
+  background: url("../assets/business.svg") no-repeat right center / auto 100%;
+}
+.billing-offer h2 {
+  font-size: 20px;
+  line-height: 26px;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+.billing-offer p {
+  margin: 4px 0 20px;
+}
+.billing-price strong {
+  display: inline-block;
+  margin-right: 4px;
+  color: var(--ink);
   font-size: 22px;
   line-height: 28px;
   font-weight: 600;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.035em;
+  vertical-align: middle;
 }
-.plan-card-for {
-  color: var(--muted);
-  font-size: 13px;
-}
-.plan-card-price {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 16px 0 6px;
-}
-.plan-card-price b {
-  font-size: 38px;
-  line-height: 1;
-  font-weight: 600;
-  letter-spacing: -0.04em;
-}
-.plan-card-price span {
-  max-width: 5em;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.3;
-}
-.plan-card-note {
-  margin-bottom: 14px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--rule);
-  color: var(--muted);
-  font-size: 12.5px;
-}
-.plan-card-plus {
-  margin-bottom: 6px;
-  color: var(--muted);
-  font-size: 12.5px;
-}
-.checks {
-  display: grid;
-  gap: 10px;
-}
-.checks li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13.5px;
-  line-height: 1.35;
-}
-.check-dot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--pill);
-}
-.plan-card .bone {
-  margin: 4px 0;
-}
-
-@media (max-width: 760px) {
-  .plan-summary {
-    flex-wrap: wrap;
+@container (max-width: 720px) {
+  .billing-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 10px;
   }
-  .plan-cards {
-    grid-template-columns: 1fr;
+  .billing-facts:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .billing-offer {
+    background-size: 52% auto;
+    background-position: right bottom;
+  }
+}
+@container (max-width: 480px) {
+  .billing-offer {
+    background-size: 46% auto;
+    background-position: right 72%;
+  }
+  .billing-row .btn {
+    width: 100%;
+  }
+}
+@container (max-width: 330px) {
+  .billing-facts:has(> :nth-child(3):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .billing-offer {
+    background-image: none;
   }
 }
 

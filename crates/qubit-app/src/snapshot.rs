@@ -1,4 +1,4 @@
-//! Self-capture of the GPUI window for automated visual test runs: CoreGraphics on macOS,
+//! Self-capture of the GPUI window for glass effects and visual tests: CoreGraphics on macOS,
 //! `PrintWindow` on Windows.
 
 use anyhow::Result;
@@ -168,4 +168,37 @@ mod imp {
     pub fn capture_window(_: &gpui::Window, _: &std::path::Path) -> anyhow::Result<()> {
         anyhow::bail!("window capture isn't supported on this platform")
     }
+}
+
+/// Sample only the menu rectangle of our own window, in memory. A small, low-pass
+/// tile gives the glass its surroundings' colour without keeping the original pixels.
+#[cfg(target_os = "macos")]
+pub fn frosted_tile(
+    bounds: gpui::Bounds<gpui::Pixels>,
+    window: &Window,
+    cx: &gpui::App,
+) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    use core_graphics::display::{CGDisplay, CGPoint, CGRect, CGSize};
+    use core_graphics::window::{create_image, kCGWindowImageNominalResolution, kCGWindowListOptionIncludingWindow};
+    use image::{Frame, RgbaImage, imageops};
+
+    let display_id = u32::try_from(u64::from(window.display(cx)?.id())).ok()?;
+    let origin = CGDisplay::new(display_id).bounds().origin;
+    let point = window.bounds().origin + bounds.origin;
+    let rect = CGRect::new(
+        &CGPoint::new(origin.x + f32::from(point.x) as f64, origin.y + f32::from(point.y) as f64),
+        &CGSize::new(f32::from(bounds.size.width) as f64, f32::from(bounds.size.height) as f64),
+    );
+    let image = create_image(rect, kCGWindowListOptionIncludingWindow, imp::window_id(window)?, kCGWindowImageNominalResolution)?;
+    let (w, h) = (image.width(), image.height());
+    if image.bits_per_pixel() != 32 || w < 8 || h < 8 || image.bytes_per_row() < w * 4 {
+        return None;
+    }
+    // CoreGraphics and GPUI both use BGRA. Keep that channel order through the blur.
+    let data = image.data();
+    let bytes = data.bytes().chunks_exact(image.bytes_per_row()).flat_map(|row| row[..w * 4].iter().copied()).collect();
+    let pixels = RgbaImage::from_raw(w as u32, h as u32, bytes)?;
+    let small = imageops::thumbnail(&pixels, (w / 8) as u32, (h / 8) as u32);
+    let blurred = imageops::blur(&small, 3.0);
+    Some(std::sync::Arc::new(gpui::RenderImage::new([Frame::new(blurred)])))
 }

@@ -12,6 +12,8 @@ use tokio::sync::watch;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+mod avatar;
+
 use crate::api::{self, Client, is_unauthorized, normalize_server_url};
 use crate::crypto::{self, AccountKeys, RecoveryKey, SymKey};
 use crate::proto::*;
@@ -274,6 +276,7 @@ impl QubitVault {
             user_id,
             email: r.email.clone(),
             name: r.name.clone(),
+            avatar: None,
             server_url,
             kdf_salt: r.kdf_salt.clone(),
             kdf: r.kdf.clone(),
@@ -376,6 +379,7 @@ impl QubitVault {
             user_id: b.user_id,
             email: b.email,
             name: b.name,
+            avatar: None,
             server_url: Some(base),
             kdf_salt: b.kdf_salt,
             kdf: b.kdf,

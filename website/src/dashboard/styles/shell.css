@@ -207,19 +207,6 @@
   min-height: calc(100dvh - 46px - var(--gap));
   padding: 14px;
 }
-.content.is-entering > * {
-  animation: settle 0.22s var(--ease);
-}
-@keyframes settle {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 
 .mobile-only {
   display: none;

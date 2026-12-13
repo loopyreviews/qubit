@@ -667,10 +667,10 @@ impl SshWorkspace {
     // Rendering
     // -----------------------------------------------------------------------------------
 
-    pub(crate) fn render_sftp(&mut self, enter: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_sftp(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let Some(st) = self.sftp.as_ref() else {
-            return self.render_sftp_chooser(enter, window, cx).into_any_element();
+            return self.render_sftp_chooser(window, cx).into_any_element();
         };
         let shown_dir = st.pending.clone().unwrap_or_else(|| st.cwd.clone());
         let title = st.title.clone();
@@ -745,7 +745,6 @@ impl SshWorkspace {
         let header = page_header(
             title,
             None,
-            enter,
             vec![
                 btn("sftp-close", "Hosts", Some("server"), Tone::Secondary, true, &t)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1282,9 +1281,9 @@ impl SshWorkspace {
             .into_any_element()
     }
 
-    fn render_sftp_chooser(&mut self, enter: f32, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_sftp_chooser(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
-        let header = page_header("SFTP", None, enter, vec![], &t);
+        let header = page_header("SFTP", None, vec![], &t);
         let sessions: Vec<(u64, String, SshStatus)> = self
             .tabs
             .iter()

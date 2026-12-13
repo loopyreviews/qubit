@@ -901,9 +901,8 @@ impl SshWorkspace {
 
     // -- Rendering ------------------------------------------------------------------------------
 
-    pub(crate) fn render_terminal(&mut self, enter: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
-        let _ = enter;
         if self.tabs.is_empty() && self.closing_tabs.is_empty() {
             return qubit_obsidian_pane(&t)
                 .size_full()

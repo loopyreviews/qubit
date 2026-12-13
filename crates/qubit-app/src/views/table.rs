@@ -12,7 +12,7 @@ use gpui::{
 use qubit_kube::{ResourceKind, ResourceRow};
 use qubit_ui::{
     Ease, FONT_SANS, QubitTheme, Transition, alpha, qubit_glyph, qubit_icon, qubit_pane, qubit_status_pill,
-    spx as px, status_color, tween, tween_from,
+    spx as px, status_color, tween, tween_from, tween_on_change,
 };
 
 fn hash_group_key(s: &str) -> usize {
@@ -123,41 +123,28 @@ impl Workspace {
             window,
         );
         // Quick motion-blur reel transition for the Group By label when switching groups
-        let group_label_p = if self.group_by_change_gen > 0 {
-            tween_from(
-                ("group-by-blur", self.group_by_change_gen),
-                0.0,
-                1.0,
-                Transition::ms(300, Ease::SWIFT),
-                window,
-            )
-        } else {
-            1.0
-        };
-        // Smooth reorganization glide + directional blur when grouping, sorting, or flipping pages
-        let table_reorg_p = if self.table_reorg_gen > 0 {
-            tween_from(
-                ("table-reorg", self.table_reorg_gen),
-                0.0,
-                1.0,
-                Transition::ms(250, Ease::SWIFT),
-                window,
-            )
-        } else {
-            1.0
-        };
-        let expand_anim = self.last_expanded_group.as_ref().map(|(key, exp_gen)| {
-            let p = tween_from(
-                ("tbl-grp-open", *exp_gen as usize),
-                0.0,
-                1.0,
-                Transition::ms(220, Ease::SWIFT),
-                window,
-            );
-            (key.clone(), p)
-        });
-
         let kind = self.active_kind;
+        let group_label_p = tween_on_change(
+            ("group-by-blur", kind as usize),
+            self.group_by_change_gen,
+            Transition::ms(300, Ease::SWIFT),
+            window,
+        );
+        // Only regroup, sort and expand while the same resource table is visible.
+        let table_reorg_p = tween_on_change(
+            ("table-reorg", kind as usize),
+            self.table_reorg_gen,
+            Transition::ms(250, Ease::SWIFT),
+            window,
+        );
+        let expand_p = tween_on_change(
+            ("tbl-grp-open", kind as usize),
+            self.last_expanded_group.as_ref().map_or(0, |(_, g)| *g as usize),
+            Transition::ms(220, Ease::SWIFT),
+            window,
+        );
+        let expand_anim = self.last_expanded_group.as_ref().map(|(key, _)| (key.clone(), expand_p));
+
         let active_group_by = self.group_by;
         let all_columns = self.table_columns();
         // Dragged widths are kept per kind (per API kind for generic tables).

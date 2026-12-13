@@ -5,13 +5,13 @@ use super::modals::{KaModal, kind_word, parse_count, status_badge};
 use crate::ssh::modal::Sheet;
 use crate::ssh::widgets::{
     Tone, badge, btn, bytes, empty_state, error_line, form_field, green, icon_btn, list_page, list_row,
-    page_header, red, row_settle, status_dot, yellow,
+    page_header, red, status_dot, yellow,
 };
 use crate::workspace::Workspace;
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*};
 use qubit_kube::ResourceKind;
 use qubit_kube::portforward::{self, ForwardHandle, ForwardRequest, ForwardState};
-use qubit_ui::{Ease, FONT_MONO, QubitTheme, Transition, qubit_icon, qubit_spinner, spx as px, tween, tween_from};
+use qubit_ui::{FONT_MONO, QubitTheme, Transition, qubit_icon, qubit_spinner, spx as px, tween, tween_from};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -406,15 +406,12 @@ impl Workspace {
 
     pub(crate) fn render_port_forwards(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = QubitTheme::of(cx);
-        let enter = tween_from("ka-pf-enter", 0.0, 1.0, Transition::ms(260, Ease::SWIFT), window);
-        let settle = enter;
         let active_ctx = self.active_context_name();
         let q = self.filter_query.trim().to_ascii_lowercase();
         let live = self.ka.forwards.iter().filter(|f| f.handle.stats.state() == ForwardState::Active).count();
         let header = page_header(
             "Port Forwards",
             Some(if live > 0 { format!("{live} active") } else { self.ka.forwards.len().to_string() }),
-            enter,
             vec![],
             &t,
         );
@@ -441,8 +438,7 @@ impl Workspace {
                 let hay = format!("{} {} {} {}", f.name, f.namespace, f.handle.local_port, f.remote_port).to_ascii_lowercase();
                 q.is_empty() || q.split_whitespace().all(|w| hay.contains(w))
             })
-            .enumerate()
-            .map(|(ix, f)| {
+            .map(|f| {
                 let id = f.id;
                 let st = f.handle.stats.state();
                 let s = &f.handle.stats;
@@ -538,7 +534,7 @@ impl Workspace {
                         btn(SharedString::from(format!("ka-pf-stop-{id}")), "Stop", Some("player-stop"), Tone::Danger, true, &t)
                             .on_click(cx.listener(move |this, _, _, cx| this.ka_stop_forward(id, cx))),
                     );
-                row_settle(row, ix, settle).into_any_element()
+                row.into_any_element()
             })
             .collect();
         if items.is_empty() {

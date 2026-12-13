@@ -458,15 +458,13 @@ pub fn blur_of(p: f32) -> f32 {
     }
 }
 
-/// Page header: big title (motion-blurred while the view settles), count, actions on the right.
+/// Page header: big title, count, actions on the right.
 pub fn page_header(
     title: impl Into<SharedString>,
     count: Option<String>,
-    enter_p: f32,
     actions: Vec<AnyElement>,
     t: &QubitTheme,
 ) -> Div {
-    let blur = blur_of(enter_p);
     div()
         .flex()
         .items_center()
@@ -483,8 +481,11 @@ pub fn page_header(
                     div()
                         .font_family(FONT_SANS)
                         .line_height(px(26.0))
-                        .pt(px((1.0 - enter_p) * 6.0))
-                        .child(blur_text(title.into(), 21.0, FontWeight::MEDIUM, t.ink, blur)),
+                        .text_size(px(21.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .whitespace_nowrap()
+                        .text_color(t.ink)
+                        .child(title.into()),
                 )
                 .when_some(count, |d, c| {
                     d.child(div().text_size(px(12.5)).text_color(t.muted).child(c))
@@ -777,7 +778,7 @@ pub fn list_row(id: impl Into<ElementId>, t: &QubitTheme) -> Stateful<Div> {
         .hover(move |s| s.bg(hover))
 }
 
-/// Staggered settle for list rows when a view opens or the filter changes.
+/// Staggered settle for list rows when the filter changes.
 pub fn row_settle(row: Stateful<Div>, ix: usize, p: f32) -> Stateful<Div> {
     let stagger = ((ix % 14) as f32) * 0.022;
     let r = if p < 0.995 { ((p - stagger) / (1.0 - stagger)).clamp(0.0, 1.0) } else { 1.0 };

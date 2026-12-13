@@ -431,6 +431,36 @@ impl SshWorkspace {
         );
     }
 
+    /// Check the version on the first successful sync after unlock, on manual sync, and
+    /// occasionally in the background. The vault change feed picks up a new thumbnail.
+    pub(super) fn refresh_avatar(&mut self, explicit: bool, cx: &mut Context<Self>) {
+        if self.account().is_none_or(|a| a.server_url.is_none())
+            || (!explicit && self.avatar_checked.is_some_and(|at| at.elapsed() < Duration::from_secs(300)))
+        {
+            return;
+        }
+        self.avatar_checked = Some(web_time::Instant::now());
+        self.with_vault(cx, |v| async move { v.refresh_avatar().await }, |s, result, _| {
+            if result.is_err() {
+                // Keep the last good picture offline and retry on the next sync.
+                s.avatar_checked = None;
+            }
+        });
+    }
+
+    pub(crate) fn account_avatar(&self, name: &str, size: f32) -> gpui::AnyElement {
+        let Some(picture) = &self.avatar else {
+            return avatar(name, size).into_any_element();
+        };
+        let name = name.to_owned();
+        img(picture.clone())
+            .size(px(size))
+            .flex_shrink_0()
+            .rounded(px(size / 2.0))
+            .with_fallback(move || avatar(&name, size).into_any_element())
+            .into_any_element()
+    }
+
     pub fn sign_out(&mut self, cx: &mut Context<Self>) {
         self.close_all_sessions(cx);
         self.with_vault(cx, |v| async move { v.sign_out().await }, |s, res, cx| match res {
@@ -445,20 +475,17 @@ impl SshWorkspace {
 
     pub(crate) fn render_account(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
-        let (key, body) = if self.onboarding.holding {
-            ("ob", self.render_onboarding(window, cx).into_any_element())
+        let body = if self.onboarding.holding {
+            self.render_onboarding(window, cx).into_any_element()
         } else if let Some(kit) = self.recovery_kit.clone() {
-            ("kit", self.render_recovery_kit(kit, window, cx).into_any_element())
+            self.render_recovery_kit(kit, window, cx).into_any_element()
         } else {
             match self.state.clone() {
-                VaultState::NoAccount => ("ob", self.render_onboarding(window, cx).into_any_element()),
-                VaultState::Locked { email, .. } => {
-                    ("unlock", self.render_unlock(email, window, cx).into_any_element())
-                }
-                VaultState::Unlocked(_) => ("none", div().into_any_element()),
+                VaultState::NoAccount => self.render_onboarding(window, cx).into_any_element(),
+                VaultState::Locked { email, .. } => self.render_unlock(email, window, cx).into_any_element(),
+                VaultState::Unlocked(_) => div().into_any_element(),
             }
         };
-        let p = tween_from(gpui::SharedString::from(format!("ssh-account-in-{key}")), 0.0, 1.0, Transition::ms(260, qubit_ui::Ease::SWIFT), window);
         // Side by side like the welcome tour: the form on the left, the vault art on the right
         // (dropped when the window is too narrow for both).
         let zoom = window.rem_size() / gpui::px(16.0);
@@ -481,8 +508,7 @@ impl SshWorkspace {
                         .size_full()
                         .object_fit(ObjectFit::Cover)
                         // A parent's radius doesn't clip images, so the image carries its own.
-                        .rounded(px(10.0))
-                        .opacity(p),
+                        .rounded(px(10.0)),
                 )
         });
         qubit_pane(&t)
@@ -508,8 +534,6 @@ impl SshWorkspace {
                     .flex_col()
                     .items_center()
                     .gap(px(18.0))
-                    .opacity(p)
-                    .pt(px((1.0 - p) * 8.0))
                     .child(qubit_lockup(51.4, &t))
                     .child(body),
             ),
@@ -999,7 +1023,7 @@ impl SshWorkspace {
                     .flex()
                     .items_center()
                     .gap(px(10.0))
-                    .child(super::widgets::avatar(&email, 32.0))
+                    .child(self.account_avatar(&email, 32.0))
                     .child(
                         div()
                             .flex()

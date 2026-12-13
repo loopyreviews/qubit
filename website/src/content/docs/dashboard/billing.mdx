@@ -4,41 +4,41 @@ description: Upgrade an organization to Business, and manage its subscription.
 icon: credit-card
 ---
 
-**Billing** shows an organization's plan on Qubit Cloud. Self-hosted servers have no billing, and
-the page isn't there.
+**Billing** shows the current plan, monthly cost and member count for the selected Qubit Cloud
+organization. Select the member count to open [Members](/docs/dashboard/members). Self-hosted
+servers have no billing page.
 
-<img className="shot light-only" src="/docs/images/dashboard/billing-free-light.webp" alt="Billing on the Free plan, with the Free and Business plans side by side" />
-<img className="shot dark-only" src="/docs/images/dashboard/billing-free-dark.webp" alt="Billing on the Free plan, with the Free and Business plans side by side" />
+<img className="shot light-only" src="/docs/images/dashboard/billing-free-light.webp" alt="The Free plan, member limit and Business upgrade in Billing" />
+<img className="shot dark-only" src="/docs/images/dashboard/billing-free-dark.webp" alt="The Free plan, member limit and Business upgrade in Billing" />
 
-The card at the top shows the plan, and how many of its members the free plan allows. Below it,
-**Free** and **Business** side by side; **CURRENT** marks yours. See [Plans](/docs/cloud/plans).
+Expand **What’s included in Free** to see your features. The Business section lists the additional
+features and the monthly price for the whole organization. See [Plans](/docs/cloud/plans).
 
 ## Upgrade
 
-Owners and admins choose **Upgrade**. Stripe Checkout opens; pay there and you come back to
-**Billing**, which shows **Confirming** until Stripe tells Qubit the payment went through, usually
-within seconds.
+Owners and admins can choose **Upgrade to Business** to open Stripe Checkout. After payment,
+you return to **Billing**, which shows **Confirming payment** until Stripe confirms the upgrade.
+This usually takes a few seconds.
 
-## Manage
+## Manage a subscription
 
-On Business, the card shows the price and the renewal date, and **Manage** opens Stripe's customer
-portal: change the card, download invoices, or cancel.
+On Business, the summary shows when your plan renews or ends. Choose **Manage billing** to open
+Stripe’s customer portal and update your card, download invoices or cancel your subscription.
 
-<img className="shot light-only" src="/docs/images/dashboard/billing-business-light.webp" alt="Billing on Business, with the renewal date and Manage" />
-<img className="shot dark-only" src="/docs/images/dashboard/billing-business-dark.webp" alt="Billing on Business, with the renewal date and Manage" />
+<img className="shot light-only" src="/docs/images/dashboard/billing-business-light.webp" alt="Business renewal date and Manage billing button" />
+<img className="shot dark-only" src="/docs/images/dashboard/billing-business-dark.webp" alt="Business renewal date and Manage billing button" />
 
-## States
+## Subscription status
 
-| Badge | |
+| Status | Meaning |
 | --- | --- |
-| **TRIAL** | A trial subscription. |
-| **PAST DUE** | The last payment failed. Stripe retries; update the card in **Manage**. |
-| **UNPAID**, **INCOMPLETE** | The subscription isn't paid. |
+| **TRIAL** | The organization is on a trial. |
+| **PAST DUE** | The last payment failed. Stripe retries the payment. Update your card through **Manage billing**. |
+| **UNPAID**, **INCOMPLETE** | Payment is outstanding. |
 | **PAUSED** | The subscription is paused. |
-| **CANCELED** | The subscription ended. |
-| **ENDS** *date* | It's cancelled and ends on that date. Until then, everything keeps working. |
+| **Plan ends** | The subscription is canceled. Business features remain available until the date shown. |
 
-If Qubit set the plan for your organization by hand, the card says **Qubit set this plan for your
-organization.** and there's nothing to manage.
+Once a subscription ends, the organization returns to Free. If Qubit set your plan manually, the
+summary says **Qubit set this plan for your organization.** There’s no subscription to manage.
 
-Members and read-only members can see the plan but not change it.
+Members and read-only members can see the plan but only owners and admins can change it.

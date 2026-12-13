@@ -9,7 +9,7 @@ use gpui::{relative, AnyElement, Context, Focusable, FontWeight, Window, div, pr
 use qubit_kube::ResourceKind;
 use qubit_kube::rbac::{self, EffectiveRule, Subject, SubjectKind};
 use qubit_ui::{
-    FONT_MONO, QubitTheme, Transition, alpha, qubit_glyph, qubit_icon, spx as px, tween_from,
+    FONT_MONO, QubitTheme, alpha, qubit_glyph, qubit_icon, spx as px,
 };
 use serde_json::Value;
 
@@ -118,17 +118,9 @@ impl Workspace {
     ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let target = self.kb.perm.clone().or_else(|| self.perm_default());
-        let enter_p = tween_from(
-            ("perm-in", self.mode_gen),
-            0.0,
-            1.0,
-            Transition::PANEL,
-            window,
-        );
         let header = widgets::page_header(
             "Permissions",
             None,
-            enter_p,
             [
                 self.kb_ns_chip(cx),
                 Some(self.kb_segmented(

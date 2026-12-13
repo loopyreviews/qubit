@@ -648,8 +648,6 @@ impl Workspace {
         let narrow = self.narrow;
         let query = self.settings.query.trim().to_lowercase();
         let searching = !query.is_empty();
-        let shown = tween_from(("settings-open", self.settings.open_gen), 0.0, 1.0, Transition::ms(220, qubit_ui::Ease::SWIFT), window);
-        let enter = tween_from(("settings-page", self.settings.page_gen), 0.0, 1.0, Transition::ms(220, qubit_ui::Ease::SWIFT), window);
 
         let rows: Vec<Row> = self
             .settings_rows(window, cx)
@@ -834,7 +832,7 @@ impl Workspace {
         }));
 
         if narrow {
-            return self.render_settings_phone(shown, enter, searching, body, restore, search, nav, window, cx).into_any_element();
+            return self.render_settings_phone(searching, body, restore, search, nav, cx).into_any_element();
         }
 
         let sidebar = div()
@@ -863,9 +861,8 @@ impl Workspace {
                         .max_w(px(760.0))
                         .mx_auto()
                         .px(px(28.0))
-                        .pt(px(26.0 + (1.0 - enter) * 6.0))
+                        .pt(px(26.0))
                         .pb(px(36.0))
-                        .opacity(0.4 + 0.6 * enter)
                         .child(body),
                 ),
             );
@@ -876,7 +873,6 @@ impl Workspace {
             .max_w(relative(0.94))
             .h(px(680.0))
             .max_h(relative(0.9))
-            .mt(px((1.0 - shown) * 12.0))
             .p(px(6.0))
             .flex()
             .rounded(px(16.0))
@@ -915,11 +911,10 @@ impl Workspace {
             .absolute()
             .inset_0()
             .occlude()
-            .bg(alpha(t.obsidian, 0.4 * shown))
+            .bg(alpha(t.obsidian, 0.4))
             .flex()
             .items_center()
             .justify_center()
-            .opacity(shown)
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_settings(window, cx)))
             .child(modal)
             .into_any_element()
@@ -927,17 +922,13 @@ impl Workspace {
 
     /// Settings on a phone: the whole screen, opening on the list of pages (search on top); a page
     /// covers the list with a back button, and Restore defaults sits at its foot.
-    #[allow(clippy::too_many_arguments)]
     fn render_settings_phone(
         &mut self,
-        shown: f32,
-        enter: f32,
         searching: bool,
         body: AnyElement,
         restore: Option<gpui::Stateful<gpui::Div>>,
         search: gpui::Div,
         nav: gpui::Div,
-        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = QubitTheme::of(cx);
@@ -985,7 +976,7 @@ impl Workspace {
             )
             .child(round("settings-close", "x").on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx))));
 
-        let pad = |d: gpui::Div| d.px(px(16.0)).pt(px(8.0 + (1.0 - enter) * 6.0)).pb(px(40.0)).opacity(0.4 + 0.6 * enter);
+        let pad = |d: gpui::Div| d.px(px(16.0)).pt(px(8.0)).pb(px(40.0));
         let scroll = |id: SharedString, inner: AnyElement| div().id(id).flex_1().min_h_0().overflow_y_scroll().child(inner);
         let screen = if on_page {
             let foot = restore.map(|r| div().pt(px(20.0)).flex().justify_center().child(r));
@@ -1039,8 +1030,6 @@ impl Workspace {
             .occlude()
             .flex()
             .flex_col()
-            .mt(px((1.0 - shown) * 12.0))
-            .opacity(shown)
             .bg(t.popover)
             .text_color(t.ink)
             .font_family(FONT_SANS)

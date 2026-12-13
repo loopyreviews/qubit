@@ -5842,6 +5842,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hkdf 0.13.0",
  "hmac 0.13.0",
+ "image",
  "ml-dsa",
  "ml-kem",
  "qubit-model",

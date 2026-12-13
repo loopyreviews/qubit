@@ -9,7 +9,7 @@ use super::widgets::{
 use super::{F, SshWorkspace, validate};
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*};
 use qubit_model::{ItemId, ItemKind, Snippet, SshStatus, VaultItem};
-use qubit_ui::{Ease, FONT_MONO, QubitTheme, Transition, qubit_icon, spx as px, tween_from};
+use qubit_ui::{Ease, FONT_MONO, QubitTheme, Transition, qubit_icon, spx as px, tween_on_change};
 
 impl SshWorkspace {
     pub fn prefill_snippet(&mut self, id: Option<ItemId>, cx: &mut Context<Self>) {
@@ -124,9 +124,9 @@ impl SshWorkspace {
         self.connect_with(host, true, Some(script), window, cx);
     }
 
-    pub(crate) fn render_snippets(&mut self, enter: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_snippets(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
-        let settle = tween_from(("ssh-sn-settle", self.reorg_gen + self.view_gen * 7919), 0.0, 1.0, Transition::ms(260, Ease::SWIFT), window);
+        let settle = tween_on_change("ssh-sn-settle", self.reorg_gen, Transition::ms(260, Ease::SWIFT), window);
         let q = self.filter.trim().to_ascii_lowercase();
         let rows: Vec<(ItemId, Snippet)> = self
             .scoped(ItemKind::Snippet)
@@ -143,7 +143,6 @@ impl SshWorkspace {
         let header = page_header(
             "Snippets",
             Some(if rows.len() == total { total.to_string() } else { format!("{} / {total}", rows.len()) }),
-            enter,
             vec![
                 search_field(self.input(F::Filter), 220.0, &t).into_any_element(),
                 btn("sn-new", "New snippet", Some("plus"), Tone::Create, true, &t)

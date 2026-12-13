@@ -99,7 +99,7 @@ impl Client {
         format!("{}{API_PREFIX}{path}", self.base)
     }
 
-    async fn send<T: DeserializeOwned>(&self, req: reqwest::RequestBuilder) -> Result<T> {
+    async fn request(&self, req: reqwest::RequestBuilder) -> Result<reqwest::Response> {
         let req = match &self.token {
             Some(t) => req.bearer_auth(t),
             None => req,
@@ -107,7 +107,7 @@ impl Client {
         let res = req.send().await?;
         let status = res.status();
         if status.is_success() {
-            return Ok(res.json::<T>().await?);
+            return Ok(res);
         }
         let text = res.text().await.unwrap_or_default();
         let (code, message) = match serde_json::from_str::<ErrorBody>(&text) {
@@ -123,6 +123,31 @@ impl Client {
             message,
         }
         .into())
+    }
+
+    async fn send<T: DeserializeOwned>(&self, req: reqwest::RequestBuilder) -> Result<T> {
+        Ok(self.request(req).await?.json::<T>().await?)
+    }
+
+    pub async fn get_picture(&self, path: &str, limit: usize) -> Result<Vec<u8>> {
+        let res = self.request(self.http.get(self.url(path))).await?;
+        anyhow::ensure!(res.content_length().is_none_or(|len| len <= limit as u64), "picture too large");
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut res = res;
+            let mut bytes = Vec::new();
+            while let Some(chunk) = res.chunk().await? {
+                anyhow::ensure!(bytes.len() + chunk.len() <= limit, "picture too large");
+                bytes.extend_from_slice(&chunk);
+            }
+            Ok(bytes)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let bytes = res.bytes().await?;
+            anyhow::ensure!(bytes.len() <= limit, "picture too large");
+            Ok(bytes.to_vec())
+        }
     }
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {

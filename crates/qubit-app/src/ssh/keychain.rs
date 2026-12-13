@@ -10,7 +10,7 @@ use super::widgets::{
 use super::{Dropdown, F, SshWorkspace, validate};
 use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*};
 use qubit_model::{Identity, ItemId, ItemKind, KeyAlgorithm, VaultItem};
-use qubit_ui::{Ease, QubitTheme, Transition, qubit_icon, spx as px, tween_from};
+use qubit_ui::{Ease, QubitTheme, Transition, qubit_icon, spx as px, tween_on_change};
 
 const ALGORITHMS: [(KeyAlgorithm, &str); 4] = [
     (KeyAlgorithm::Ed25519, "Fast and small. Use this unless a server can't."),
@@ -263,9 +263,9 @@ impl SshWorkspace {
         cx.notify();
     }
 
-    pub(crate) fn render_keychain(&mut self, enter: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_keychain(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
-        let settle = tween_from(("ssh-kc-settle", self.reorg_gen + self.view_gen * 7919), 0.0, 1.0, Transition::ms(260, Ease::SWIFT), window);
+        let settle = tween_on_change("ssh-kc-settle", self.reorg_gen, Transition::ms(260, Ease::SWIFT), window);
 
         let keys: Vec<(ItemId, String, KeyAlgorithm, String, String, bool, bool)> = self
             .scoped(ItemKind::SshKey)
@@ -296,7 +296,6 @@ impl SshWorkspace {
         let header = page_header(
             "Keychain",
             Some(total.to_string()),
-            enter,
             vec![
                 search_field(self.input(F::Filter), 200.0, &t).into_any_element(),
                 btn("kc-ident", "New identity", Some("user-plus"), Tone::Secondary, true, &t)

@@ -22,6 +22,7 @@ interface MenuProps {
   open: boolean;
   onClose: () => void;
   width?: number;
+  variant?: "default" | "account";
   align?: "start" | "end";
   label: string;
   children: ReactNode;
@@ -77,7 +78,7 @@ function moveFocus(root: HTMLElement | null, dir: 1 | -1) {
   items[(i + dir + items.length) % items.length].focus();
 }
 
-export function Menu({ anchor, open, onClose, width = 240, align = "start", label, children }: MenuProps) {
+export function Menu({ anchor, open, onClose, width, variant = "default", align = "start", label, children }: MenuProps) {
   const panel = useRef<HTMLDivElement>(null);
   const pos = useAnchoredPosition(anchor, panel, open, align);
 
@@ -120,8 +121,8 @@ export function Menu({ anchor, open, onClose, width = 240, align = "start", labe
       ref={panel}
       role="menu"
       aria-label={label}
-      className={`menu ${pos ? "is-placed" : ""}`}
-      style={{ width, top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
+      className={variant === "account" ? `acct-menu ${pos ? "is-open" : ""}` : `menu ${pos ? "is-placed" : ""}`}
+      style={{ width: width ?? (variant === "account" ? undefined : 240), top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
       onKeyDown={(e) => {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           e.preventDefault();

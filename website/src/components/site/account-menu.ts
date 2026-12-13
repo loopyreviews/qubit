@@ -50,7 +50,8 @@ export function accountMenu(button: HTMLButtonElement, name: string, email: stri
   const pic = el("span", "avatar", null);
   paintAvatar(pic, name, avatarUrl);
   const who = el("div", "am-who", null);
-  who.append(el("p", "am-name", name), el("p", "am-email", email));
+  who.append(el("p", "am-name", name));
+  if (name !== email) who.append(el("p", "am-email", email));
   head.append(pic, who);
 
   const actions = el("div", "am-group", null);

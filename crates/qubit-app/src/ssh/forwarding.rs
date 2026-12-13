@@ -12,7 +12,7 @@ use super::{Dropdown, F, SshWorkspace, validate};
 use gpui::{AnyElement, Context, FontWeight, SharedString, Task, Window, div, prelude::*};
 use qubit_model::{ForwardKind, ItemId, ItemKind, PortForward, SshStatus, VaultItem};
 use qubit_ssh::{ForwardEvent, ForwardHandle, ForwardSpec, SshConfig};
-use qubit_ui::{Ease, FONT_MONO, QubitTheme, Transition, qubit_icon, qubit_spinner, spx as px, tween_from};
+use qubit_ui::{Ease, FONT_MONO, QubitTheme, Transition, qubit_icon, qubit_spinner, spx as px, tween_on_change};
 
 pub struct ForwardRuntime {
     pub handle: Option<ForwardHandle>,
@@ -396,9 +396,9 @@ impl SshWorkspace {
             .width(480.0)
     }
 
-    pub(crate) fn render_forwarding(&mut self, enter: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_forwarding(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
-        let settle = tween_from(("ssh-fw-settle", self.reorg_gen + self.view_gen * 7919), 0.0, 1.0, Transition::ms(260, Ease::SWIFT), window);
+        let settle = tween_on_change("ssh-fw-settle", self.reorg_gen, Transition::ms(260, Ease::SWIFT), window);
         let q = self.filter.trim().to_ascii_lowercase();
         let rows: Vec<(ItemId, PortForward)> = self
             .scoped(ItemKind::PortForward)
@@ -417,7 +417,6 @@ impl SshWorkspace {
         let header = page_header(
             "Port forwarding",
             Some(if running > 0 { format!("{running} running") } else { total.to_string() }),
-            enter,
             vec![
                 search_field(self.input(F::Filter), 220.0, &t).into_any_element(),
                 btn("fw-new", "New tunnel", Some("plus"), Tone::Create, true, &t)

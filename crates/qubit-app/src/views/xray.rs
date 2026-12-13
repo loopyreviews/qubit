@@ -8,7 +8,7 @@ use gpui::{Context, FontWeight, Hsla, SharedString, Window, div, prelude::*};
 use qubit_kube::filter::TableFilter;
 use qubit_kube::xray::{self as kx, Health, XrayNode};
 use qubit_ui::{
-    QubitTheme, Transition, alpha, qubit_glyph, qubit_icon, spx as px, tween, tween_from,
+    QubitTheme, Transition, alpha, qubit_glyph, qubit_icon, spx as px, tween, tween_on_change,
 };
 use std::rc::Rc;
 
@@ -175,13 +175,6 @@ impl Workspace {
         let (flat, forest) = self.xray_flat();
         let issues = flat.issues;
 
-        let enter_p = tween_from(
-            ("xray-in", self.kb.xray_root as usize),
-            0.0,
-            1.0,
-            Transition::PANEL,
-            window,
-        );
         let count = if flat.roots == flat.forest_len {
             format!("{} {}", flat.roots, self.kb.xray_root.label())
         } else {
@@ -199,7 +192,6 @@ impl Workspace {
             .child(widgets::page_header(
                 "Xray",
                 (!self.cluster_cold_loading()).then_some(count),
-                enter_p,
                 [
                     (issues > 0).then(|| {
                         widgets::badge(
@@ -262,13 +254,7 @@ impl Workspace {
             };
             widgets::empty_state("hierarchy-2", title, None, None, &t).into_any_element()
         } else {
-            let p = tween_from(
-                ("xray-rows", self.kb.xray_root as usize),
-                0.0,
-                1.0,
-                Transition::PANEL,
-                window,
-            );
+            let p = tween_on_change("xray-rows", self.kb.xray_root as usize, Transition::PANEL, window);
             // Only the rows in view are built, so a cluster with thousands of objects scrolls
             // and repaints as quickly as a small one.
             gpui::list(

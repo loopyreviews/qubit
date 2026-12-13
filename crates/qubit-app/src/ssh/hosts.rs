@@ -18,7 +18,7 @@ use qubit_model::{Host, HostGroup, ItemId, ItemKind, SshStatus, VaultItem};
 use qubit_ssh::ImportedHost;
 use qubit_ui::{
     Ease, FONT_SANS, QubitTheme, Transition, alpha, qubit_icon, qubit_pane, spx as px, tween,
-    tween_from,
+    tween_from, tween_on_change,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -454,7 +454,7 @@ impl SshWorkspace {
         );
     }
 
-    pub(crate) fn render_hosts(&mut self, enter: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_hosts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let entries = Arc::new(self.host_entries());
         let total = self.scoped(ItemKind::Host).count();
@@ -462,15 +462,10 @@ impl SshWorkspace {
         let grid = self.prefs.grid_layout;
         let layout_x = tween("ssh-host-layout", if grid { 1.0 } else { 0.0 }, Transition::PANEL, window);
 
-        let reorg_p = if self.reorg_gen > 0 {
-            tween_from(("ssh-host-reorg", self.reorg_gen), 0.0, 1.0, Transition::ms(250, Ease::SWIFT), window)
-        } else {
-            1.0
-        };
-        let expand = self.expand_anim.and_then(|(key, g)| {
-            let p = tween_from(("ssh-host-exp", g), 0.0, 1.0, Transition::ms(220, Ease::SWIFT), window);
-            (p < 0.995).then_some((key, p))
-        });
+        let reorg_p = tween_on_change("ssh-host-reorg", self.reorg_gen, Transition::ms(250, Ease::SWIFT), window);
+        let revision = self.expand_anim.map_or(0, |(_, g)| g);
+        let p = tween_on_change("ssh-host-exp", revision, Transition::ms(220, Ease::SWIFT), window);
+        let expand = self.expand_anim.and_then(|(key, _)| (p < 0.995).then_some((key, p)));
 
         let layout_toggle = div()
             .flex()
@@ -517,7 +512,6 @@ impl SshWorkspace {
         let header = page_header(
             "Hosts",
             Some(if shown == total { total.to_string() } else { format!("{shown} / {total}") }),
-            enter,
             vec![
                 search_field(self.input(super::F::Filter), 220.0, &t).into_any_element(),
                 layout_toggle.into_any_element(),

@@ -467,3 +467,52 @@ async fn wrong_secret_key_fails_readiness_and_rotation_recovers() {
     let old_only = qubit_server::state::Keyring::new(&old, &[]);
     assert!(qubit_server::ca::load(&old_only, org.id, &sealed).is_err());
 }
+
+#[tokio::test]
+async fn account_picture_follows_the_server_and_is_available_while_locked() {
+    // Two different single-pixel PNGs.
+    const BLUE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgmPkOAAIkAYiF+OGbAAAAAElFTkSuQmCC";
+    const ORANGE: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4N5MBAAQAAYglMuRMAAAAAElFTkSuQmCC";
+    let server = start_server(None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let vault = client(&dir);
+    vault.sign_up(&server.url, "Alice", "alice@example.com", "alice master pw").await.unwrap();
+    let url = format!("{}/api/v1/account/avatar", server.url);
+    let http = reqwest::Client::new();
+    let token = vault.debug_session_token().unwrap();
+    let upload = async |data: &str| {
+        http.put(&url).bearer_auth(&token)
+            .json(&serde_json::json!({"content_type": "image/png", "data": data}))
+            .send().await.unwrap().error_for_status().unwrap();
+    };
+    vault.refresh_avatar().await.unwrap();
+    assert!(vault.avatar_png().is_none());
+    upload(BLUE).await;
+    let mut changes = vault.changes();
+    vault.refresh_avatar().await.unwrap();
+    assert!(changes.has_changed().unwrap());
+    let blue = vault.avatar_png().unwrap();
+    assert_eq!(&blue[16..24], &[0, 0, 0, 96, 0, 0, 0, 96]);
+    changes.borrow_and_update();
+    vault.refresh_avatar().await.unwrap();
+    assert!(!changes.has_changed().unwrap(), "unchanged version should not rewrite the vault");
+
+    vault.lock();
+    assert_eq!(vault.avatar_png(), Some(blue.clone()));
+    let reopened = client(&dir);
+    assert_eq!(reopened.avatar_png(), Some(blue.clone()));
+    assert!(reopened.refresh_avatar().await.is_err());
+    reopened.unlock("alice master pw").await.unwrap();
+    upload(ORANGE).await;
+    reopened.refresh_avatar().await.unwrap();
+    assert_ne!(reopened.avatar_png().unwrap(), blue);
+
+    http.delete(&url).bearer_auth(&token).send().await.unwrap().error_for_status().unwrap();
+    reopened.refresh_avatar().await.unwrap();
+    assert!(client(&dir).avatar_png().is_none());
+    upload(BLUE).await;
+    reopened.refresh_avatar().await.unwrap();
+    reopened.sign_out().await.unwrap();
+    assert!(reopened.avatar_png().is_none());
+    assert!(client(&dir).avatar_png().is_none());
+}

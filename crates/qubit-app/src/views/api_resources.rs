@@ -5,7 +5,7 @@ use crate::ssh::widgets;
 use crate::workspace::Workspace;
 use gpui::{Context, FontWeight, Window, div, prelude::*};
 use qubit_kube::discovery::ApiKind;
-use qubit_ui::{FONT_MONO, QubitTheme, Transition, qubit_glyph, spx as px, tween_from};
+use qubit_ui::{FONT_MONO, QubitTheme, qubit_glyph, spx as px};
 
 const COL_RESOURCE: f32 = 250.0;
 const COL_SHORT: f32 = 150.0;
@@ -38,13 +38,6 @@ impl Workspace {
                     || k.short_names.iter().any(|s| s.contains(&q))
             })
             .collect();
-        let enter_p = tween_from(
-            ("api-res-in", self.mode_gen),
-            0.0,
-            1.0,
-            Transition::PANEL,
-            window,
-        );
         let count = if kinds.len() == self.kb.kinds.len() {
             format!("{} kinds", kinds.len())
         } else {
@@ -54,7 +47,6 @@ impl Workspace {
         let header = widgets::page_header(
             "API Resources",
             (!(self.kb.kinds.is_empty() && self.kb.discovering)).then_some(count),
-            enter_p,
             self.kb_ns_chip(cx)
                 .into_iter()
                 .chain(Some(self.kb_search_field(240.0, cx)))

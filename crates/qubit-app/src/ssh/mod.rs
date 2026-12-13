@@ -45,8 +45,8 @@ use qubit_model::{
     VaultOwner, VaultState,
 };
 use qubit_ui::{
-    Ease, InputChanged, InputEscaped, InputSubmitted, QubitInput, QubitTheme, Transition,
-    spx as px, tween, tween_from,
+    InputChanged, InputEscaped, InputSubmitted, QubitInput, QubitTheme, Transition,
+    spx as px, tween,
 };
 use qubit_vault::QubitVault;
 use sftp::{SftpState, Transfer};
@@ -378,6 +378,8 @@ pub enum Dropdown {
 pub struct SshWorkspace {
     pub vault: Option<QubitVault>,
     pub state: VaultState,
+    avatar: Option<std::sync::Arc<gpui::Image>>,
+    avatar_checked: Option<Instant>,
     pub demo: bool,
     pub settled: bool,
     pub prefs: SshPrefs,
@@ -394,7 +396,6 @@ pub struct SshWorkspace {
 
     // Navigation
     pub view: SshView,
-    pub view_gen: usize,
     pub filter: String,
     pub reorg_gen: usize,
     pub host_scroll: gpui::UniformListScrollHandle,
@@ -532,6 +533,8 @@ impl SshWorkspace {
         let mut ws = Self {
             vault,
             state: VaultState::NoAccount,
+            avatar: None,
+            avatar_checked: None,
             demo,
             settled: false,
             prefs,
@@ -543,7 +546,6 @@ impl SshWorkspace {
             vaults: Vec::new(),
             vault_filter: None,
             view,
-            view_gen: 0,
             filter: String::new(),
             reorg_gen: 0,
             host_scroll: gpui::UniformListScrollHandle::new(),
@@ -656,6 +658,7 @@ impl SshWorkspace {
         };
         let was_unlocked = self.is_unlocked();
         self.state = v.state();
+        self.avatar = v.avatar_png().map(|png| std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, png)));
         let mut items = v.items();
         items.sort_by(|a, b| {
             a.item
@@ -688,6 +691,7 @@ impl SshWorkspace {
     }
 
     fn on_unlocked(&mut self, cx: &mut Context<Self>) {
+        self.avatar_checked = None;
         self.unlock_busy = false;
         self.unlock_error = None;
         self.activity.set(Instant::now());
@@ -929,6 +933,7 @@ impl SshWorkspace {
             match res {
                 Ok(r) => {
                     s.last_sync = Some(r);
+                    s.refresh_avatar(explicit, cx);
                     s.load_orgs(cx);
                     s.sync_error = None;
                     if explicit {
@@ -1051,7 +1056,6 @@ impl SshWorkspace {
         if self.view != view {
             self.flush_autosave(cx);
             self.view = view;
-            self.view_gen = self.view_gen.wrapping_add(1);
             self.filter.clear();
             self.set_val(F::Filter, "", cx);
             self.dropdown = None;
@@ -1136,13 +1140,6 @@ impl Render for SshWorkspace {
             return self.render_account(window, cx).into_any_element();
         }
 
-        let enter = tween_from(
-            ("ssh-view-in", self.view_gen),
-            if self.view_gen == 0 { 1.0 } else { 0.0 },
-            1.0,
-            Transition::ms(240, Ease::SWIFT),
-            window,
-        );
         let editor_open = self.editor.is_some() && self.view == SshView::Hosts;
         let editor_p = tween(
             "ssh-editor-slide",
@@ -1161,14 +1158,14 @@ impl Render for SshWorkspace {
         const EDITOR_W: f32 = 420.0;
 
         let main: AnyElement = match self.view {
-            SshView::Hosts => self.render_hosts(enter, window, cx).into_any_element(),
-            SshView::Terminal => self.render_terminal(enter, window, cx).into_any_element(),
-            SshView::Keychain => self.render_keychain(enter, window, cx).into_any_element(),
-            SshView::Snippets => self.render_snippets(enter, window, cx).into_any_element(),
-            SshView::Forwarding => self.render_forwarding(enter, window, cx).into_any_element(),
-            SshView::KnownHosts => self.render_known_hosts(enter, window, cx).into_any_element(),
-            SshView::Sftp => self.render_sftp(enter, window, cx).into_any_element(),
-            v if v.is_org() => self.render_org(enter, window, cx).into_any_element(),
+            SshView::Hosts => self.render_hosts(window, cx).into_any_element(),
+            SshView::Terminal => self.render_terminal(window, cx).into_any_element(),
+            SshView::Keychain => self.render_keychain(window, cx).into_any_element(),
+            SshView::Snippets => self.render_snippets(window, cx).into_any_element(),
+            SshView::Forwarding => self.render_forwarding(window, cx).into_any_element(),
+            SshView::KnownHosts => self.render_known_hosts(window, cx).into_any_element(),
+            SshView::Sftp => self.render_sftp(window, cx).into_any_element(),
+            v if v.is_org() => self.render_org(window, cx).into_any_element(),
             _ => div().into_any_element(),
         };
 
@@ -1180,8 +1177,6 @@ impl Render for SshWorkspace {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .opacity(0.35 + 0.65 * enter)
-                    .pt(px((1.0 - enter) * 4.0))
                     .child(main),
             )
             .when_some(panel_draft, |d, draft| {

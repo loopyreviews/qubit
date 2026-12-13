@@ -98,7 +98,7 @@ export interface Billing {
   period_end: string | null;
   cancel_at_period_end: boolean;
   price_cents: number | null;
-  currency?: string;
+  currency?: string | null;
   members: number;
   member_limit: number | null;
   has_customer: boolean;

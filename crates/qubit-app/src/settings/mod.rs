@@ -326,8 +326,6 @@ pub struct SettingsUi {
     pub page: Page,
     /// On a phone, Settings opens on its list of pages and a page covers it: whether one does.
     pub page_open: bool,
-    pub open_gen: u64,
-    pub page_gen: u64,
     pub focus: FocusHandle,
     pub search: Entity<QubitInput>,
     pub query: String,
@@ -388,8 +386,6 @@ impl SettingsUi {
             open: false,
             page: Page::General,
             page_open: false,
-            open_gen: 0,
-            page_gen: 0,
             focus: cx.focus_handle(),
             search,
             query: String::new(),
@@ -417,7 +413,6 @@ impl Workspace {
         self.palette_open = false;
         self.popover = crate::workspace::ActivePopover::None;
         if !self.settings.open {
-            self.settings.open_gen += 1;
             self.settings.page_open = false;
         }
         self.settings.open = true;
@@ -445,10 +440,7 @@ impl Workspace {
 
     pub(crate) fn settings_go(&mut self, page: Page, cx: &mut Context<Self>) {
         self.settings.page_open = true;
-        if self.settings.page != page {
-            self.settings.page = page;
-            self.settings.page_gen += 1;
-        }
+        self.settings.page = page;
         self.settings.dropdown = None;
         self.settings_stop_recording(cx);
         if !self.settings.query.is_empty() {
@@ -462,7 +454,6 @@ impl Workspace {
     pub(crate) fn settings_back(&mut self, cx: &mut Context<Self>) {
         self.settings.page_open = false;
         self.settings.dropdown = None;
-        self.settings.page_gen += 1;
         self.settings_stop_recording(cx);
         cx.notify();
     }
@@ -502,7 +493,6 @@ impl Workspace {
                 .unwrap_or(Page::General);
             self.settings.open = true;
             self.settings.page = page;
-            self.settings.open_gen = 1;
             if let Ok(q) = std::env::var("QUBIT_SETTINGS_QUERY") {
                 self.settings.query = q.clone();
                 self.settings.search.update(cx, |i, cx| i.set_text(&q, cx));

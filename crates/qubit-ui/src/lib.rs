@@ -23,7 +23,7 @@ pub use components::*;
 pub use input::{InputChanged, InputEscaped, InputSubmitted, QubitInput};
 pub use motion::{
     Ease, Spring, Transition, lerp, reduce_motion, set_reduce_motion, spring, spring_from, spring_set, spring_track, tween,
-    tween_from,
+    tween_from, tween_on_change,
 };
 pub use selectable::{
     GlobalTextSelection, SelectableText, active_selected_text, clear_active_selection,

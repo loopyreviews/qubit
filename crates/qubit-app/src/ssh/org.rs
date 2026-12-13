@@ -10,7 +10,7 @@ use super::widgets::{
 use super::{Dropdown, F, QUBIT_CLOUD_URL, SshView, SshWorkspace, validate};
 use gpui::{AnyElement, Context, FontWeight, SharedString, Window, div, prelude::*};
 use qubit_model::{AccessPolicy, AuditEvent, Invite, Member, MemberStatus, Org, OrgId, Role, VaultOwner};
-use qubit_ui::{Ease, FONT_MONO, QubitTheme, Transition, qubit_icon, spx as px, tween_from};
+use qubit_ui::{Ease, FONT_MONO, QubitTheme, Transition, qubit_icon, spx as px, tween_on_change};
 use uuid::Uuid;
 
 #[derive(Default)]
@@ -148,7 +148,6 @@ impl SshWorkspace {
             if self.view == SshView::Authority {
                 self.load_ca_key(cx);
             }
-            self.view_gen = self.view_gen.wrapping_add(1);
         }
         cx.notify();
     }
@@ -535,15 +534,15 @@ impl SshWorkspace {
         div().w(px(200.0)).child(self.picker(Dropdown::OrgPicker, "building", name, false, opts, window, cx)).into_any_element()
     }
 
-    pub(crate) fn render_org(&mut self, enter: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_org(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         if self.org.orgs.is_empty() && self.org.orgs_loading {
-            let header = page_header(self.view.label(), None, enter, vec![], &t);
+            let header = page_header(self.view.label(), None, vec![], &t);
             let body = qubit_ui::skeleton(window, cx).child(qubit_ui::skeleton_list(8, qubit_ui::SkelRow::PERSON, qubit_ui::bone_color(&t)));
             return list_page(header, body, &t).into_any_element();
         }
         if self.org.orgs.is_empty() {
-            let header = page_header(self.view.label(), None, enter, vec![], &t);
+            let header = page_header(self.view.label(), None, vec![], &t);
             return list_page(
                 header,
                 empty_state(
@@ -570,17 +569,22 @@ impl SshWorkspace {
             )
             .into_any_element();
         }
-        let settle = tween_from(("ssh-org-settle", self.reorg_gen + self.view_gen * 7919), 0.0, 1.0, Transition::ms(260, Ease::SWIFT), window);
+        let settle = tween_on_change(
+            ("ssh-org-settle", self.view as usize),
+            self.reorg_gen,
+            Transition::ms(260, Ease::SWIFT),
+            window,
+        );
         match self.view {
-            SshView::Members => self.render_members(enter, settle, window, cx).into_any_element(),
-            SshView::Vaults => self.render_vaults(enter, settle, window, cx).into_any_element(),
-            SshView::Policies => self.render_policies(enter, settle, window, cx).into_any_element(),
-            SshView::Authority => self.render_authority(enter, window, cx).into_any_element(),
-            _ => self.render_audit(enter, settle, window, cx).into_any_element(),
+            SshView::Members => self.render_members(settle, window, cx).into_any_element(),
+            SshView::Vaults => self.render_vaults(settle, window, cx).into_any_element(),
+            SshView::Policies => self.render_policies(settle, window, cx).into_any_element(),
+            SshView::Authority => self.render_authority(window, cx).into_any_element(),
+            _ => self.render_audit(settle, window, cx).into_any_element(),
         }
     }
 
-    fn render_members(&mut self, enter: f32, settle: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_members(&mut self, settle: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let me = self.account().map(|a| a.user_id);
         let manage = self.my_org_role().can_manage_members();
@@ -604,7 +608,6 @@ impl SshWorkspace {
         let header = page_header(
             "Members",
             (!self.org_details_pending()).then(|| self.org.members.len().to_string()),
-            enter,
             vec![
                 picker,
                 search_field(self.input(F::Filter), 200.0, &t).into_any_element(),
@@ -648,7 +651,11 @@ impl SshWorkspace {
             };
             let row = list_row(SharedString::from(format!("mem-{uid}")), &t)
                 .h(px(52.0))
-                .child(avatar(&display_member(&m), 30.0))
+                .child(if is_me {
+                    self.account_avatar(&display_member(&m), 30.0)
+                } else {
+                    avatar(&display_member(&m), 30.0).into_any_element()
+                })
                 .child(
                     div()
                         .flex_1()
@@ -729,7 +736,7 @@ impl SshWorkspace {
         list_page(header, body, &t)
     }
 
-    fn render_vaults(&mut self, enter: f32, settle: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_vaults(&mut self, settle: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let org = self.org.active;
         let manage = self.my_org_role().can_manage_members();
@@ -738,7 +745,6 @@ impl SshWorkspace {
         let header = page_header(
             "Vaults",
             Some(vaults.len().to_string()),
-            enter,
             vec![
                 picker,
                 btn("vault-new", "New vault", Some("plus"), Tone::Create, manage, &t)
@@ -774,7 +780,7 @@ impl SshWorkspace {
         list_page(header, body, &t)
     }
 
-    fn render_policies(&mut self, enter: f32, settle: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_policies(&mut self, settle: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let Some(org) = self.org.active else { return list_page(div(), div(), &t) };
         let manage = self.my_org_role().can_manage_members();
@@ -793,7 +799,6 @@ impl SshWorkspace {
         let header = page_header(
             "Access policies",
             Some(self.org.policies.len().to_string()),
-            enter,
             vec![
                 picker,
                 btn("pol-new", "New policy", Some("plus"), Tone::Create, manage, &t)
@@ -878,10 +883,10 @@ impl SshWorkspace {
         list_page(header, body, &t)
     }
 
-    fn render_authority(&mut self, enter: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_authority(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let picker = self.org_picker(window, cx);
-        let header = page_header("Certificate authority", None, enter, vec![picker], &t);
+        let header = page_header("Certificate authority", None, vec![picker], &t);
         let body: AnyElement = match (&self.org.ca_key, &self.org.ca_error) {
             (Some(key), _) => {
                 let key = key.trim().to_string();
@@ -950,7 +955,7 @@ impl SshWorkspace {
         list_page(header, body, &t)
     }
 
-    fn render_audit(&mut self, enter: f32, settle: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_audit(&mut self, settle: f32, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = QubitTheme::of(cx);
         let q = self.filter.trim().to_ascii_lowercase();
         let mut events: Vec<AuditEvent> = self
@@ -965,7 +970,6 @@ impl SshWorkspace {
         let header = page_header(
             "Audit log",
             (!self.org_details_pending()).then(|| self.org.audit.len().to_string()),
-            enter,
             vec![picker, search_field(self.input(F::Filter), 200.0, &t).into_any_element()],
             &t,
         );
@@ -975,7 +979,11 @@ impl SshWorkspace {
             .map(|(ix, e)| {
                 let row = list_row(SharedString::from(format!("audit-{}", e.id)), &t)
                     .h(px(40.0))
-                    .child(avatar(&e.actor_email, 22.0))
+                    .child(if self.account().is_some_and(|a| a.email == e.actor_email) {
+                        self.account_avatar(&e.actor_email, 22.0)
+                    } else {
+                        avatar(&e.actor_email, 22.0).into_any_element()
+                    })
                     .child(div().w(px(200.0)).flex_shrink_0().truncate().text_size(px(12.5)).text_color(t.ink).child(e.actor_email.clone()))
                     .child(badge(e.action.replace(['_', '.'], " ").to_uppercase(), action_color(&e.action, &t), gpui::white(), None))
                     .child(div().flex_1().min_w_0().pr(px(14.0)).truncate().text_size(px(12.5)).text_color(t.ink_soft).child(e.target.clone()))

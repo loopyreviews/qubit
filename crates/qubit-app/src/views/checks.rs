@@ -5,7 +5,7 @@ use crate::ssh::widgets;
 use crate::workspace::Workspace;
 use gpui::{AnyElement, Context, FontWeight, Hsla, Window, div, prelude::*};
 use qubit_kube::checks::{self as kc, Finding, Report, Section, Severity};
-use qubit_ui::{QubitTheme, Transition, hex, qubit_glyph, qubit_icon, spx as px, tween_from};
+use qubit_ui::{QubitTheme, Transition, hex, qubit_glyph, qubit_icon, spx as px, tween_on_change};
 use std::rc::Rc;
 
 /// Fill and text colour for a letter grade.
@@ -127,18 +127,10 @@ impl Workspace {
         let min = self.kb.checks_min;
         let flat = (!self.cluster_cold_loading()).then(|| self.checks_flat());
         let scanned: usize = flat.as_ref().map_or(0, |f| f.report.sections.iter().map(|s| s.scanned).sum());
-        let enter_p = tween_from(
-            ("checks-in", self.mode_gen),
-            0.0,
-            1.0,
-            Transition::PANEL,
-            window,
-        );
 
         let header = widgets::page_header(
             "Checks",
             (!self.cluster_cold_loading()).then(|| format!("{scanned} resources")),
-            enter_p,
             [
                 self.kb_ns_chip(cx),
                 Some(self.kb_segmented(
@@ -248,13 +240,7 @@ impl Workspace {
                 },
             ));
 
-        let p = tween_from(
-            ("checks-rows", min as usize),
-            0.0,
-            1.0,
-            Transition::PANEL,
-            window,
-        );
+        let p = tween_on_change("checks-rows", min as usize, Transition::PANEL, window);
 
         let body = div()
             .flex()

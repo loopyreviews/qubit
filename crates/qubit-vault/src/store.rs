@@ -30,6 +30,9 @@ pub struct Header {
     pub user_id: UserId,
     pub email: String,
     pub name: String,
+    /// Like the email, the small account thumbnail is visible on the locked device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<Avatar>,
     pub server_url: Option<String>,
     pub kdf_salt: String,
     pub kdf: KdfParams,
@@ -40,6 +43,12 @@ pub struct Header {
     pub key_fingerprint: String,
     pub totp_enabled: bool,
     pub personal_vault_id: VaultId,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Avatar {
+    pub version: u64,
+    pub png: String,
 }
 
 #[derive(Serialize, Deserialize)]

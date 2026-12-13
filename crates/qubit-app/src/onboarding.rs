@@ -373,7 +373,6 @@ impl Workspace {
             .max_w(relative(0.94))
             .h(px(560.0))
             .max_h(relative(0.9))
-            .mt(px((1.0 - shown) * 12.0))
             .p(px(6.0))
             .flex()
             .rounded(px(16.0))

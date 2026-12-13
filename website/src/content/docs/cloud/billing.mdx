@@ -14,7 +14,7 @@ an organization can change its plan.
     you straight there.
   </Step>
   <Step title="Upgrade">
-    Choose **Upgrade** and pay in Stripe Checkout. Back in the dashboard, **Billing** confirms the
+    Choose **Upgrade to Business** and pay in Stripe Checkout. Back in the dashboard, **Billing** confirms the
     payment within seconds.
   </Step>
   <Step title="Invite your team">
@@ -34,14 +34,14 @@ Owners and admins can upgrade the plan and manage the subscription. Members and 
 
 ## While the payment is confirmed
 
-After Stripe Checkout, the dashboard shows **Confirming** and checks every second and a half until
+After Stripe Checkout, the dashboard shows **Confirming payment** and checks every second and a half until
 Stripe's confirmation arrives. If it hasn't after 30 seconds, it says **Still confirming the
 payment. Refresh in a minute.** The payment isn't lost: the plan changes as soon as Stripe tells
 Qubit, so refresh **Billing** a little later.
 
 If you close Checkout without paying, you come back to **Billing** on the Free plan, and nothing is
-charged. You can choose **Upgrade** again. Only one checkout can open per organization per minute:
-if another admin just started one, **Upgrade** says a checkout is already opening, and works again a
+charged. You can choose **Upgrade to Business** again. Only one checkout can open per organization per minute:
+if another admin just started one, **Upgrade to Business** says a checkout is already opening, and works again a
 minute later.
 
 Starting a checkout is recorded in the organization's [audit log](/docs/teams/audit-log) as
@@ -49,21 +49,21 @@ Starting a checkout is recorded in the organization's [audit log](/docs/teams/au
 
 ## Change the card, get invoices, cancel
 
-On **Billing**, choose **Manage** to open Stripe's customer portal. A cancelled subscription keeps
-working until the end of the period you paid for; the card shows **ENDS** with the date. When it
+On **Billing**, choose **Manage billing** to open Stripe's customer portal. A cancelled subscription keeps
+working until the date shown under **Plan ends**. When it
 ends, the organization goes back to Free. Nothing is deleted, but nobody new can join until it's on
 Business again: see [How the limit works](/docs/cloud/plans#how-the-limit-works).
 
 ## A payment failed
 
 **Billing** shows **PAST DUE**. The organization keeps Business while Stripe retries the card;
-update it with **Manage**. If the retries fail and Stripe ends the subscription, the organization
+update it with **Manage billing**. If the retries fail and Stripe ends the subscription, the organization
 drops to Free as above.
 
 ## Plans set by Qubit
 
 If Qubit set your organization's plan by hand, **Billing** says **Qubit set this plan for your
-organization.** There's no **Upgrade** or **Manage** button, and nothing to pay through Stripe.
+organization.** There's no **Upgrade to Business** or **Manage billing** button, and nothing to pay through Stripe.
 
 ## Self-hosted servers
 

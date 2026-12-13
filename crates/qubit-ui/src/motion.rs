@@ -111,6 +111,15 @@ pub fn tween(id: impl Into<ElementId>, target: f32, tr: Transition, window: &mut
     tween_from(id, target, target, tr, window)
 }
 
+/// Run a 0..1 transition when a mounted view changes revision. A fresh view (including
+/// one revisited after navigating away) starts at rest, even with a nonzero revision.
+pub fn tween_on_change(id: impl Into<ElementId>, revision: usize, tr: Transition, window: &mut Window) -> f32 {
+    window.with_global_id(id.into(), |global_id, window| {
+        let mounted = window.with_element_state::<(), _>(global_id, |prev, _| (prev.is_some(), ()));
+        tween_from(revision, if mounted { 0.0 } else { 1.0 }, 1.0, tr, window)
+    })
+}
+
 /// Animate from `initial` to `target` on mount, and smoothly from current value on subsequent changes.
 pub fn tween_from(
     id: impl Into<ElementId>,
