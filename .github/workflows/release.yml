@@ -23,7 +23,9 @@ name: release
 # Run it by hand (workflow_dispatch) for a dry run: it builds everything, uploads the files as a
 # workflow artifact and publishes nothing.
 #
-# Signing is optional and only happens when the secrets exist:
+# For stable tags without Apple signing secrets, run Loopy's Qubit signing pipeline first.
+# The macOS job then verifies and uses those notarized files. Dry runs can build ad hoc.
+# Signing directly in GitHub Actions uses these secrets:
 #   macOS    MACOS_CERTIFICATE_P12 (base64 of a Developer ID Application .p12) and
 #            MACOS_CERTIFICATE_PASSWORD sign it; APPLE_API_KEY_P8 (the App Store Connect API key's
 #            .p8 text), APPLE_API_KEY_ID and APPLE_API_ISSUER_ID also notarize it. The macOS feed
@@ -97,19 +99,28 @@ jobs:
     needs: meta
     runs-on: macos-latest
     outputs:
-      notarized: ${{ steps.sign.outputs.notarized }}
+      notarized: ${{ steps.external.outcome == 'success' || steps.sign.outputs.notarized == 'true' }}
     env:
+      EXTERNAL: ${{ needs.meta.outputs.publish == 'true' && needs.meta.outputs.prerelease == 'false' && (secrets.MACOS_CERTIFICATE_P12 == '' || secrets.APPLE_API_KEY_P8 == '') }}
       SIGN: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && 'true' || 'false' }}
       NOTARIZE: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.APPLE_API_KEY_P8 != '' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Verify the notarized build from Loopy
+        id: external
+        if: env.EXTERNAL == 'true'
+        run: scripts/fetch-signed-macos.sh
       - uses: dtolnay/rust-toolchain@stable
+        if: env.EXTERNAL != 'true'
       - uses: Swatinem/rust-cache@v2
+        if: env.EXTERNAL != 'true'
         with:
           key: release-macos
       # scripts/bundle.sh packs the .dmg with `uvx dmgbuild`.
       - uses: astral-sh/setup-uv@v6
+        if: env.EXTERNAL != 'true'
       - name: Import the Developer ID certificate and notary key
+        if: env.EXTERNAL != 'true'
         id: sign
         env:
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
@@ -151,6 +162,7 @@ jobs:
             echo "notarized=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Build Qubit.app, the .dmg and the .zip
+        if: env.EXTERNAL != 'true'
         run: scripts/bundle.sh dist
       - name: Collect
         env:
@@ -167,7 +179,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Remove the signing keychain
-        if: always() && env.SIGN == 'true'
+        if: always() && env.EXTERNAL != 'true' && env.SIGN == 'true'
         run: security delete-keychain "$RUNNER_TEMP/qubit-signing.keychain-db" || true
 
   windows:
