@@ -41,6 +41,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY website/dashboard dashboard
 COPY website/scripts scripts
 COPY website/src/dashboard src/dashboard
+COPY website/src/styles/account-menu.css src/styles/account-menu.css
 COPY website/public public
 COPY --from=wasm /src/website/src/dashboard/wasm src/dashboard/wasm
 ENV QUBIT_WASM_PREBUILT=1
