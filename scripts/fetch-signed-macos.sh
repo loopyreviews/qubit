@@ -7,8 +7,11 @@ base="https://downloads.tryloopy.app/desktop/qubit/v$version"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 name="Qubit-$version-macOS-arm64"
+# Buildkite may still be notarizing while the other platforms build. CloudFront
+# returns 403 for a missing object, which curl's default retry policy skips.
 for ext in zip dmg; do
-  curl --fail --silent --show-error --retry 3 "$base/$name.$ext" -o "$work/$name.$ext"
+  curl --fail --silent --show-error --retry 30 --retry-delay 30 --retry-all-errors \
+    "$base/$name.$ext" -o "$work/$name.$ext"
 done
 
 # Same designated requirement as the app's updater, plus the disk image signature.
